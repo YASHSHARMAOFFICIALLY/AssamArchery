@@ -8,8 +8,9 @@ import type { Context, Env, Routes } from "./http.ts";
 import { memberRoutes } from "./member-routes.ts";
 import { readNetwork } from "./request.ts";
 import { readSession } from "./session.ts";
+import { tournamentRoutes } from "./tournament-routes.ts";
 
-const routes: Routes = { ...authRoutes, ...memberRoutes, ...contentRoutes };
+const routes: Routes = { ...authRoutes, ...memberRoutes, ...contentRoutes, ...tournamentRoutes };
 
 /** Browsers always send Origin on POST. A different one means another site is calling. */
 function isFromThisSite({ request, url }: Context) {

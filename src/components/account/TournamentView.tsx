@@ -1,0 +1,219 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import type { FormEvent } from "react";
+import { ActionButton, Message, Panel } from "@/components/account/ui";
+import { FormField } from "@/components/ui/FormField";
+import { getJson, postJson } from "@/lib/api";
+import { downloadCsv } from "@/lib/csv";
+import { roleLabels } from "@/lib/roles";
+import { transportFields } from "@/lib/tournaments";
+import type { Candidate, TournamentDetail, Transport } from "@/lib/tournaments";
+import { formatDate } from "@/lib/utils";
+
+const describe = ({ memberId, role, category, gender, district }: Candidate) => {
+  return [memberId, roleLabels[role], category, gender, district].filter(Boolean).join(", ");
+};
+
+type AddEntriesProps = { tournamentId: string; version: number; onAdd: (member: Candidate) => void };
+
+/** Finds approved members who can still be entered. */
+function AddEntries({ tournamentId, version, onAdd }: AddEntriesProps) {
+  const [search, setSearch] = useState("");
+  const [candidates, setCandidates] = useState<Candidate[]>([]);
+
+  useEffect(() => {
+    let isCurrent = true;
+    const query = new URLSearchParams({ id: tournamentId, search });
+    const timer = setTimeout(async () => {
+      const { data } = await getJson<{ candidates: Candidate[] }>(`/api/tournament/candidates?${query}`);
+      if (isCurrent) setCandidates(data?.candidates ?? []);
+    }, 300);
+    return () => {
+      isCurrent = false;
+      clearTimeout(timer);
+    };
+  }, [tournamentId, search, version]);
+
+  return (
+    <Panel title="Add entries" note="Approved members who fit this tournament. Search to find more.">
+      <input
+        type="search"
+        aria-label="Search members to enter"
+        placeholder="Name or member ID"
+        value={search}
+        onChange={(event) => setSearch(event.target.value)}
+        className="h-11 w-full max-w-md rounded-lg border border-line bg-card px-3 text-base text-ink md:text-sm"
+      />
+      {candidates.length === 0 && <p className="mt-3 text-sm text-body">Nobody found.</p>}
+      <ul className="mt-2 divide-y divide-line">
+        {candidates.map((member) => (
+          <li key={member.id} className="flex flex-wrap items-center justify-between gap-3 py-3 text-sm/[22px]">
+            <div className="min-w-0">
+              <p className="font-semibold wrap-anywhere text-ink">{member.fullName}</p>
+              <p className="text-body">{describe(member)}</p>
+            </div>
+            <ActionButton look="plain" aria-label={`Enter ${member.fullName}`} onClick={() => onAdd(member)}>
+              Enter
+            </ActionButton>
+          </li>
+        ))}
+      </ul>
+    </Panel>
+  );
+}
+
+type TransportFormProps = { tournamentId: string; saved?: Transport; onSaved: (error?: string) => void };
+
+function TransportForm({ tournamentId, saved, onSaved }: TransportFormProps) {
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const answers = Object.fromEntries(new FormData(event.currentTarget));
+    const { error } = await postJson("/api/transport", { ...answers, tournamentId });
+    onSaved(error);
+  }
+  return (
+    <Panel title="Travel" note="Tell the organisers how your team arrives and leaves.">
+      <form method="post" onSubmit={handleSubmit}>
+        <div className="grid items-start gap-4 md:grid-cols-3">
+          {transportFields.map((field) => (
+            <FormField key={field.name} field={field} value={saved?.answers[field.name]} />
+          ))}
+        </div>
+        <ActionButton type="submit" className="mt-4">
+          Save travel details
+        </ActionButton>
+      </form>
+    </Panel>
+  );
+}
+
+function TransportList({ transport }: { transport: Transport[] }) {
+  return (
+    <Panel title="Travel">
+      {transport.length === 0 && <p className="text-sm text-body">No district has sent travel details yet.</p>}
+      <ul className="divide-y divide-line">
+        {transport.map(({ district, answers }) => (
+          <li key={district} className="py-3 text-sm/[22px] text-body">
+            <p className="font-semibold text-ink">{district}</p>
+            {transportFields
+              .filter(({ name }) => answers[name])
+              .map(({ name, label }) => (
+                <p key={name}>
+                  {label}: {answers[name]}
+                </p>
+              ))}
+          </li>
+        ))}
+      </ul>
+    </Panel>
+  );
+}
+
+function downloadEntries({ tournament, entries }: TournamentDetail) {
+  const head = ["District", "Role", "Category", "Gender", "Name", "Member ID", "Date of birth", "Phone"];
+  const rows = entries.map((entry) => {
+    const { district, role, category, gender, fullName, memberId, dob, phone } = entry;
+    return [district, roleLabels[role], category, gender, fullName, memberId, dob, phone].map((cell) => cell ?? "");
+  });
+  downloadCsv(`${tournament.name} entries`, [head, ...rows]);
+}
+
+function downloadTransport({ tournament, transport }: TournamentDetail) {
+  const head = ["District", ...transportFields.map(({ label }) => label)];
+  const rows = transport.map(({ district, answers }) => {
+    return [district, ...transportFields.map(({ name }) => String(answers[name] ?? ""))];
+  });
+  downloadCsv(`${tournament.name} travel`, [head, ...rows]);
+}
+
+type TournamentViewProps = { id: string; isAdmin: boolean; onClose: () => void };
+
+/** One tournament with its entries and travel details. */
+export function TournamentView({ id, isAdmin, onClose }: TournamentViewProps) {
+  const [detail, setDetail] = useState<TournamentDetail | null>(null);
+  const [version, setVersion] = useState(0);
+  const [message, setMessage] = useState({ text: "", isError: false });
+
+  useEffect(() => {
+    getJson<TournamentDetail>(`/api/tournament?id=${id}`).then(({ data, error }) => {
+      if (data) setDetail(data);
+      else setMessage({ text: error, isError: true });
+    });
+  }, [id, version]);
+
+  function showResult(error: string | undefined, success: string) {
+    setMessage({ text: error ?? success, isError: Boolean(error) });
+    if (!error) setVersion(version + 1);
+  }
+
+  async function addEntry(member: Candidate) {
+    const { error } = await postJson("/api/entries", { tournamentId: id, memberId: member.id });
+    showResult(error, `${member.fullName} is entered.`);
+  }
+
+  async function removeEntry(entryId: string, name: string) {
+    const { error } = await postJson("/api/entries/remove", { entryId });
+    showResult(error, `${name} is no longer entered.`);
+  }
+
+  const { tournament, entries = [], transport = [] } = detail ?? {};
+  return (
+    <div className="grid gap-6">
+      <Panel title={tournament?.name ?? "Tournament"}>
+        {tournament && (
+          <p className="text-sm/[22px] text-body">
+            {formatDate(tournament.startDate)} to {formatDate(tournament.endDate)}, {tournament.venue}. Entries{" "}
+            {tournament.isOpen ? "close after" : "closed on"} {formatDate(tournament.entryDeadline)}. Up to{" "}
+            {tournament.maxArchers} archers per district in each category and gender.
+          </p>
+        )}
+        <div className="mt-4 flex flex-wrap gap-2">
+          <ActionButton look="plain" onClick={onClose}>
+            Back to tournaments
+          </ActionButton>
+          {detail && entries.length > 0 && (
+            <ActionButton look="plain" onClick={() => downloadEntries(detail)}>
+              Download entries
+            </ActionButton>
+          )}
+          {detail && transport.length > 0 && (
+            <ActionButton look="plain" onClick={() => downloadTransport(detail)}>
+              Download travel
+            </ActionButton>
+          )}
+        </div>
+        <Message {...message} />
+        <h3 className="font-heading text-base font-semibold text-primary">{entries.length} entered</h3>
+        <ul className="divide-y divide-line">
+          {entries.map((entry) => (
+            <li key={entry.entryId} className="flex flex-wrap items-center justify-between gap-3 py-3 text-sm/[22px]">
+              <div className="min-w-0">
+                <p className="font-semibold wrap-anywhere text-ink">{entry.fullName}</p>
+                <p className="text-body">{describe(entry)}</p>
+              </div>
+              {(isAdmin || tournament?.isOpen) && (
+                <ActionButton
+                  look="danger"
+                  aria-label={`Remove ${entry.fullName}`}
+                  onClick={() => removeEntry(entry.entryId, entry.fullName)}
+                >
+                  Remove
+                </ActionButton>
+              )}
+            </li>
+          ))}
+        </ul>
+      </Panel>
+      {tournament?.isOpen && <AddEntries tournamentId={id} version={version} onAdd={addEntry} />}
+      {detail && isAdmin && <TransportList transport={transport} />}
+      {detail && !isAdmin && (
+        <TransportForm
+          tournamentId={id}
+          saved={transport[0]}
+          onSaved={(error) => showResult(error, "Travel details saved.")}
+        />
+      )}
+    </div>
+  );
+}

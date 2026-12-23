@@ -5,6 +5,7 @@ import { changePassword, listOwnRoles } from "./members.ts";
 import { verifyPassword } from "./password.ts";
 import { PASSWORD_RULE, readCredentials, readFields, readNetwork, readNewPassword } from "./request.ts";
 import { createSession, endSession } from "./session.ts";
+import { listOwnEntries } from "./tournaments.ts";
 
 // Per network, every 15 minutes.
 const MAX_LOGIN_TRIES = 8;
@@ -65,8 +66,11 @@ const logOut: Handler = async ({ request, sql }) => {
 };
 
 const showUser = forUsers(anyone, async ({ sql }, user) => {
-  const memberships = await listOwnRoles(sql, user.id);
-  return reply(200, { fullName: user.fullName, roles: user.roles, memberships });
+  const [memberships, entries] = await Promise.all([
+    listOwnRoles(sql, user.id),
+    listOwnEntries(sql, user.id),
+  ]);
+  return reply(200, { fullName: user.fullName, roles: user.roles, memberships, entries });
 });
 
 const updatePassword = forUsers(anyone, async ({ request, sql }, user) => {

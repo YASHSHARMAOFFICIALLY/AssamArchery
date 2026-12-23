@@ -60,7 +60,14 @@ const saveJson = (bucket: Bucket, key: string, value: object) => {
  */
 export async function publishContent(sql: Sql, bucket: Bucket) {
   const rows = await sql`select id, kind, answers, files from content order by created_at desc, id`;
+  // Tournaments appear among the events, so nobody has to type them twice.
+  const tournaments = await sql`
+    select id, name as title, level, venue as location, notes as body,
+      start_date::text as "startDate", end_date::text as "endDate"
+    from tournaments
+  `;
   const content: PublicContent = {};
+  if (tournaments.length > 0) content.event = [...tournaments] as never;
   for (const row of rows as Row[]) (content[row.kind] ??= []).push(toItem(row) as never);
   await saveJson(bucket, CONTENT_FILE, content);
 }

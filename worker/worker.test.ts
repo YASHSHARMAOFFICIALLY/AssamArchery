@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { readContentForm } from "../src/lib/content.ts";
+import { toCsv } from "../src/lib/csv.ts";
 import { districts, isMinor, isShown, listFields } from "../src/lib/registration.ts";
 import { publicRoles, roleLabels } from "../src/lib/roles.ts";
 import { hashPassword, verifyPassword } from "./password.ts";
@@ -24,7 +25,7 @@ test("login is cleaned and bad input is refused", async () => {
   const good = await readCredentials(loginRequest('{"login":" A@B.com ","password":" p "}'));
   assert.deepEqual(good, { login: "a@b.com", password: " p " });
 
-  const tooLarge = JSON.stringify({ login: "a", password: "b", extra: "x".repeat(3000) });
+  const tooLarge = JSON.stringify({ login: "a", password: "b", extra: "x".repeat(9000) });
   const badBodies = ["", "null", "[]", "{", '{"login":1,"password":"b"}', '{"login":"a\\u0000","password":"b"}', tooLarge];
   for (const body of badBodies) assert.equal(await readCredentials(loginRequest(body)), null, body.slice(0, 40));
 });
@@ -126,4 +127,8 @@ test("published links cannot run code or leave through a trick", () => {
 test("events may be in the future but birthdays may not", () => {
   const event = { title: "Camp", level: "State", startDate: "2099-01-01", location: "Guwahati" };
   assert.equal(typeof checkAnswers(readContentForm("event").fields, event), "object");
+});
+
+test("downloaded tables cannot run formulas", () => {
+  assert.equal(toCsv([["=1+1", 'Say "hi"', "Rima, Das"]]), `"'=1+1","Say ""hi""","Rima, Das"`);
 });

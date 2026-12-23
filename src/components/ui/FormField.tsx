@@ -19,7 +19,7 @@ const inputProps = {
 } as const;
 
 /** One question of a form, drawn to match its kind. */
-export function FormField({ field, value = "" }: { field: Field; /** The answer to change, if there is one. */ value?: string }) {
+export function FormField({ field, value = "" }: { field: Field; /** The answer to change, if there is one. */ value?: string | string[] }) {
   const { name, kind, options = [], isOptional, hint } = field;
   const label = isOptional ? `${field.label} (optional)` : field.label;
   const isRequired = !isOptional;
@@ -37,7 +37,7 @@ export function FormField({ field, value = "" }: { field: Field; /** The answer 
         <div className="flex flex-wrap gap-x-5">
           {options.map((option) => (
             <label key={option} className="flex min-h-10 items-center gap-2 text-sm text-ink">
-              <input type="checkbox" name={name} value={option} className="size-4 accent-primary" />
+              <input type="checkbox" name={name} value={option} defaultChecked={value.includes(option)} className="size-4 accent-primary" />
               {option}
             </label>
           ))}

@@ -36,7 +36,7 @@ export function readNetwork(request: Request) {
 }
 
 const CONTROL_CHARACTERS = /\p{Cc}/u;
-const MAX_BODY_BYTES = 2000;
+const MAX_BODY_BYTES = 8000;
 const MAX_LOGIN_LENGTH = 254;
 const MAX_PASSWORD_LENGTH = 200;
 

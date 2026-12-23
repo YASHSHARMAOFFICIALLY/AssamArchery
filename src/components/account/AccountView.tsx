@@ -7,8 +7,10 @@ import { ChangePassword } from "@/components/account/ChangePassword";
 import { ContentPanel } from "@/components/account/ContentPanel";
 import { DistrictsPanel } from "@/components/account/DistrictsPanel";
 import { MembersPanel } from "@/components/account/MembersPanel";
+import { MyEntries } from "@/components/account/MyEntries";
 import { MyRoles } from "@/components/account/MyRoles";
 import type { Me } from "@/components/account/types";
+import { TournamentsPanel } from "@/components/account/TournamentsPanel";
 import { ActionButton, Message } from "@/components/account/ui";
 import { site } from "@/data/site";
 import { getJson, postJson } from "@/lib/api";
@@ -21,6 +23,7 @@ function listTabs(me: Me) {
   const isOfficer = isAdmin || me.roles.includes("district_association");
   const tabs = [];
   if (isOfficer) tabs.push({ name: "Members", content: <MembersPanel isAdmin={isAdmin} /> });
+  if (isOfficer) tabs.push({ name: "Tournaments", content: <TournamentsPanel isAdmin={isAdmin} /> });
   if (isAdmin) {
     tabs.push({ name: "Website", content: <ContentPanel /> });
     tabs.push({ name: "Districts", content: <DistrictsPanel /> });
@@ -30,6 +33,7 @@ function listTabs(me: Me) {
     content: (
       <div className="grid gap-6">
         <MyRoles me={me} />
+        {me.entries.length > 0 && <MyEntries entries={me.entries} />}
         <ChangePassword />
       </div>
     ),
