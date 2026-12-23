@@ -6,9 +6,11 @@ import { PageBanner } from "@/components/layout/PageBanner";
 import { ButtonLink } from "@/components/ui/Button";
 import { Container } from "@/components/ui/Container";
 
-export function ComingSoon({ title }: { title: string }) {
+type ComingSoonProps = { title: string; /** The page's own list could not be loaded. */ hasListFailed?: boolean };
+
+export function ComingSoon({ title, hasListFailed }: ComingSoonProps) {
   const { hasFailed } = useContent();
-  if (hasFailed) {
+  if (hasFailed || hasListFailed) {
     return (
       <>
         <PageBanner title={title} />

@@ -5,7 +5,7 @@ import type { FormEvent } from "react";
 import type { Member } from "@/components/account/types";
 import { ActionButton, Message } from "@/components/account/ui";
 import { readRegistration } from "@/components/auth/read-registration";
-import { FormField } from "@/components/ui/FormField";
+import { FormField, REMOVED_FILES } from "@/components/ui/FormField";
 import { Input } from "@/components/ui/Input";
 import { postForm } from "@/lib/api";
 import { isFile, isShown, registrationForms } from "@/lib/registration";
@@ -28,7 +28,8 @@ export function MemberEditForm({ member, onSaved, onCancel }: MemberEditFormProp
     setIsSaving(true);
     const { answers, files, problem } = await readRegistration(form, role);
     // Lets the server refuse if someone else changed the answers since this form was opened.
-    const data = { ...answers, id: member.id, seenDetails: JSON.stringify(member.details) };
+    const removedFiles = new FormData(form).getAll(REMOVED_FILES);
+    const data = { ...answers, removedFiles, id: member.id, seenDetails: JSON.stringify(member.details) };
     const result = problem ? { error: problem } : await postForm("/api/member", data, files);
     setIsSaving(false);
     setError(result.error ?? "");

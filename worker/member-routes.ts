@@ -4,7 +4,7 @@ import { listActivity, recordActivity } from "./activity.ts";
 import { checkAnswers } from "./answers.ts";
 import { isOverAttempts } from "./attempts.ts";
 import { publishMembers } from "./content.ts";
-import { checkFiles, deleteFiles, sendFile, storeFiles } from "./files.ts";
+import { checkFiles, deleteFiles, keepFiles, listDropped, sendFile, storeFiles } from "./files.ts";
 import type { Bucket, StoredFiles } from "./files.ts";
 import { anyone, forUsers, isAdmin, LOCKED, refuse, reply } from "./http.ts";
 import type { Handler, Routes } from "./http.ts";
@@ -148,9 +148,8 @@ const editMember = forUsers(isAdmin, async ({ request, env, sql }, user) => {
   const added = await storeFiles(env.FILES, "members", checked);
   // A document whose question no longer applies is not kept.
   const shownNames = new Set(fields.filter((field) => isShown(field, answers)).map(({ name }) => name));
-  const isKept = ([name]: [string, unknown]) => shownNames.has(name) && !added[name];
-  const kept = Object.fromEntries(Object.entries(existing).filter(isKept));
-  const removed = Object.fromEntries(Object.entries(existing).filter((entry) => !isKept(entry)));
+  const applying = Object.fromEntries(Object.entries(existing).filter(([name]) => shownNames.has(name)));
+  const files = { ...keepFiles(fields, applying, added, body.data.removedFiles), ...added };
   const { consentAt } = member.details;
 
   let isSaved = false;
@@ -160,14 +159,14 @@ const editMember = forUsers(isAdmin, async ({ request, env, sql }, user) => {
       fullName,
       email,
       answers: consentAt ? { ...answers, consentAt } : answers,
-      files: { ...kept, ...added },
-      existing,
+      files,
+      seen: { details: member.details, files: existing },
     });
   } catch (error) {
     if (isEmailTaken(error)) return refuse(409, "Another account already uses this email.");
     throw error;
   } finally {
-    await deleteFiles(env.FILES, isSaved ? removed : added);
+    await deleteFiles(env.FILES, isSaved ? listDropped(existing, files) : added);
   }
   if (!isSaved) return refuse(409, CHANGED_MEANWHILE);
   await recordActivity(sql, user, "Changed member details", describe({ fullName, role, memberId: member.memberId }));
@@ -178,13 +177,22 @@ const editMember = forUsers(isAdmin, async ({ request, env, sql }, user) => {
 const removeMember = forUsers(isAdmin, async ({ request, env, sql }, user) => {
   const { id } = await readFields(request);
   const member = isId(id) ? await findMember(sql, user, id) : null;
-  if (!isId(id) || !member) return refuse(404, "Not found.");
-  const isDeleted = await deleteMember(sql, id, member.userId);
+  if (!isId(id) || !member) {
+    // An earlier try may have deleted the person but failed to publish it.
+    await publishMembers(sql, env.FILES);
+    return refuse(404, "Not found.");
+  }
+  // How the activity list names this person, before and after they got a number.
+  const names = [describe(member as NamedMember), describe({ ...(member as NamedMember), memberId: null })];
+  const isDeleted = await deleteMember(sql, { id, userId: member.userId, memberId: member.memberId, names });
   if (!isDeleted) return refuse(409, "This person is entered in a tournament. Remove the entry first.");
   // The name is left out: the person's details are meant to be gone.
   await recordActivity(sql, user, "Deleted registration", member.memberId ?? roleLabels[member.role as Role]);
-  await publishMembers(sql, env.FILES);
-  await deleteFiles(env.FILES, member.files);
+  try {
+    await publishMembers(sql, env.FILES);
+  } finally {
+    await deleteFiles(env.FILES, member.files);
+  }
   return reply(200, { ok: true });
 });
 
@@ -211,13 +219,15 @@ const decideMember = forUsers(canManageMembers, async ({ request, env, sql }, us
   if (decision === "rejected" && !cleanReason) return refuse(400, "Write a reason, so the person can correct it.");
 
   const isDecided = await decide(sql, user, id, decision as Decision, cleanReason);
+  if (isDecided) {
+    const member = await findMember(sql, user, id);
+    // District logins are decided here too, but they are not members.
+    const subject = member ? describe(member as NamedMember) : "District login";
+    await recordActivity(sql, user, decisionWords[decision as Decision], subject);
+  }
   // Also after a refusal: an earlier try may have saved the decision but failed to publish it.
   await publishPeople(sql, env.FILES);
   if (!isDecided) return refuse(409, "This was already decided, or it is not yours to decide.");
-  const member = await findMember(sql, user, id);
-  // District logins are decided here too, but they are not members.
-  const subject = member ? describe(member as NamedMember) : "District login";
-  await recordActivity(sql, user, decisionWords[decision as Decision], subject);
   return reply(200, { ok: true });
 });
 
@@ -225,8 +235,14 @@ const giveNewPassword = forUsers(isAdmin, async ({ request, sql }, user) => {
   const { userId } = await readFields(request);
   const password = isId(userId) ? await resetPassword(sql, userId) : null;
   if (!password) return refuse(400, "The password of this account cannot be reset here.");
-  const [person] = await sql`select full_name from users where id = ${String(userId)}`;
-  await recordActivity(sql, user, "Reset password", person.full_name);
+  // With the member number, so that deleting the person also finds this line.
+  const [person] = await sql`
+    select concat_ws(', ', full_name, (
+      select min(member_id) from user_roles where user_id = users.id
+    )) as subject
+    from users where id = ${String(userId)}
+  `;
+  await recordActivity(sql, user, "Reset password", person.subject);
   return reply(200, { password });
 });
 

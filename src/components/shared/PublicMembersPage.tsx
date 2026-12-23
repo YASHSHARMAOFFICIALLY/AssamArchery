@@ -55,16 +55,20 @@ type PublicMembersPageProps = { title: string; role: keyof PublicMembers };
 /** A searchable public list of approved members of one role. */
 export function PublicMembersPage({ title, role }: PublicMembersPageProps) {
   const [members, setMembers] = useState<PublicMember[]>([]);
+  const [hasFailed, setHasFailed] = useState(false);
   const [search, setSearch] = useState("");
   const [chosenPage, setPage] = useState(1);
   const { visible, controls } = useFilters(members, filters);
 
   useEffect(() => {
     if (showSamples) return;
-    getJson<PublicMembers>("/api/public-members").then(({ data }) => setMembers(data?.[role] ?? []));
+    getJson<PublicMembers>("/api/public-members").then(({ data, error }) => {
+      setMembers(data?.[role] ?? []);
+      setHasFailed(Boolean(error));
+    });
   }, [role]);
 
-  if (members.length === 0) return <ComingSoon title={title} />;
+  if (members.length === 0) return <ComingSoon title={title} hasListFailed={hasFailed} />;
   const query = search.trim().toLowerCase();
   const found = visible.filter(({ memberId, fullName, district, category }) => {
     return [memberId, fullName, district, category].some((value) => value?.toLowerCase().includes(query));

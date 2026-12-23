@@ -156,7 +156,33 @@ if (process.env.SHOTS) {
 const { cookie: memberCookie } = await logIn(emailOf("woman"), archer.password);
 const me = await fetch(`${BASE}/api/me`, { headers: { cookie: memberCookie } }).then((r) => r.json());
 check("a member sees the tournament they are entered in", me.entries.some((entry) => entry.name === name));
+const memberPage = await browser.newPage({ viewport: { width: 390, height: 900 } });
+memberPage.on("pageerror", (error) => problems.push(error.message));
+await memberPage.goto(`${BASE}/login`);
+await memberPage.getByLabel("Email / Username").fill(emailOf("woman"));
+await memberPage.getByLabel("Password", { exact: true }).fill(archer.password);
+await memberPage.getByRole("button", { name: "Log in" }).click();
+await memberPage.getByRole("heading", { name: "Your next tournament" }).waitFor();
+check("the overview names the next tournament", await memberPage.getByText(name).first().isVisible());
+await memberPage.getByRole("button", { name: "See all my tournaments" }).click();
+check("it opens the list of tournaments", await memberPage.getByRole("heading", { name: "Past tournaments" }).isVisible());
+if (process.env.SHOTS) await memberPage.screenshot({ path: `${process.env.SHOTS}/my-tournaments.png`, fullPage: true });
 check("members cannot open entries", (await read(memberCookie)).status === 403);
+// The woman moves to another district and category. The entry stays with the district that made it.
+await sql`
+  update user_roles set details = details || '{"playingCategory":"Compound"}'::jsonb,
+    district_association_id = (select id from district_associations where name = 'Bajali')
+  where id = ${woman}`;
+const afterMove = await read(officer.cookie).then((r) => r.json());
+const movedEntry = afterMove.entries.find(({ fullName }) => fullName.includes(" woman "));
+check("an entry stays with its district and category", movedEntry?.district === "Majuli" && movedEntry.category === "Recurve");
+check("but the old district no longer sees the phone number", movedEntry.phone === null && movedEntry.dob === null);
+const otherView = await read(otherOfficer.cookie).then((r) => r.json());
+check("the new district does not get the entry", !otherView.entries.some(({ fullName }) => fullName.includes(" woman ")));
+await sql`
+  update user_roles set details = details || '{"playingCategory":"Recurve"}'::jsonb,
+    district_association_id = (select id from district_associations where name = 'Majuli')
+  where id = ${woman}`;
 check("officers cannot create tournaments", (await post("/api/tournaments", {}, { cookie: officer.cookie })).status === 403);
 check("a tournament with entries cannot be deleted", (await post("/api/tournaments/delete", { id }, { cookie: adminCookie })).status === 409);
 await sql`update tournaments set entry_deadline = current_date - 2 where id = ${id}`;
@@ -226,6 +252,19 @@ if (process.env.SHOTS) {
 const winner = await logIn(emailOf("outsider"), archer.password);
 const winnerMe = await fetch(`${BASE}/api/me`, { headers: { cookie: winner.cookie } }).then((r) => r.json());
 check("the archer sees their own result", winnerMe.entries.find((entry) => entry.name === name)?.place === 1);
+await sql`update tournaments set entry_deadline = current_date - 4, start_date = current_date - 3, end_date = current_date - 2 where id = ${id}`;
+await memberPage.reload();
+await memberPage.getByRole("button", { name: "Tournaments", exact: true }).click();
+const pastPanel = memberPage.locator("section").filter({ has: memberPage.getByRole("heading", { name: "Past tournaments" }) });
+await pastPanel.getByText(name).waitFor();
+check("a finished tournament moves to the past ones, with the result", await pastPanel.getByText("Place 1").isVisible());
+
+// A name that nobody has approved yet must not be published.
+await sql`update user_roles set status = 'pending' where id = ${outsider}`;
+await sendResults([resultOf(man, 1, 652)]);
+const unapproved = (await findPublic()).results.find(({ score }) => score === 652);
+check("the name of someone waiting for approval is not public", unapproved.fullName === null, unapproved.fullName);
+await sql`update user_roles set status = 'active' where id = ${outsider}`;
 
 await sql`update user_roles set details = details || '{"playingCategory":"Compound"}'::jsonb where id = ${outsider}`;
 await sendResults([resultOf(man, 1, 651)]);

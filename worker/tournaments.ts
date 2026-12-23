@@ -19,9 +19,9 @@ export async function listTournaments(sql: Sql, user: SessionUser, id: string | 
       start_date <= (now() at time zone 'Asia/Kolkata')::date as "hasStarted",
       are_results_public as "areResultsPublic",
       (
-        select count(*)::int from entries join user_roles on user_roles.id = entries.user_role_id
+        select count(*)::int from entries
         where entries.tournament_id = tournaments.id
-          and (${districtId}::uuid is null or user_roles.district_association_id = ${districtId})
+          and (${districtId}::uuid is null or entries.district_association_id = ${districtId})
       ) as "entryCount"
     from tournaments
     where ${id}::uuid is null or id = ${id}
@@ -63,24 +63,30 @@ export async function deleteTournament(sql: Sql, id: string) {
   return rows[0] ?? null;
 }
 
+/**
+ * An entry belongs to the district that made it, even if the member moves to another one later.
+ * That district then no longer sees the member's birth date and phone number.
+ */
 export async function listEntries(sql: Sql, user: SessionUser, tournamentId: string) {
   const districtId = readDistrict(user);
   return sql`
     select entries.id as "entryId", user_roles.id, users.full_name as "fullName",
       user_roles.member_id as "memberId", user_roles.role, district_associations.name as district,
-      coalesce(entries.result_category, user_roles.details->>'playingCategory') as category,
-      coalesce(entries.result_gender, user_roles.details->>'gender') as gender,
-      user_roles.details->>'dob' as dob, user_roles.status, user_roles.details->>'phone' as phone,
+      entries.category, entries.gender, user_roles.status,
+      case when ${districtId}::uuid is null or user_roles.district_association_id = ${districtId}
+        then user_roles.details->>'dob' end as dob,
+      case when ${districtId}::uuid is null or user_roles.district_association_id = ${districtId}
+        then user_roles.details->>'phone' end as phone,
       case when ${districtId}::uuid is null or tournaments.are_results_public then entries.place end as place,
       case when ${districtId}::uuid is null or tournaments.are_results_public then entries.score end as score
     from entries
     join tournaments on tournaments.id = entries.tournament_id
     join user_roles on user_roles.id = entries.user_role_id
     join users on users.id = user_roles.user_id
-    left join district_associations on district_associations.id = user_roles.district_association_id
+    left join district_associations on district_associations.id = entries.district_association_id
     where entries.tournament_id = ${tournamentId}
-      and (${districtId}::uuid is null or user_roles.district_association_id = ${districtId})
-    order by district_associations.name, user_roles.role, category, users.full_name
+      and (${districtId}::uuid is null or entries.district_association_id = ${districtId})
+    order by district_associations.name, user_roles.role, entries.category, users.full_name
   `;
 }
 
@@ -119,8 +125,9 @@ export async function addEntry(sql: Sql, user: SessionUser, tournamentId: string
     // One entry at a time per tournament, so two people cannot both take the last place.
     sql`select id from tournaments where id = ${tournamentId} for update`,
     sql`
-      insert into entries (tournament_id, user_role_id, entered_by)
-      select tournaments.id, member.id, ${user.id}
+      insert into entries (tournament_id, user_role_id, entered_by, category, gender, district_association_id)
+      select tournaments.id, member.id, ${user.id}, member.details->>'playingCategory',
+        member.details->>'gender', member.district_association_id
       from tournaments, user_roles member
       where tournaments.id = ${tournamentId} and member.id = ${userRoleId}
         and tournaments.entry_deadline >= (now() at time zone 'Asia/Kolkata')::date
@@ -135,9 +142,9 @@ export async function addEntry(sql: Sql, user: SessionUser, tournamentId: string
               select count(*) from entries
               join user_roles entered on entered.id = entries.user_role_id
               where entries.tournament_id = tournaments.id and entered.role = 'archer'
-                and entered.district_association_id is not distinct from member.district_association_id
-                and entered.details->>'playingCategory' = member.details->>'playingCategory'
-                and entered.details->>'gender' = member.details->>'gender'
+                and entries.district_association_id is not distinct from member.district_association_id
+                and entries.category = member.details->>'playingCategory'
+                and entries.gender = member.details->>'gender'
             )
           )
         )
@@ -152,12 +159,11 @@ export async function addEntry(sql: Sql, user: SessionUser, tournamentId: string
 export async function removeEntry(sql: Sql, user: SessionUser, entryId: string) {
   const districtId = readDistrict(user);
   const rows = await sql`
-    delete from entries using user_roles, tournaments
-    where entries.id = ${entryId} and user_roles.id = entries.user_role_id
-      and tournaments.id = entries.tournament_id
+    delete from entries using tournaments
+    where entries.id = ${entryId} and tournaments.id = entries.tournament_id
       and (
         ${districtId}::uuid is null
-        or (user_roles.district_association_id = ${districtId}
+        or (entries.district_association_id = ${districtId}
           and entries.place is null and entries.score is null
           and tournaments.entry_deadline >= (now() at time zone 'Asia/Kolkata')::date)
       )
@@ -193,7 +199,10 @@ export async function saveTransport(sql: Sql, districtId: string, tournamentId: 
 /** Tournaments in which this person is entered. */
 export async function listOwnEntries(sql: Sql, userId: string) {
   return sql`
-    select entries.id, tournaments.name, tournaments.venue, tournaments.start_date::text as "startDate",
+    select entries.id, tournaments.name, tournaments.level, tournaments.venue, tournaments.notes,
+      tournaments.start_date::text as "startDate", tournaments.end_date::text as "endDate",
+      tournaments.end_date < (now() at time zone 'Asia/Kolkata')::date as "isOver",
+      user_roles.role, entries.category,
       case when tournaments.are_results_public then entries.place end as place,
       case when tournaments.are_results_public then entries.score end as score
     from entries

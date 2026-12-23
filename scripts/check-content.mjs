@@ -179,6 +179,22 @@ const [after] = await sql`select id, files, answers from content where kind = 'n
 check("changing keeps the photo", after.id === before.id && after.files.image.key === before.files.image.key);
 check("changing keeps the other answers", after.answers.title === `Changed ${run}` && after.answers.body === "Text of news");
 
+// The way a second admin's old form would send it.
+async function sendChange(data) {
+  const body = new FormData();
+  body.set("data", JSON.stringify(data));
+  const response = await fetch(`${BASE}/api/content/items`, { method: "POST", headers: { Origin: BASE, cookie }, body });
+  return response.status;
+}
+const readItems = (kind) => fetch(`${BASE}/api/content/items?kind=${kind}`, { headers: { cookie } }).then((r) => r.json());
+const { items: [person] } = await readItems("person");
+const personData = { ...person, kind: "person", removedFiles: ["image"] };
+check("an old form cannot overwrite a newer change", (await sendChange({ ...personData, version: "2020-01-01" })) === 409);
+check("an optional photo can be removed", (await sendChange(personData)) === 200);
+const { items: [bare] } = await readItems("person");
+const photoStatus = (await fetch(BASE + person.image)).status;
+check("and leaves the website and the storage", Boolean(person.image) && !bare.image && photoStatus === 404, photoStatus);
+
 const imageUrl = `${BASE}${before.files.image.key.replace("public/", "/api/files/")}`;
 check("published photos are cached", (await fetch(imageUrl)).headers.get("cache-control").includes("immutable"));
 await page.locator('form [name="title"]').fill("A draft");

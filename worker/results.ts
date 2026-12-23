@@ -16,24 +16,16 @@ export async function saveResults(sql: Sql, tournamentId: string, results: Saved
         as sent ("entryId" uuid, place int, score int)
     ),
     fitting as (
-      select entries.id, sent.place, sent.score,
-        sent.place is null and sent.score is null as is_empty,
-        user_roles.details->>'playingCategory' as category,
-        user_roles.details->>'gender' as gender,
-        district_associations.name as district
+      select entries.id, sent.place, sent.score
       from sent
       join entries on entries.id = sent."entryId"
       join tournaments on tournaments.id = entries.tournament_id
       join user_roles on user_roles.id = entries.user_role_id
-      left join district_associations on district_associations.id = user_roles.district_association_id
       where tournaments.id = ${tournamentId} and user_roles.role = 'archer'
         and tournaments.start_date <= (now() at time zone 'Asia/Kolkata')::date
     )
     update entries
-    set place = fitting.place, score = fitting.score,
-      result_category = case when not is_empty then coalesce(result_category, fitting.category) end,
-      result_gender = case when not is_empty then coalesce(result_gender, fitting.gender) end,
-      result_district = case when not is_empty then coalesce(result_district, fitting.district) end
+    set place = fitting.place, score = fitting.score
     from fitting
     where entries.id = fitting.id and (select count(*) from fitting) = ${results.length}
     returning entries.id
@@ -62,7 +54,10 @@ export function publishResults(sql: Sql, bucket: Bucket) {
   return publish(bucket, RESULTS_FILE, () => readPublicResults(sql));
 }
 
-/** The names of people under 18, or without a birth date, never leave the server. */
+/**
+ * The names of people under 18, or without a birth date, never leave the server. Neither do those of
+ * people who wait for approval: they may just have changed their name or birth date themselves.
+ */
 async function readPublicResults(sql: Sql) {
   const tournaments = await sql`
     select tournaments.id, tournaments.name, level, venue,
@@ -71,11 +66,13 @@ async function readPublicResults(sql: Sql) {
         jsonb_build_object(
           'place', place,
           'score', score,
-          'category', result_category,
-          'gender', result_gender,
-          'district', result_district,
+          'category', entries.category,
+          'gender', entries.gender,
+          'district', district_associations.name,
           'fullName', case
-            when (user_roles.details->>'dob')::date <= current_date - interval '18 years' then users.full_name
+            when user_roles.status in ('active', 'suspended')
+              and (user_roles.details->>'dob')::date <= current_date - interval '18 years'
+            then users.full_name
           end
         )
         order by place nulls last, score desc nulls last, users.full_name
@@ -84,6 +81,7 @@ async function readPublicResults(sql: Sql) {
     join entries on entries.tournament_id = tournaments.id
     join user_roles on user_roles.id = entries.user_role_id
     join users on users.id = user_roles.user_id
+    left join district_associations on district_associations.id = entries.district_association_id
     where are_results_public and (place is not null or score is not null)
     group by tournaments.id
     order by start_date desc, tournaments.name

@@ -24,6 +24,9 @@ const uploadProps = {
   document: { accept: "image/jpeg,image/png,image/webp,application/pdf", formats: "Jpg, Jpeg, Png, Webp, Pdf" },
 } as const;
 
+/** The name under which a form sends the optional files to remove. */
+export const REMOVED_FILES = "removedFiles";
+
 /** Kinds whose empty box says what to type. The others have a format of their own. */
 const kindsWithPlaceholder = ["text", "phone", "email", "pin"];
 
@@ -108,6 +111,12 @@ export function FormField({ field, value = "", idPrefix = "" }: FormFieldProps) 
           {...uploadProps[kind]}
         />
         {hintText}
+        {field.isOptional && value && (
+          <label className="mt-1 flex min-h-10 items-center gap-2 text-sm text-ink">
+            <input type="checkbox" name={REMOVED_FILES} value={name} className="size-4 accent-primary" />
+            Remove the saved file
+          </label>
+        )}
       </div>
     );
   }

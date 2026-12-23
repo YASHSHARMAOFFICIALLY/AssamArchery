@@ -10,6 +10,8 @@
     "not_found_handling": "404-page",
     "run_worker_first": ["/api/*", "/login", "/register", "/register/*", "/account", "/account.*", "/account/*"]
   },
+  // Every night at 2:00 in India, the public lists are written again. See "scheduled" in worker/index.ts.
+  "triggers": { "crons": ["30 20 * * *"] },
   // Private storage for registration documents. Only the worker can read it.
   "r2_buckets": [{ "binding": "FILES", "bucket_name": "archery-assam-files" }],
   // Requests allowed per minute, counted roughly. worker/attempts.ts keeps the exact count.

@@ -6,7 +6,7 @@ import { checkAnswers } from "./answers.ts";
 import {
   addContent, changeContent, CONTENT_FILE, deleteContent, findFiles, listContent, MEMBERS_FILE, publishContent,
 } from "./content.ts";
-import { checkFiles, deleteFiles, sendFile, storeFiles } from "./files.ts";
+import { checkFiles, deleteFiles, keepFiles, listDropped, sendFile, storeFiles } from "./files.ts";
 import { forUsers, isAdmin, refuse, reply } from "./http.ts";
 import type { Env, Routes } from "./http.ts";
 import { isId, readFields, readForm } from "./request.ts";
@@ -71,11 +71,12 @@ const saveContent = forUsers(isAdmin, async ({ request, env, sql }, user) => {
   if (typeof checked === "string") return refuse(400, checked);
 
   const added = await storeFiles(env.FILES, "public", checked);
+  const files = { ...keepFiles(fields, existing, added, body.data.removedFiles), ...added };
   let isSaved = false;
   try {
     if (isId(id)) {
-      const files = { ...existing, ...added };
-      isSaved = await changeContent(sql, user.id, { id, answers, files, existing });
+      const version = String(body.data.version);
+      isSaved = await changeContent(sql, user.id, { id, answers, files, existing, version });
     } else {
       await addContent(sql, user.id, kind, answers, added);
       isSaved = true;
@@ -85,9 +86,11 @@ const saveContent = forUsers(isAdmin, async ({ request, env, sql }, user) => {
   }
   if (!isSaved) return refuse(409, "Someone else just changed this item. Please open it again.");
   await recordActivity(sql, user, isId(id) ? "Changed" : "Published", describe(kind, answers));
-  await publishContent(sql, env.FILES);
-  const replaced = Object.entries(existing).filter(([name]) => added[name]);
-  await deleteFiles(env.FILES, Object.fromEntries(replaced));
+  try {
+    await publishContent(sql, env.FILES);
+  } finally {
+    await deleteFiles(env.FILES, listDropped(existing, files));
+  }
   return reply(200, { ok: true });
 });
 

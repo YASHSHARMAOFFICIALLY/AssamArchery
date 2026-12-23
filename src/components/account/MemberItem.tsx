@@ -34,7 +34,10 @@ export function MemberItem({ row, isAdmin, onDecided }: MemberItemProps) {
 
   async function toggle() {
     setIsOpen(!isOpen);
-    if (!member) await loadMember();
+    setIsEditing(false);
+    setError("");
+    // Loaded each time, because someone else may have changed this person meanwhile.
+    if (!isOpen) await loadMember();
   }
 
   async function loadMember() {

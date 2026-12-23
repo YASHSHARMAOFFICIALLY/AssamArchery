@@ -29,6 +29,11 @@ async function makePhoto() {
   await page.close();
   return { name: "photo.png", mimeType: "image/png", buffer };
 }
+async function findAxeProblems(page) {
+  await page.addScriptTag({ path: "node_modules/axe-core/axe.min.js" });
+  const { violations } = await page.evaluate(() => window.axe.run());
+  return violations.map(({ id, nodes }) => `${id}: ${nodes[0].html}`);
+}
 const photo = await makePhoto();
 const pdf = { name: "proof.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4 test document") };
 
@@ -198,6 +203,19 @@ const outside = await post("/api/members", { id: child.id, decision: "active" },
 check("nor approve them", outside.status === 409, outside.status);
 const inside = await post("/api/members", { id: renewed.id, decision: "active" }, { cookie: officerCookie });
 check("an officer approves their own district", inside.status === 200, inside.status);
+// A suspension by an admin stays until an admin ends it. An officer may end one made by officers.
+await post("/api/members", { id: renewed.id, decision: "suspended" }, { cookie: adminCookie });
+const undone = await post("/api/members", { id: renewed.id, decision: "active" }, { cookie: officerCookie });
+const sentBack = await post("/api/members", { id: renewed.id, decision: "rejected", reason: "X" }, { cookie: officerCookie });
+check("an officer cannot end an admin's suspension", undone.status === 409 && sentBack.status === 409, undone.status);
+await sql`insert into user_roles (user_id, role, status, reject_reason) values (${renewed.user_id}, 'fan', 'rejected', 'Blurred')`;
+const mixed = await logIn(emailOf("coach"), PASSWORD);
+check("a suspended person is not told to register again", mixed.status === 403 && mixed.message.includes("contact the association"), mixed.message);
+await sql`delete from user_roles where user_id = ${renewed.user_id} and role = 'fan'`;
+await post("/api/members", { id: renewed.id, decision: "active" }, { cookie: adminCookie });
+await post("/api/members", { id: renewed.id, decision: "suspended" }, { cookie: officerCookie });
+const ended = await post("/api/members", { id: renewed.id, decision: "active" }, { cookie: officerCookie });
+check("an officer can end their own suspension", ended.status === 200, ended.status);
 check("an officer cannot create officers", (await post("/api/districts", {}, { cookie: officerCookie })).status === 403);
 check("an officer cannot reset passwords", (await post("/api/member/password", { userId: child.uid }, { cookie: officerCookie })).status === 403);
 
@@ -224,10 +242,19 @@ check("a suspended officer is locked out at once", (await get(`${BASE}/api/membe
 // The member's own page, ID card and password.
 const memberPage = await signIn(emailOf("archer"), PASSWORD);
 await memberPage.getByText(`Member ID: ${approved.member_id}`).waitFor();
-const ownPhoto = memberPage.locator("article img").first();
+await memberPage.getByText("No events are announced yet.").or(memberPage.getByText("days left")).first().waitFor();
+check("the overview passes the accessibility rules", (await findAxeProblems(memberPage)).length === 0, await findAxeProblems(memberPage));
+if (process.env.SHOTS) await memberPage.screenshot({ path: `${process.env.SHOTS}/overview.png`, fullPage: true });
+const ownPhoto = memberPage.getByRole("region", { name: "Membership" }).locator("img");
+await memberPage.getByRole("button", { name: "Details", exact: true }).click();
 await ownPhoto.waitFor();
 const isOwnPhotoShown = await ownPhoto.evaluate((image) => image.decode().then(() => image.naturalWidth > 0));
 check("a member sees their photo and details after login", isOwnPhotoShown && (await memberPage.getByText("Mother's name").isVisible()));
+check("the details pass the accessibility rules", (await findAxeProblems(memberPage)).length === 0, await findAxeProblems(memberPage));
+await memberPage.setViewportSize({ width: 360, height: 740 });
+const memberOverflow = await memberPage.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+check("the member area fits a phone", memberOverflow <= 0, memberOverflow);
+await memberPage.setViewportSize({ width: 1280, height: 900 });
 if (process.env.SHOTS) {
   await memberPage.screenshot({ path: `${process.env.SHOTS}/account.png`, fullPage: true });
 }
@@ -240,6 +267,7 @@ const other = await get(`${BASE}/api/member?id=${renewed.id}`, (await logIn(emai
 check("a member cannot open someone else's card", other.status === 404, other.status);
 
 await memberPage.getByRole("link", { name: "Back to my account" }).click();
+await memberPage.getByRole("button", { name: "Settings" }).click();
 await memberPage.getByLabel("Current password").fill(PASSWORD);
 await memberPage.getByLabel(/^New password/).fill("second password");
 await memberPage.getByRole("button", { name: "Change password" }).click();
@@ -257,6 +285,14 @@ check("a sent back member is not approved without a new form", (await findRow("a
 await sql`update user_roles set status = 'active' where id = ${archer.id}`;
 const second = await sendForm({ ...fan, isAddingRole: true }, fanFiles, (await memberPage.context().cookies()).map(({ name, value }) => `${name}=${value}`).join("; "));
 check("a member can add a second role", second.status === 200 && Boolean(await findRow("archer", "fan")), second.status);
+
+await memberPage.goto(`${BASE}/account`);
+await memberPage.getByText("Archery Fan: Waiting for approval").waitFor();
+await sql`update user_roles set status = 'rejected', reject_reason = 'Blurred photo' where user_id = ${archer.user_id} and role = 'fan'`;
+await memberPage.reload();
+await memberPage.getByText("Reason: Blurred photo").waitFor();
+const correctLink = memberPage.getByRole("link", { name: "Correct and send again" });
+check("a member sees why a second role was sent back", (await correctLink.getAttribute("href")).startsWith("/register"));
 
 const reset = await post("/api/member/password", { userId: archer.user_id }, { cookie: adminCookie }).then((r) => r.json());
 check("the admin can reset a member's password", (await logIn(emailOf("archer"), reset.password)).status === 200);
@@ -319,6 +355,14 @@ check("officers cannot change registrations", (await edit(change, officerCookie)
 check("visitors cannot change registrations", (await edit(change, "")) === 401);
 check("a refused change saves nothing", (await findRow("archer", "archer")).details.pin === "781007");
 
+const [left, right] = await Promise.all(["Left", "Right"].map((motherName) => edit({ ...change, motherName })));
+check("of two changes at the same moment, one is refused", [left, right].toSorted().join() === "200,409", `${left}, ${right}`);
+const latest = await get(`${BASE}/api/member?id=${archer.id}`, adminCookie).then((r) => r.json());
+const removal = { ...change, ...latest.details, seenDetails: JSON.stringify(latest.details), removedFiles: ["identityBack", "photo"] };
+const isRemoved = (await edit(removal)) === 200;
+const { files: filesLeft } = await findRow("archer", "archer");
+check("an admin removes an optional document, never a required one", isRemoved && latest.files.includes("identityBack") && !filesLeft.identityBack && Boolean(filesLeft.photo));
+
 // Deleting. A person entered in a tournament stays until the entry is removed.
 const remove = (id, cookie = adminCookie) => post("/api/member/delete", { id }, { cookie }).then(({ status }) => status);
 const [cup] = await sql`
@@ -336,6 +380,11 @@ check("deleting the last role deletes the account", (await remove(fanRow.id)) ==
 const { activity } = await get(`${BASE}/api/activity`, adminCookie).then((r) => r.json());
 const isRecorded = (action) => activity.some((entry) => entry.action === action && entry.by === "Test admin");
 check("the activity list records changes and deletions", isRecorded("Changed member details") && isRecorded("Deleted registration"));
+const { member_id: number } = approved;
+const ownLines = activity.filter(({ subject }) => subject.endsWith(number));
+const isNameGone = ownLines.every(({ subject }) => subject === number);
+const hasReset = ownLines.some(({ action }) => action === "Reset password");
+check("the activity list keeps the number of a deleted person, not the name", isNameGone && hasReset);
 check("the activity list records downloads", isRecorded("Downloaded member list"));
 check("members cannot read the activity list", (await get(`${BASE}/api/activity`, memberCookie)).status === 403);
 

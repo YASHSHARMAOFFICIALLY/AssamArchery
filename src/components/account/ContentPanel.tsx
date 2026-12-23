@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { ConfirmButton } from "@/components/account/ConfirmButton";
 import { ActionButton, Message, Panel } from "@/components/account/ui";
-import { FormField } from "@/components/ui/FormField";
+import { FormField, REMOVED_FILES } from "@/components/ui/FormField";
 import { getJson, postForm, postJson } from "@/lib/api";
 import { contentKinds, readContentForm } from "@/lib/content";
 import type { ContentItem, ContentKind } from "@/lib/content";
@@ -85,7 +85,8 @@ export function ContentPanel() {
 
   function showResult(error: string | undefined, success: string) {
     setMessage({ text: error ?? success, isError: Boolean(error) });
-    if (!error) setListVersion((current) => current + 1);
+    // Also after an error: the item may have been changed by someone else.
+    setListVersion((current) => current + 1);
   }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -98,7 +99,9 @@ export function ContentPanel() {
       if (file instanceof File && file.size > 0) files[name] = await shrinkImage(file);
       entries.delete(name);
     }
-    const data = { ...Object.fromEntries(entries), kind, id: editing?.id };
+    const removedFiles = entries.getAll(REMOVED_FILES);
+    // The version lets the server refuse if someone else changed the item since it was opened.
+    const data = { ...Object.fromEntries(entries), removedFiles, kind, id: editing?.id, version: editing?.version };
     const { error } = await postForm("/api/content/items", data, files);
     setIsSaving(false);
     showResult(error, "Published. The website shows it within a minute.");
@@ -136,7 +139,7 @@ export function ContentPanel() {
         </select>
       </label>
       <form
-        key={`${kind} ${editing?.id} ${formVersion}`}
+        key={`${kind} ${editing?.id} ${editing?.version} ${formVersion}`}
         method="post"
         onSubmit={handleSubmit}
         className="mt-5 rounded-card bg-card-gray p-4"

@@ -10,6 +10,8 @@ export const committeePosts = [
 
 type ContentForm = { label: string; note?: string; fields: Field[] };
 
+const NO_MINORS = "Do not name anyone under 18: everyone can read this.";
+
 const title: Field = { name: "title", label: "Title", kind: "text" };
 const date: Field = { name: "date", label: "Date", kind: "anyDate" };
 
@@ -129,6 +131,7 @@ export const contentForms = {
   },
   awardee: {
     label: "Award winners",
+    note: NO_MINORS,
     fields: [
       { name: "name", label: "Name", kind: "text" },
       { name: "award", label: "Award", kind: "text", hint: "For example Arjuna Award." },
@@ -137,6 +140,7 @@ export const contentForms = {
   },
   achievement: {
     label: "Achievements and awards",
+    note: NO_MINORS,
     fields: [
       title,
       { name: "body", label: "Details", kind: "textarea" },
@@ -148,7 +152,7 @@ export const contentForms = {
     fields: [
       { name: "rank", label: "Rank", kind: "number" },
       { name: "previousRank", label: "Rank in the last list", kind: "number", isOptional: true, hint: "Shows an arrow up or down." },
-      { name: "name", label: "Archer's name", kind: "text" },
+      { name: "name", label: "Archer's name", kind: "text", hint: NO_MINORS },
       { name: "association", label: "District", kind: "select", options: districts },
       { name: "points", label: "Points", kind: "number" },
       { name: "season", label: "Season", kind: "select", options: ["Outdoor", "Indoor"] },

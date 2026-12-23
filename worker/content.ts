@@ -6,6 +6,9 @@ import type { Sql } from "./session.ts";
 export const CONTENT_FILE = "public/content.json";
 export const MEMBERS_FILE = "public/members.json";
 
+/** The change is saved, but the public file still has the old data. */
+export class PublishError extends Error {}
+
 type Row = { id: string; kind: ContentKind; answers: Answers; files: StoredFiles };
 
 /** Gives a stored item the shape that pages and forms use, with files as addresses. */
@@ -18,9 +21,10 @@ function toItem({ id, answers, files }: Row) {
 
 export async function listContent(sql: Sql, kind: ContentKind) {
   const rows = await sql`
-    select id, kind, answers, files from content where kind = ${kind} order by created_at desc, id
+    select id, kind, answers, files, updated_at::text as version
+    from content where kind = ${kind} order by created_at desc, id
   `;
-  return (rows as Row[]).map(toItem);
+  return (rows as (Row & { version: string })[]).map((row) => ({ ...toItem(row), version: row.version }));
 }
 
 export async function findFiles(sql: Sql, id: string, kind: ContentKind): Promise<StoredFiles | null> {
@@ -35,15 +39,23 @@ export async function addContent(sql: Sql, userId: string, kind: ContentKind, an
   `;
 }
 
-type Change = { id: string; answers: Answers; files: StoredFiles; /** The files before this change. */ existing: StoredFiles };
+type Change = {
+  id: string;
+  answers: Answers;
+  files: StoredFiles;
+  /** The files before this change. */
+  existing: StoredFiles;
+  /** The version that was open in the form. */
+  version: string;
+};
 
-/** Returns false if someone else deleted the item or replaced its files in the meantime. */
-export async function changeContent(sql: Sql, userId: string, { id, answers, files, existing }: Change) {
+/** Returns false if someone else changed or deleted the item in the meantime. */
+export async function changeContent(sql: Sql, userId: string, { id, answers, files, existing, version }: Change) {
   const rows = await sql`
     update content
     set answers = ${JSON.stringify(answers)}, files = ${JSON.stringify(files)},
       updated_by = ${userId}, updated_at = now()
-    where id = ${id} and files = ${JSON.stringify(existing)}::jsonb
+    where id = ${id} and files = ${JSON.stringify(existing)}::jsonb and updated_at::text = ${version}
     returning id
   `;
   return rows.length > 0;
@@ -62,6 +74,14 @@ const MAX_PUBLISH_TRIES = 5;
  * so older data never replaces newer data.
  */
 export async function publish(bucket: Bucket, key: string, read: () => Promise<object>) {
+  try {
+    await writeLatest(bucket, key, read);
+  } catch (error) {
+    throw new PublishError(`${key}: ${error}`);
+  }
+}
+
+async function writeLatest(bucket: Bucket, key: string, read: () => Promise<object>) {
   const httpMetadata = { contentType: "application/json" };
   for (let attempt = 0; attempt < MAX_PUBLISH_TRIES; attempt++) {
     const current = await bucket.head(key) ?? await bucket.put(key, "{}", { httpMetadata });
@@ -70,7 +90,7 @@ export async function publish(bucket: Bucket, key: string, read: () => Promise<o
     const saved = await bucket.put(key, value, { httpMetadata, onlyIf: { etagMatches: etag } });
     if (saved) return;
   }
-  throw new Error(`could not publish ${key}`);
+  throw new Error("others kept publishing at the same time");
 }
 
 /**

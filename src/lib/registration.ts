@@ -175,7 +175,7 @@ export const registrationForms: Record<PublicRole, Section[]> = {
     photoAndSignature,
   ],
   coach: [
-    { title: "Personal details", fields: [dob, gender, phone, district, education, profession] },
+    { title: "Personal details", fields: [dob, gender, phone, district, education, profession, ...guardian] },
     {
       title: "Coaching details",
       fields: [
@@ -219,6 +219,7 @@ export const registrationForms: Record<PublicRole, Section[]> = {
         quarter(identityLast4),
         education,
         profession,
+        ...guardian,
         photo,
         identityFront,
         identityBack,
@@ -227,7 +228,7 @@ export const registrationForms: Record<PublicRole, Section[]> = {
     },
   ],
   technical_official: [
-    { title: "Personal details", fields: [dob, gender, phone, district, education, profession] },
+    { title: "Personal details", fields: [dob, gender, phone, district, education, profession, ...guardian] },
     {
       title: "Official details",
       fields: [
@@ -257,6 +258,7 @@ export const registrationForms: Record<PublicRole, Section[]> = {
         phone,
         district,
         { name: "archerMemberId", label: "Member ID of the archer you attend", kind: "text", hint: "For example AAA-00012. It is on the archer's ID card." },
+        ...guardian,
       ],
     },
     identity,

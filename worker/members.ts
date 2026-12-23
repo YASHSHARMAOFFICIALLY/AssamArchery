@@ -179,16 +179,16 @@ export type MemberChange = {
   email: string;
   answers: Answers;
   files: StoredFiles;
-  /** The files before this change. */
-  existing: StoredFiles;
+  /** What the admin saw before this change. */
+  seen: { details: Answers; files: StoredFiles };
 };
 
 /**
- * Corrects a member's name, email, answers and files. Returns false if someone else changed the
- * files in the meantime, or if it is the account of another admin.
+ * Corrects a member's name, email, answers and files. Returns false if someone else changed them
+ * in the meantime, or if it is the account of another admin.
  */
 export async function changeMember(sql: Sql, user: SessionUser, change: MemberChange) {
-  const { id, fullName, email, answers, files, existing } = change;
+  const { id, fullName, email, answers, files, seen } = change;
   const rows = await sql`
     with changed as (
       update user_roles
@@ -196,7 +196,8 @@ export async function changeMember(sql: Sql, user: SessionUser, change: MemberCh
         district_association_id = (
           select id from district_associations where name = ${String(answers.district ?? "")}
         )
-      where id = ${id} and files = ${JSON.stringify(existing)}::jsonb
+      where id = ${id} and files = ${JSON.stringify(seen.files)}::jsonb
+        and details = ${JSON.stringify(seen.details)}::jsonb
         and role = any(${publicRoleList}::text[])
         and (user_id = ${user.id} or not exists (
           select 1 from user_roles other where other.user_id = user_roles.user_id and other.role = 'admin'
@@ -210,11 +211,20 @@ export async function changeMember(sql: Sql, user: SessionUser, change: MemberCh
   return rows.length > 0;
 }
 
+type LeavingMember = {
+  id: string;
+  userId: string;
+  memberId: string | null;
+  /** The texts that stand for this person in the activity list. */
+  names: string[];
+};
+
 /**
- * Deletes one registration, and the account too when it was the only one.
+ * Deletes one registration, and the account too when it was the only one. The activity list keeps
+ * what was done, but no longer the name.
  * Returns false for a person who is entered in a tournament, so no entry list loses them silently.
  */
-export async function deleteMember(sql: Sql, id: string, userId: string) {
+export async function deleteMember(sql: Sql, { id, userId, memberId, names }: LeavingMember) {
   const [rows] = await sql.transaction([
     sql`
       delete from user_roles
@@ -225,6 +235,12 @@ export async function deleteMember(sql: Sql, id: string, userId: string) {
     sql`
       delete from users
       where id = ${userId} and not exists (select 1 from user_roles where user_id = ${userId})
+    `,
+    // The number finds older entries too, from before a name was corrected.
+    sql`
+      update activity set subject = ${memberId ?? "Deleted person"}
+      where not exists (select 1 from user_roles where id = ${id})
+        and (subject = any(${names}::text[]) or subject like '%, ' || ${memberId}::text)
     `,
   ]);
   return rows.length > 0;
@@ -237,9 +253,13 @@ const ALLOWED_FROM: Record<Decision, string[]> = {
   suspended: ["active"],
 };
 
-/** Returns false when it is out of scope, someone's own application, or already decided. */
+/**
+ * Returns false when it is out of scope, someone's own application, or already decided. Only an
+ * admin can end a suspension that an admin made.
+ */
 export async function decide(sql: Sql, user: SessionUser, id: string, decision: Decision, reason: string) {
   const { districtId } = readScope(user);
+  const isAdmin = user.roles.includes("admin");
   const rows = await sql`
     update user_roles
     set status = ${decision}, reviewed_by = ${user.id}, reviewed_at = now(),
@@ -251,10 +271,14 @@ export async function decide(sql: Sql, user: SessionUser, id: string, decision: 
     where id = ${id} and user_id <> ${user.id}
       and (
         role = any(${publicRoleList}::text[])
-        or (${user.roles.includes("admin")} and role = 'district_association' and ${decision} <> 'rejected')
+        or (${isAdmin} and role = 'district_association' and ${decision} <> 'rejected')
       )
       and status = any(${ALLOWED_FROM[decision]}::text[])
       and (${districtId}::uuid is null or district_association_id = ${districtId})
+      and (${isAdmin} or status <> 'suspended' or not exists (
+        select 1 from user_roles reviewer
+        where reviewer.user_id = user_roles.reviewed_by and reviewer.role = 'admin'
+      ))
     returning id
   `;
   return rows.length > 0;

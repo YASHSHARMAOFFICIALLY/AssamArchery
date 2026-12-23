@@ -14,11 +14,19 @@ export type Membership = {
 export type OwnEntry = {
   id: string;
   name: string;
+  level: string;
   venue: string;
+  notes: string;
   startDate: string;
+  endDate: string;
+  isOver: boolean;
+  role: Role;
+  category: string | null;
+  /** Missing until the results are public. */
   place: number | null;
   score: number | null;
 };
+
 export type Me = { fullName: string; roles: Role[]; memberships: Membership[]; entries: OwnEntry[] };
 
 export type MemberRow = Omit<Membership, "rejectReason"> & {

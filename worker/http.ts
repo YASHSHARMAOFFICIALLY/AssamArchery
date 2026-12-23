@@ -22,6 +22,8 @@ export type Routes = Record<string, Handler>;
 export const TOO_MANY = "Too many attempts. Please wait a minute and try again.";
 export const LOCKED = "Too many attempts. Please wait 15 minutes and try again.";
 export const FAILED = "Something went wrong. Please try again.";
+export const NOT_PUBLISHED = "Saved, but the website could not be updated yet. Do not send it again: "
+  + "the website is updated with the next change, or tonight.";
 
 export function reply(status: number, body: object, headers: Record<string, string> = {}) {
   return Response.json(body, {

@@ -149,8 +149,9 @@ function DoneMessage({ isMember }: { isMember: boolean }) {
         </Link>
       ) : (
         <p>
-          You can log in once it is approved. If you already had an account with this email, nothing has
-          changed: log in and add the role from your account.
+          You can log in once it is approved. If this email already had an account, your form counts only if
+          it was sent back to you and you used that account&apos;s password. Otherwise log in and add the
+          role from your account, or ask the association office.
         </p>
       )}
     </div>

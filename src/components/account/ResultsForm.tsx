@@ -45,9 +45,9 @@ export function ResultsForm({ archers, isPublic, isBusy, onSave, onPublish }: Re
 
   const readShown = (entry: Entry) => drafts[entry.entryId] ?? readSaved(entry);
   const changed = archers.filter((entry) => {
-    const saved = readSaved(entry);
-    const shown = readShown(entry);
-    return shown.place !== saved.place || shown.score !== saved.score;
+    const { place, score } = readShown(entry);
+    // Compared as numbers, so "01" is the same as 1.
+    return toNumber(place) !== entry.place || toNumber(score) !== entry.score;
   });
   const hasResults = archers.some(({ place, score }) => place !== null || score !== null);
 

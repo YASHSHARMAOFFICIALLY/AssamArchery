@@ -17,7 +17,6 @@ export type StoredFile = { key: string; type: string };
 export type StoredFiles = Record<string, StoredFile>;
 type CheckedFile = { name: string; type: string; bytes: ArrayBuffer };
 
-
 /** Reads the real type from the first bytes. The name and type sent by a browser can be faked. */
 export function detectType(bytes: ArrayBuffer) {
   const head = String.fromCharCode(...new Uint8Array(bytes.slice(0, 12)));
@@ -56,6 +55,19 @@ export async function checkFiles(fields: Field[], answers: Answers, form: FormDa
     files.push({ name: field.name, ...file });
   }
   return files;
+}
+
+/** The saved files that stay: not replaced by a new one, and not an optional one that was removed. */
+export function keepFiles(fields: Field[], existing: StoredFiles, added: StoredFiles, removed: unknown) {
+  const names = Array.isArray(removed) ? removed : [];
+  const optional = new Set(fields.filter(({ isOptional }) => isOptional).map(({ name }) => name));
+  const isKept = (name: string) => !added[name] && !(names.includes(name) && optional.has(name));
+  return Object.fromEntries(Object.entries(existing).filter(([name]) => isKept(name)));
+}
+
+/** The files of "before" that are no longer in "after". */
+export function listDropped(before: StoredFiles, after: StoredFiles): StoredFiles {
+  return Object.fromEntries(Object.entries(before).filter(([name, { key }]) => after[name]?.key !== key));
 }
 
 /** Saves files under new random names. Only those in "public/" can be opened by everyone. */

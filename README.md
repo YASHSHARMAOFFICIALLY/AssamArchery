@@ -70,8 +70,11 @@ stay private until an admin presses Show on website, and then appear on the Resu
 | Person | Can do |
 |---|---|
 | Admin | approve, reject and suspend anyone who registered, reset passwords, change or delete any registration and its documents, download member lists, publish content, create district logins and tournaments, enter and publish results, see all entries and the activity list |
-| District officer | approve, download and enter members of their own district, send travel details |
-| Member | see their status, ID card and tournaments, add another role, change their password |
+| District officer | approve, suspend, download and enter members of their own district, send travel details |
+| Member | see events, news and their next tournament, open their ID card, see their tournaments, results and details, add another role, change their password |
+
+Only an admin can end a suspension that an admin made. An entry in a tournament stays with the district that
+made it, even if the archer moves to another district later.
 
 `/register` shows the roles, and each role has its own form, such as `/register/team-official`. The terms
 shown before a form are in `src/data/terms.ts`.
@@ -124,6 +127,12 @@ Live site: https://archery-association-of-assam.storage-site.workers.dev
 ```bash
 npm run release  # tests, live database changes, upload, and a check of the live site
 ```
+
+It also runs the checks with accounts, which delete all content in the test database. Nothing else may use
+port 8799 meanwhile.
+
+Every night at 2:00 in India the website writes its public lists again. This repairs anything that could not be
+published during the day, and adds people who turned 18.
 
 To see the full design with sample content, run `npm run dev` on your own computer.
 

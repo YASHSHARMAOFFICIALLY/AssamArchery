@@ -15,10 +15,11 @@ type RoleStatus = { status: string; reason: string | null };
 /** Shown only after a correct password, so it reveals nothing to strangers. */
 function explainInactive(roles: RoleStatus[]) {
   if (roles.some(({ status }) => status === "pending")) return "Your account is waiting for approval.";
-  const rejected = roles.find(({ status }) => status === "rejected");
-  const { reason: words } = rejected ?? roles[0] ?? {};
-  const reason = words ? ` Reason: ${words}` : "";
-  if (!rejected) return `Your account is not active.${reason} Please contact the association.`;
+  // registerAccount in members.ts accepts a new form only if every role was sent back.
+  const isAllRejected = roles.length > 0 && roles.every(({ status }) => status === "rejected");
+  const shown = isAllRejected ? roles[0] : roles.find(({ status }) => status === "suspended");
+  const reason = shown?.reason ? ` Reason: ${shown.reason}` : "";
+  if (!isAllRejected) return `Your account is not active.${reason} Please contact the association.`;
   return `Your registration needs a correction.${reason} You can register again with the same email and password.`;
 }
 

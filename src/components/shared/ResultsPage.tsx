@@ -98,6 +98,7 @@ const filters: Filter<Result>[] = [
 /** Results entered for tournaments, then result documents that were uploaded. */
 export function ResultsPage({ title }: { title: string }) {
   const [allTournaments, setTournaments] = useState<TournamentResults[]>([]);
+  const [hasFailed, setHasFailed] = useState(false);
   const allDocuments = useContent().documents.filter(({ category }) => category === title);
   const results: Result[] = [
     ...allTournaments.map((tournament) => ({ date: tournament.startDate, level: tournament.level, tournament })),
@@ -109,12 +110,13 @@ export function ResultsPage({ title }: { title: string }) {
 
   useEffect(() => {
     if (showSamples) return;
-    getJson<{ tournaments?: TournamentResults[] }>("/api/results").then(({ data }) => {
+    getJson<{ tournaments?: TournamentResults[] }>("/api/results").then(({ data, error }) => {
       setTournaments(data?.tournaments ?? []);
+      setHasFailed(Boolean(error));
     });
   }, []);
 
-  if (results.length === 0) return <ComingSoon title={title} />;
+  if (results.length === 0) return <ComingSoon title={title} hasListFailed={hasFailed} />;
   return (
     <>
       <PageBanner title={title} />
