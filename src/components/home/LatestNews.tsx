@@ -5,7 +5,7 @@ import { Container } from "@/components/ui/Container";
 import { SectionHeading } from "@/components/ui/SectionHeading";
 import { news } from "@/data/news";
 
-export function LatestNews() {
+export function LatestNews({ showMore = true }: { showMore?: boolean }) {
   return (
     <section className="section-pattern py-(--section-y)">
       <Container>
@@ -18,9 +18,11 @@ export function LatestNews() {
               </li>
             ))}
           </ul>
-          <div className="mt-12 text-center">
-            <ButtonLink href="/news">VIEW ALL NEWS</ButtonLink>
-          </div>
+          {showMore && (
+            <div className="mt-12 text-center">
+              <ButtonLink href="/news">VIEW ALL NEWS</ButtonLink>
+            </div>
+          )}
         </Reveal>
       </Container>
     </section>

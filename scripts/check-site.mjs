@@ -1,0 +1,272 @@
+// Drives the built site like a visitor. Usage: npm run build && npm run check
+// Needs Google Chrome installed. Add "--shots <folder>" to save screenshots.
+import { spawn } from "node:child_process";
+import { createRequire } from "node:module";
+import { chromium } from "playwright-core";
+
+const PORT = 3199;
+const BASE = `http://localhost:${PORT}`;
+const WIDTHS = [360, 390, 480, 768, 992, 1200, 1280, 1360, 1366, 1440, 1920];
+const MAX_JS_KB = 200;
+const MAX_LCP_MS = 2500;
+const PHONE_NUMBER = /(?<!\d)(?:\+?91[\s-]?)?[6-9]\d{9}(?!\d)/;
+
+const require = createRequire(import.meta.url);
+const axePath = require.resolve("axe-core/axe.min.js");
+const shotsFlag = process.argv.indexOf("--shots");
+const shotsFolder = shotsFlag > 0 ? process.argv[shotsFlag + 1] : null;
+
+let passed = 0;
+let failed = 0;
+
+function check(name, isOk, detail = "") {
+  if (isOk) {
+    passed++;
+    return;
+  }
+  failed++;
+  console.log("FAIL", name, detail);
+}
+
+async function startServer() {
+  const isTaken = await fetch(BASE).then(() => true, () => false);
+  if (isTaken) throw new Error(`Port ${PORT} is already in use`);
+
+  const next = require.resolve("next/dist/bin/next");
+  const server = spawn(process.execPath, [next, "start", "-p", String(PORT)], { stdio: "ignore" });
+  for (let attempt = 0; attempt < 40; attempt++) {
+    const isReady = await fetch(BASE).then((r) => r.ok, () => false);
+    if (isReady) return server;
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+  server.kill();
+  throw new Error("Server did not start. Run npm run build first.");
+}
+
+async function scrollThrough(page) {
+  const height = await page.evaluate(() => document.documentElement.scrollHeight);
+  for (let top = 0; top < height; top += 450) {
+    await page.evaluate((y) => window.scrollTo({ top: y, behavior: "instant" }), top);
+    await page.waitForTimeout(60);
+  }
+  await page.waitForTimeout(650);
+  await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
+}
+
+async function findRoutes(browser) {
+  const page = await browser.newPage();
+  await page.goto(BASE);
+  const hrefs = await page.$$eval('a[href^="/"]', (links) => links.map((a) => a.getAttribute("href")));
+  await page.close();
+  return [...new Set(["/", ...hrefs])].filter((href) => !href.includes("."));
+}
+
+async function checkRoute(browser, route, width) {
+  const label = `${route} at ${width}`;
+  const page = await browser.newPage({ viewport: { width, height: 900 }, reducedMotion: "reduce" });
+  const problems = [];
+  page.on("pageerror", (error) => problems.push(error.message));
+  page.on("console", (message) => {
+    if (message.type() === "error") problems.push(message.text());
+  });
+  page.on("response", (response) => {
+    if (response.status() >= 400) problems.push(`${response.status()} ${response.url()}`);
+  });
+
+  await page.goto(BASE + route, { waitUntil: "networkidle" });
+  await scrollThrough(page);
+  check(`${label}: no errors`, problems.length === 0, problems.join(" | "));
+
+  const brokenImages = await page.$$eval("img", (images) => {
+    return images.filter((image) => image.complete && image.naturalWidth === 0).map((image) => image.src);
+  });
+  check(`${label}: images load`, brokenImages.length === 0, brokenImages.join());
+
+  const html = await page.content();
+  const text = html.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/g, "");
+  const phone = text.match(PHONE_NUMBER);
+  check(`${label}: no private phone numbers`, !phone, phone?.[0]);
+
+  await page.addScriptTag({ path: axePath });
+  const { violations } = await page.evaluate(() => window.axe.run());
+  for (const violation of violations) {
+    const targets = violation.nodes.slice(0, 3).map((node) => node.target.join(" "));
+    check(`${label}: accessibility ${violation.id}`, false, targets.join(" | "));
+  }
+  check(`${label}: accessibility audit ran`, true);
+
+  if (shotsFolder) {
+    const name = route === "/" ? "home" : route.slice(1);
+    await page.screenshot({ path: `${shotsFolder}/${name}-${width}.png`, fullPage: true });
+  }
+  await page.close();
+}
+
+async function checkWidths(browser) {
+  for (const width of WIDTHS) {
+    const page = await browser.newPage({ viewport: { width, height: 844 } });
+    await page.goto(BASE);
+    const layout = await page.evaluate(() => {
+      const logo = document.querySelector('header a[aria-label$="home"]').getBoundingClientRect();
+      const firstItem = document.querySelector("header nav li")?.getBoundingClientRect();
+      const isMenuShown = Boolean(firstItem?.width);
+      return {
+        overflow: document.documentElement.scrollWidth - window.innerWidth,
+        logoGap: isMenuShown ? firstItem.left - logo.right : null,
+      };
+    });
+    check(`no sideways scroll at ${width}`, layout.overflow <= 0, layout.overflow);
+    check(`logo clear of menu at ${width}`, layout.logoGap === null || layout.logoGap >= 8, layout.logoGap);
+    await page.close();
+  }
+}
+
+async function checkMobileMenu(browser) {
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  await page.goto(BASE);
+  await page.getByRole("button", { name: "Open menu" }).click();
+  await page.locator("summary", { hasText: "Organization" }).click();
+  await page.locator("#mobile-menu").getByRole("link", { name: "Office Bearers" }).click();
+  await page.waitForURL("**/office-bearers");
+  check("mobile menu closes after navigation", (await page.locator("#mobile-menu").count()) === 0);
+  await page.close();
+}
+
+async function checkDropdown(page) {
+  const button = page.getByRole("button", { name: "Organization" });
+  const link = page.getByRole("link", { name: "Coaches", exact: true });
+
+  await button.hover();
+  await page.waitForTimeout(350);
+  check("dropdown opens on hover", await link.isVisible());
+  await page.mouse.move(900, 700);
+  await page.waitForTimeout(350);
+  check("dropdown closes on leave", !(await link.isVisible()));
+
+  await button.focus();
+  await page.keyboard.press("Enter");
+  await page.waitForTimeout(350);
+  check("dropdown opens by keyboard", await link.isVisible());
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(350);
+  check("Escape closes dropdown", !(await link.isVisible()));
+}
+
+async function checkHero(page) {
+  const currentSlide = page.locator('button[aria-label^="Show slide"][aria-current="true"]');
+  await page.getByRole("button", { name: "Next slide" }).click();
+  check("hero next button", (await currentSlide.getAttribute("aria-label")) === "Show slide 2");
+  await page.mouse.move(5, 5);
+  await page.waitForTimeout(6800);
+  check("hero advances alone", (await currentSlide.getAttribute("aria-label")) === "Show slide 3");
+}
+
+async function checkFilters(page) {
+  await page.getByRole("button", { name: "Forms", exact: true }).click();
+  check("document tabs filter", await page.getByText("registration form").first().isVisible());
+  await page.getByLabel("Search documents").fill("zzz");
+  check("document search empty state", await page.getByText("No documents match").isVisible());
+
+  const rows = page.locator("table tbody tr");
+  const before = await rows.first().innerText();
+  await page.getByLabel("Division").selectOption("Indian Round");
+  check("ranking filter changes rows", (await rows.first().innerText()) !== before);
+  const count = await rows.count();
+  await page.getByRole("button", { name: /^Points details/ }).first().click();
+  check("ranking row expands", (await rows.count()) === count + 1);
+}
+
+async function checkColorTokens(page) {
+  await page.evaluate(() => {
+    const root = document.documentElement.style;
+    root.setProperty("--brand-red", "rgb(0, 128, 0)");
+    root.setProperty("--primary", "rgb(1, 2, 3)");
+    root.setProperty("--navy-900", "rgb(4, 5, 6)");
+  });
+  await page.waitForTimeout(400);
+  const read = (locator, property) => {
+    return locator.evaluate((element, name) => getComputedStyle(element)[name], property);
+  };
+  const button = page.getByRole("link", { name: "Register", exact: true }).first();
+  check("red token drives buttons", (await read(button, "backgroundColor")) === "rgb(0, 128, 0)");
+  check("primary token drives headings", (await read(page.locator("h2").first(), "color")) === "rgb(1, 2, 3)");
+  check("navy token drives footer", (await read(page.locator("footer"), "backgroundColor")) === "rgb(4, 5, 6)");
+}
+
+async function checkHomepage(browser) {
+  const page = await browser.newPage({ viewport: { width: 1920, height: 960 } });
+  await page.goto(BASE, { waitUntil: "networkidle" });
+  await checkDropdown(page);
+  await checkHero(page);
+  await checkFilters(page);
+  await checkColorTokens(page);
+  await page.close();
+}
+
+// A mid-range phone on slow 4G: 1.6 Mbps, 150 ms delay, 4x slower processor.
+async function checkSpeed(browser) {
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  const devtools = await page.context().newCDPSession(page);
+  let jsBytes = 0;
+  const scripts = new Set();
+  devtools.on("Network.responseReceived", (event) => {
+    if (event.type === "Script") scripts.add(event.requestId);
+  });
+  devtools.on("Network.loadingFinished", (event) => {
+    if (scripts.has(event.requestId)) jsBytes += event.encodedDataLength;
+  });
+  await devtools.send("Network.enable");
+  await devtools.send("Network.emulateNetworkConditions", {
+    offline: false,
+    latency: 150,
+    downloadThroughput: 200_000,
+    uploadThroughput: 94_000,
+  });
+  await devtools.send("Emulation.setCPUThrottlingRate", { rate: 4 });
+  await page.addInitScript(() => {
+    window.vitals = { lcp: 0, cls: 0 };
+    new PerformanceObserver((list) => {
+      for (const entry of list.getEntries()) window.vitals.lcp = entry.startTime;
+    }).observe({ type: "largest-contentful-paint", buffered: true });
+    new PerformanceObserver((list) => {
+      for (const entry of list.getEntries()) {
+        if (!entry.hadRecentInput) window.vitals.cls += entry.value;
+      }
+    }).observe({ type: "layout-shift", buffered: true });
+  });
+  await page.goto(BASE, { waitUntil: "load" });
+  await page.waitForTimeout(3000);
+
+  const { lcp, cls } = await page.evaluate(() => window.vitals);
+  const jsKb = Math.round(jsBytes / 1024);
+  console.log(`Speed: main content ${Math.round(lcp)} ms, layout shift ${cls.toFixed(3)}, JavaScript ${jsKb} KB`);
+  check(`main content under ${MAX_LCP_MS} ms`, lcp > 0 && lcp <= MAX_LCP_MS, lcp);
+  check("layout is stable", cls <= 0.1, cls);
+  check(`JavaScript under ${MAX_JS_KB} KB`, jsKb > 0 && jsKb < MAX_JS_KB, jsKb);
+  await page.close();
+}
+
+const server = await startServer();
+const browser = await chromium.launch({ channel: "chrome", headless: true });
+try {
+  // Speed runs alone, so other tabs do not distort the numbers.
+  await checkSpeed(browser);
+  const routes = await findRoutes(browser);
+  console.log(`Checking ${routes.length} pages`);
+  const missing = await fetch(`${BASE}/no-such-page`);
+  check("unknown address is 404", missing.status === 404, missing.status);
+
+  const jobs = routes.flatMap((route) => [390, 1440].map((width) => () => checkRoute(browser, route, width)));
+  jobs.push(() => checkWidths(browser), () => checkMobileMenu(browser), () => checkHomepage(browser));
+  async function worker() {
+    while (jobs.length > 0) await jobs.pop()();
+  }
+  await Promise.all([1, 2, 3, 4, 5].map(worker));
+} catch (error) {
+  check("script finished", false, error.message);
+} finally {
+  await browser.close();
+  server.kill();
+}
+console.log(`${passed} passed, ${failed} failed`);
+process.exitCode = failed > 0 ? 1 : 0;

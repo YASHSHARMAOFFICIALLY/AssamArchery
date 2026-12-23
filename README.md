@@ -1,4 +1,4 @@
-# Assam Archery Association website
+# Archery Association of Assam website
 
 Phase 1: landing page and design system. No login, database or backend yet.
 
@@ -10,6 +10,7 @@ npm run dev     # http://localhost:3000
 npm run lint
 npm run build
 npm start       # serve the build
+npm run check   # after a build: tests every page in Chrome (menus, filters, accessibility, speed)
 ```
 
 ## Folders
@@ -28,7 +29,7 @@ npm start       # serve the build
 ## Change colors
 
 Edit the variables at the top of `src/app/globals.css`. Do not write color codes in components.
-The placeholder logo and background pattern are SVG images with their own colors.
+The logo and the background pattern are images with their own colors.
 
 ## Replace photos
 
@@ -36,7 +37,7 @@ Save the new photo over the old one with the same name. No code change is needed
 
 | Folder in `public/images` | Files | Suggested size |
 |---|---|---|
-| `logo` | `logo.svg` (for a PNG, also change `logo` in `src/data/site.ts`) | square |
+| `logo` | `logo.png` (also replace `src/app/icon.png`, the browser tab icon) | square, transparent |
 | `hero` | `hero-1.jpg` to `hero-3.jpg`, `login-bg.jpg` | 1920 x 900 |
 | `news` | `news-1.jpg` to `news-4.jpg` | 820 x 462 |
 | `events` | `event-1.jpg` to `event-4.jpg` | 830 x 500 |

@@ -19,7 +19,7 @@ type SocialName = keyof typeof socialIcons;
 
 function FooterLinks({ title, links }: { title: string; links: NavLink[] }) {
   return (
-    <nav aria-label={title}>
+    <nav aria-label={`Footer: ${title}`}>
       <h2 className="mb-3 text-base/[21px] font-semibold text-white">{title}</h2>
       <ul>
         {links.map((link) => (

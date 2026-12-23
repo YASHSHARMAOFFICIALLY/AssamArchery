@@ -13,7 +13,7 @@ export const mainNav: NavItem[] = [
     children: [
       { label: "Office Bearers", href: "/office-bearers" },
       { label: "Executive Committee", href: "/executive-committee" },
-      { label: "State Associations", href: "/state-associations" },
+      { label: "District Associations", href: "/district-associations" },
       { label: "Coaches", href: "/coaches" },
       { label: "Technical Officials", href: "/technical-officials" },
     ],
@@ -35,18 +35,13 @@ export const mainNav: NavItem[] = [
 /** Pages that only show a "coming soon" banner until their content arrives. */
 export const comingSoonPages: Record<string, string> = {
   history: "History",
-  "office-bearers": "Office Bearers",
-  "executive-committee": "Executive Committee",
-  "state-associations": "State Associations",
+  "district-associations": "District Associations",
   coaches: "Coaches",
   "technical-officials": "Technical Officials",
-  achievements: "Achievements",
-  events: "Events",
   results: "Results",
   records: "Records",
   rules: "Rules",
   "government-compliance": "Government Compliance",
-  news: "News",
   "press-release": "Press Release",
 };
 
@@ -56,7 +51,7 @@ export const quickLinks: NavLink[] = [
   { label: "Assam Rankings", href: "/rankings" },
   { label: "Photo Gallery", href: "/gallery" },
   { label: "Press Release", href: "/press-release" },
-  { label: "State Associations", href: "/state-associations" },
+  { label: "District Associations", href: "/district-associations" },
   { label: "Government Compliance", href: "/government-compliance" },
   { label: "Become a Member", href: "/register" },
 ];

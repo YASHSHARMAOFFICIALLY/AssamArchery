@@ -155,7 +155,7 @@ select {
   animation: marquee var(--marquee-duration, 60s) linear infinite;
 
   &:hover,
-  &:focus-within {
+  .marquee-window:focus-within & {
     animation-play-state: paused;
   }
 }

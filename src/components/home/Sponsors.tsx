@@ -24,7 +24,11 @@ function SponsorGroup({ isCopy = false }: { isCopy?: boolean }) {
 
 export function Sponsors() {
   return (
-    <section aria-label="Sponsors" className="marquee-window overflow-hidden bg-partner-strip py-[30px]">
+    <section
+      aria-label="Sponsors"
+      tabIndex={0}
+      className="marquee-window overflow-hidden bg-partner-strip py-[30px]"
+    >
       <div className="marquee-track py-5 [--marquee-duration:40s]">
         <SponsorGroup />
         <SponsorGroup isCopy />

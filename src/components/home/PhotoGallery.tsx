@@ -5,7 +5,7 @@ import { Container } from "@/components/ui/Container";
 import { SectionHeading } from "@/components/ui/SectionHeading";
 import { galleryImages } from "@/data/gallery";
 
-export function PhotoGallery() {
+export function PhotoGallery({ showMore = true }: { showMore?: boolean }) {
   return (
     <section className="section-pattern py-(--section-y)">
       <Container>
@@ -26,11 +26,13 @@ export function PhotoGallery() {
               </li>
             ))}
           </ul>
-          <div className="mt-10 text-center">
-            <ButtonLink href="/gallery" variant="outline">
-              VIEW GALLERY &gt;
-            </ButtonLink>
-          </div>
+          {showMore && (
+            <div className="mt-10 text-center">
+              <ButtonLink href="/gallery" variant="outline">
+                VIEW GALLERY &gt;
+              </ButtonLink>
+            </div>
+          )}
         </Reveal>
       </Container>
     </section>

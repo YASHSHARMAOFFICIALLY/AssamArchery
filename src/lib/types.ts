@@ -70,3 +70,8 @@ export type RankingEntry = {
   gender: Gender;
   results: { event: string; points: number }[];
 };
+
+export type CommitteeGroup = {
+  post: string;
+  members: { name: string; role?: string }[];
+};

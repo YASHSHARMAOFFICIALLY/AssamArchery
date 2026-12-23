@@ -1,8 +1,14 @@
 import type { Metadata } from "next";
-import { ComingSoon } from "@/components/shared/ComingSoon";
+import { PhotoGallery } from "@/components/home/PhotoGallery";
+import { PageBanner } from "@/components/layout/PageBanner";
 
 export const metadata: Metadata = { title: "Gallery" };
 
 export default function Page() {
-  return <ComingSoon title="Gallery" />;
+  return (
+    <>
+      <PageBanner title="Gallery" />
+      <PhotoGallery showMore={false} />
+    </>
+  );
 }

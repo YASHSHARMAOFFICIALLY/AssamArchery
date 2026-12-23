@@ -16,7 +16,11 @@ function TickerGroup({ isCopy = false }: { isCopy?: boolean }) {
 
 export function NewsTicker() {
   return (
-    <section aria-label="Latest notices" className="marquee-window overflow-hidden bg-ticker py-2 text-ink">
+    <section
+      aria-label="Latest notices"
+      tabIndex={0}
+      className="marquee-window overflow-hidden bg-ticker py-2 text-ink"
+    >
       <div className="marquee-track [--marquee-duration:45s]">
         <TickerGroup />
         <TickerGroup isCopy />

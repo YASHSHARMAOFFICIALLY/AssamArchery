@@ -1,8 +1,14 @@
 import type { Metadata } from "next";
-import { ComingSoon } from "@/components/shared/ComingSoon";
+import { NationalRankings } from "@/components/home/NationalRankings";
+import { PageBanner } from "@/components/layout/PageBanner";
 
 export const metadata: Metadata = { title: "Rankings" };
 
 export default function Page() {
-  return <ComingSoon title="Rankings" />;
+  return (
+    <>
+      <PageBanner title="Rankings" />
+      <NationalRankings />
+    </>
+  );
 }

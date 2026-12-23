@@ -60,7 +60,6 @@ export const metadata: Metadata = {
     template: `%s | ${site.name}`,
   },
   description: site.about,
-  icons: { icon: site.logo },
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {
