@@ -69,13 +69,15 @@ async function scrollThrough(page) {
   await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
 }
 
+const unlinked = ["/right-to-information", "/annual-accounts", "/safeguarding", "/sanction-orders"];
+
 async function findRoutes(browser) {
   const page = await openPage(browser);
   await page.goto(BASE);
   const hrefs = await page.$$eval('a[href^="/"]', (links) => links.map((a) => a.getAttribute("href")));
   await page.close();
   // The home page does not link to these, so they are listed by hand.
-  return [...new Set(["/", "/forgot-password", "/register/archer", "/register/fan", ...hrefs])].filter((href) => !href.includes("."));
+  return [...new Set(["/", "/forgot-password", "/register/archer", "/register/fan", ...unlinked, ...hrefs])].filter((href) => !href.includes("."));
 }
 
 async function checkRoute(browser, route, width) {

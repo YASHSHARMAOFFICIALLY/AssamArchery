@@ -5,12 +5,15 @@ import { useEffect, useState } from "react";
 import { DocumentRow } from "@/components/home/DocumentsPanel";
 import { PageBanner } from "@/components/layout/PageBanner";
 import { ComingSoon } from "@/components/shared/ComingSoon";
+import { useFilters } from "@/components/shared/use-filters";
+import type { Filter } from "@/components/shared/use-filters";
 import { Container } from "@/components/ui/Container";
 import { getJson } from "@/lib/api";
 import { showSamples } from "@/lib/constants";
 import { groupByEvent } from "@/lib/results";
 import type { PublicResult, TournamentResults } from "@/lib/results";
 import { useContent } from "@/lib/site-content";
+import type { DocumentItem } from "@/lib/types";
 import { formatDate } from "@/lib/utils";
 
 const medals: Record<number, string> = { 1: "Gold", 2: "Silver", 3: "Bronze" };
@@ -78,10 +81,31 @@ function TournamentCard({ tournament, isOpen }: TournamentCardProps) {
   );
 }
 
+type Result = {
+  date?: string;
+  level?: string;
+  tournament?: TournamentResults;
+  document?: DocumentItem;
+};
+
+const filters: Filter<Result>[] = [
+  { label: "Year", read: ({ date }) => date?.slice(0, 4), isNewestFirst: true },
+  { label: "Level", read: ({ level }) => level },
+  { label: "Age group", read: ({ document }) => document?.ageGroup },
+  { label: "Division", read: ({ document }) => document?.division },
+];
+
 /** Results entered for tournaments, then result documents that were uploaded. */
 export function ResultsPage({ title }: { title: string }) {
-  const [tournaments, setTournaments] = useState<TournamentResults[]>([]);
-  const documents = useContent().documents.filter(({ category }) => category === title);
+  const [allTournaments, setTournaments] = useState<TournamentResults[]>([]);
+  const allDocuments = useContent().documents.filter(({ category }) => category === title);
+  const results: Result[] = [
+    ...allTournaments.map((tournament) => ({ date: tournament.startDate, level: tournament.level, tournament })),
+    ...allDocuments.map((document) => ({ date: document.date, level: document.level, document })),
+  ];
+  const { visible, controls } = useFilters(results, filters);
+  const tournaments = visible.flatMap(({ tournament }) => tournament ?? []);
+  const documents = visible.flatMap(({ document }) => document ?? []);
 
   useEffect(() => {
     if (showSamples) return;
@@ -90,12 +114,14 @@ export function ResultsPage({ title }: { title: string }) {
     });
   }, []);
 
-  if (tournaments.length === 0 && documents.length === 0) return <ComingSoon title={title} />;
+  if (results.length === 0) return <ComingSoon title={title} />;
   return (
     <>
       <PageBanner title={title} />
       <Container className="py-12">
         <div className="mx-auto max-w-4xl space-y-8">
+          {controls}
+          {visible.length === 0 && <p className="py-8 text-center text-sm text-body">No results match.</p>}
           {tournaments.length > 0 && (
             <ul className="space-y-4">
               {tournaments.map((tournament, index) => (

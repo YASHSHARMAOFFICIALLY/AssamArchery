@@ -95,6 +95,8 @@ npm run check:tournaments
 npm test                    # quick tests that need no server
 ```
 
+Run these one at a time: they share the test database, and many browser tabs at once cause timeouts.
+
 To change the database, add a numbered file to `db/`, then apply it to the test database and, before a
 deploy, to the live one:
 

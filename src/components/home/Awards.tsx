@@ -1,6 +1,5 @@
 "use client";
 
-import type { ReactNode } from "react";
 import { ArrowRight } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
@@ -42,15 +41,9 @@ function AwardCard({ award }: { award: Award }) {
   );
 }
 
-type AwardsProps = {
-  showMore?: boolean;
-  /** Shown while there is nothing to list. */
-  fallback?: ReactNode;
-};
-
-export function Awards({ showMore = true, fallback = null }: AwardsProps) {
+export function Awards({ showMore = true }: { showMore?: boolean }) {
   const { awards } = useContent();
-  if (awards.length === 0) return fallback;
+  if (awards.length === 0) return null;
   return (
     <section className="py-(--section-y)">
       <Container>

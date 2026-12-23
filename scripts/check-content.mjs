@@ -39,7 +39,7 @@ await page.waitForURL("**/account");
 await page.getByRole("button", { name: "Website", exact: true }).click();
 const kindSelect = page.getByLabel("What do you want to publish?");
 
-const answers = { anyDate: "2027-02-14", number: "7", link: "/events", email: "office@example.test", phone: "9876543210" };
+const answers = { anyDate: "2027-02-14", year: "2021", number: "7", link: "/events", email: "office@example.test", phone: "9876543210" };
 const nameOf = (kind) => `Test ${kind} ${run}`;
 
 async function publish(kind, special = {}) {
@@ -55,29 +55,44 @@ async function publish(kind, special = {}) {
   await page.getByRole("button", { name: "Publish", exact: true }).click();
   await page.getByText("Published. The website shows it").waitFor();
 }
-for (const kind of Object.keys(contentForms)) await publish(kind, kind === "ranking" ? { name: nameOf(kind) } : {});
+// The announcement covers the page, so it is published after the other pages are checked.
+const kinds = Object.keys(contentForms).filter((kind) => kind !== "announcement");
+const specials = {
+  ranking: { name: nameOf("ranking"), previousRank: "9" },
+  page: { page: "Safeguarding" },
+};
+for (const kind of kinds) await publish(kind, specials[kind]);
+await publish("team", { name: nameOf("committee member"), group: "Committees", committee: nameOf("committee") });
+await publish("medal", { event: nameOf("old medal"), date: "2020-01-01", gold: "3", silver: "0", bronze: "1" });
+await publish("document", { title: nameOf("senior record"), category: "Records", ageGroup: "Senior" });
+await publish("document", { title: nameOf("junior record"), category: "Records", ageGroup: "Junior" });
 await publish("document", { title: nameOf("rule"), category: "Rules" });
 await publish("event", { title: nameOf("old event"), startDate: "2020-01-01", endDate: "2020-01-02" });
 check("an admin publishes every kind", true);
 
 // What visitors see, on a phone and on a computer.
 const expected = {
-  "/": [nameOf("notice"), nameOf("slide"), nameOf("news"), nameOf("event"), nameOf("document"), nameOf("achievement"), nameOf("ranking")],
+  "/": [nameOf("notice"), nameOf("slide"), nameOf("news"), nameOf("event"), nameOf("document"), nameOf("achievement"), nameOf("ranking"), nameOf("quicklink")],
   "/news": [nameOf("news")],
   "/events": [nameOf("event"), nameOf("old event")],
-  "/calendar": [nameOf("event")],
-  "/achievements": [nameOf("achievement")],
+  "/calendar": [nameOf("event"), "Organised by Text of event", "Open the circular"],
+  "/achievements": [nameOf("achievement"), nameOf("medal"), nameOf("old medal"), nameOf("awardee")],
   "/rankings": [nameOf("ranking")],
   "/documents": [nameOf("document")],
   "/rules": [nameOf("rule")],
   "/district-associations": ["Bajali"],
+  "/records": [nameOf("senior record"), nameOf("junior record")],
+  "/safeguarding": ["Text of page"],
+  "/government-compliance": ["Right to Information", "Annual Accounts", "Safeguarding", "Sanction Orders"],
+  "/office-staff": [nameOf("team"), "Text of team"],
+  "/committees": [nameOf("committee"), nameOf("committee member")],
   "/history": [nameOf("history")],
   "/office-bearers": [nameOf("person")],
   "/about": [nameOf("contact"), "office@example.test"],
 };
 async function checkVisitor(route, width) {
   const visitor = await openPage(width);
-  await visitor.goto(BASE + route, { waitUntil: "networkidle" });
+  await visitor.goto(BASE + route, { waitUntil: "networkidle", timeout: 30_000 });
   for (const text of expected[route]) {
     const count = await visitor.getByText(text).count();
     check(`${route} at ${width} shows ${text.replace(` ${run}`, "")}`, count > 0);
@@ -103,10 +118,29 @@ await Promise.all([1, 2, 3, 4].map(async () => {
 
 const visitor = await openPage(390);
 await visitor.goto(`${BASE}/gallery`);
+await visitor.getByRole("button", { name: "Text of photo (1)" }).click();
 const galleryImage = visitor.getByAltText(nameOf("photo"));
 await galleryImage.waitFor();
 await galleryImage.scrollIntoViewIfNeeded();
 check("the gallery photo loads", await galleryImage.evaluate((image) => image.decode().then(() => image.naturalWidth > 0)));
+await visitor.getByRole("button", { name: "Videos", exact: true }).click();
+check("the video gallery lists the video", await visitor.getByRole("link", { name: nameOf("video") }).isVisible());
+
+await visitor.goto(`${BASE}/achievements`);
+const totals = visitor.locator("tfoot td");
+await totals.first().waitFor();
+check("medals are added up", (await totals.allInnerTexts()).join() === "10,7,8,25", (await totals.allInnerTexts()).join());
+await visitor.getByLabel("Year", { exact: true }).selectOption("2020");
+check("the year filter changes the total", (await totals.allInnerTexts()).join() === "3,0,1,4", (await totals.allInnerTexts()).join());
+
+await visitor.goto(`${BASE}/records`);
+await visitor.getByLabel("Age group").selectOption("Junior");
+check("the filter keeps a matching record", await visitor.getByText(nameOf("junior record")).isVisible());
+check("and hides the others", (await visitor.getByText(nameOf("senior record")).count()) === 0);
+await visitor.goto(`${BASE}/rankings`);
+await visitor.getByLabel("Up", { exact: true }).waitFor();
+check("a better rank shows an arrow up", true);
+
 await visitor.goto(`${BASE}/news`);
 await visitor.getByText(nameOf("news")).click();
 await visitor.getByText("Text of news").waitFor();
@@ -115,6 +149,24 @@ check("a news item opens its full text", (await visitor.title()).startsWith(name
 await visitor.goto(BASE);
 await visitor.getByText(nameOf("event")).waitFor();
 check("finished events are not on the home page", (await visitor.getByText(nameOf("old event")).count()) === 0);
+
+// The announcement opens once per visit, and not after its last day.
+await publish("announcement", { title: nameOf("announcement"), lastDay: "2020-01-01" });
+const earlyGuest = await openPage(390);
+await earlyGuest.goto(BASE, { waitUntil: "networkidle" });
+check("an old announcement stays closed", !(await earlyGuest.getByRole("dialog").isVisible()));
+await earlyGuest.close();
+await publish("announcement");
+// A new visitor, because a browser keeps published content for a minute.
+const guest = await openPage(390);
+await guest.goto(BASE);
+const popup = guest.getByRole("dialog", { name: nameOf("announcement") });
+await popup.waitFor();
+if (process.env.SHOTS) await guest.screenshot({ path: `${process.env.SHOTS}/announcement.png` });
+await popup.getByRole("button", { name: "Close" }).click();
+await guest.goto(`${BASE}/news`, { waitUntil: "networkidle" });
+check("a closed announcement stays closed", !(await guest.getByRole("dialog").isVisible()));
+await guest.close();
 
 // Changing and deleting.
 await kindSelect.selectOption("news");

@@ -78,7 +78,7 @@ export function FormField({ field, value = "", idPrefix = "" }: FormFieldProps) 
               defaultValue={value}
               className={`${boxStyle} appearance-none pr-10`}
             >
-              <option value="" disabled>
+              <option value="" disabled={isRequired}>
                 Select
               </option>
               {options.map((option) => (

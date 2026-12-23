@@ -1,3 +1,5 @@
+"use client";
+
 import { ArrowRight, Target } from "lucide-react";
 import Link from "next/link";
 import { DocumentsPanel } from "@/components/home/DocumentsPanel";
@@ -5,8 +7,10 @@ import { Reveal } from "@/components/shared/Reveal";
 import { Container } from "@/components/ui/Container";
 import { SectionHeading } from "@/components/ui/SectionHeading";
 import { quickLinks } from "@/data/navigation";
+import { useContent } from "@/lib/site-content";
 
 function QuickLinksPanel() {
+  const links = [...useContent().quickLinks, ...quickLinks];
   return (
     <nav
       aria-labelledby="quick-links-title"
@@ -19,8 +23,8 @@ function QuickLinksPanel() {
         Quick Links
       </h3>
       <ul className="flex-1 space-y-2.5 overflow-y-auto">
-        {quickLinks.map((link) => (
-          <li key={link.label}>
+        {links.map((link) => (
+          <li key={link.label + link.href}>
             <Link
               href={link.href}
               className="group flex items-center gap-2.5 rounded-md border border-ink/25 bg-card p-3 font-heading text-[13px]/[20px] font-medium text-ink transition-colors hover:border-brand-red/30 hover:bg-brand-red/10 hover:text-brand-red-dark"

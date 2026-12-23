@@ -1,20 +1,32 @@
 "use client";
 
+import { FileText } from "lucide-react";
 import Link from "next/link";
 import { EmptyMessage } from "@/components/shared/EmptyMessage";
+import { useFilters } from "@/components/shared/use-filters";
+import type { Filter } from "@/components/shared/use-filters";
 import { Container } from "@/components/ui/Container";
 import { useContent } from "@/lib/site-content";
+import type { EventItem } from "@/lib/types";
 import { formatDate } from "@/lib/utils";
+
+const filters: Filter<EventItem>[] = [
+  { label: "Year", read: ({ startDate }) => startDate.slice(0, 4), isNewestFirst: true },
+  { label: "Level", read: ({ level }) => level },
+];
 
 /** All events in order of date. */
 export function EventCalendar() {
   const { events } = useContent();
+  const { visible, controls } = useFilters(events, filters);
   if (events.length === 0) return <EmptyMessage>No events announced yet.</EmptyMessage>;
-  const byDate = [...events].sort((a, b) => a.startDate.localeCompare(b.startDate));
+  const byDate = [...visible].sort((a, b) => a.startDate.localeCompare(b.startDate));
 
   return (
     <div className="section-pattern py-12">
       <Container>
+        {controls && <div className="mx-auto mb-5 max-w-4xl">{controls}</div>}
+        {visible.length === 0 && <p className="py-8 text-center text-sm text-body">No events match.</p>}
         <ul className="mx-auto max-w-4xl space-y-4">
           {byDate.map((event) => (
             <li
@@ -32,6 +44,18 @@ export function EventCalendar() {
                   </Link>
                 </h2>
                 <p className="text-sm text-body">{event.location}</p>
+                {event.organiser && <p className="text-sm text-body">Organised by {event.organiser}</p>}
+                {event.file && (
+                  <a
+                    href={event.file}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="mt-1 flex w-fit items-center gap-1.5 py-1 text-sm font-semibold text-brand-red-dark hover:underline"
+                  >
+                    <FileText aria-hidden className="size-4" />
+                    Open the circular
+                  </a>
+                )}
               </div>
               <span className="w-fit rounded-full bg-card-gray px-3 py-1 font-heading text-xs font-semibold text-ink">
                 {event.level}

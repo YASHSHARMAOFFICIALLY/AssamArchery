@@ -15,9 +15,11 @@ import { getJson } from "@/lib/api";
 import { showSamples } from "@/lib/constants";
 import type { ContentItem, PublicContent } from "@/lib/content";
 import { groupPeople } from "@/lib/committee";
-import type { CommitteeGroup, Division, EventItem, Gender, HeroSlide, Season } from "@/lib/types";
+import type {
+  CommitteeGroup, Division, EventItem, Gender, HeroSlide, Medals, NavLink, Season, Video,
+} from "@/lib/types";
 
-export type Article = { id: string; title: string; body: string; image?: string; date?: string; note?: string };
+export type Article = { id: string; title: string; body: string; image?: string; date?: string; note?: string; file?: string };
 
 /** Shown until published content arrives, and wherever nothing is published yet. */
 const builtIn = {
@@ -30,6 +32,13 @@ const builtIn = {
   awards,
   rankings,
   sponsors,
+  announcement: undefined as ContentItem | undefined,
+  videos: [] as Video[],
+  medals: [] as Medals[],
+  awardees: [] as ContentItem[],
+  quickLinks: [] as NavLink[],
+  team: [] as ContentItem[],
+  pageTexts: [] as ContentItem[],
   districts: [] as ContentItem[],
   history: "",
   // The pages that show the committee bring their own list, so other pages do not load it.
@@ -40,7 +49,7 @@ const builtIn = {
   hasFailed: false,
 };
 
-const emptyContact = { address: "", email: "", phone: "", facebook: "", instagram: "", youtube: "" };
+const emptyContact = { address: "", email: "", phone: "", facebook: "", instagram: "", x: "", youtube: "" };
 
 export type SiteContent = typeof builtIn;
 
@@ -48,9 +57,9 @@ const articleLink = (item: ContentItem) => `/article?id=${item.id}`;
 const newestFirst = (a: ContentItem, b: ContentItem) => b.date.localeCompare(a.date);
 
 function toArticle(item: ContentItem): Article {
-  const { id, title, image, location } = item;
+  const { id, title, image, location, file } = item;
   const date = item.date ?? item.startDate;
-  return { id, title, body: item.body ?? "", image, date, note: location };
+  return { id, title, body: item.body ?? "", image, date, note: location, file };
 }
 
 const readToday = () => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
@@ -62,11 +71,27 @@ function compareEvents(a: EventItem, b: EventItem) {
   return a.isOver ? -order : order;
 }
 
+const readMovement = ({ rank, previousRank }: ContentItem) => {
+  return previousRank ? Number(previousRank) - Number(rank) : undefined;
+};
+
+const toMedals = (item: ContentItem): Medals => ({
+  id: item.id,
+  event: item.event,
+  date: item.date,
+  location: item.location,
+  winners: item.winners,
+  gold: Number(item.gold),
+  silver: Number(item.silver),
+  bronze: Number(item.bronze),
+});
+
 /** Turns what the association published into what the pages show. */
 function readContent(published: PublicContent): SiteContent {
   const { notice = [], slide = [], event = [], photo = [], achievement = [] } = published;
   const { ranking = [], sponsor = [], district = [], history = [] } = published;
-  const { person = [], contact = [] } = published;
+  const { person = [], contact = [], announcement = [], video = [], medal = [] } = published;
+  const { awardee = [], quicklink = [], team = [], page = [] } = published;
   const newsItems = [...(published.news ?? [])].sort(newestFirst);
   const documentItems = [...(published.document ?? [])].sort(newestFirst);
   const today = readToday();
@@ -91,11 +116,22 @@ function readContent(published: PublicContent): SiteContent {
         endDate: item.endDate,
         isOver: (item.endDate ?? item.startDate) < today,
         image: item.image,
+        organiser: item.organiser,
+        file: item.file,
         href: articleLink(item),
       }))
       .sort(compareEvents),
-    documents: documentItems.map(({ title, category, file, date }) => ({ title, category, file, date })),
-    photos: photo.map(({ image, caption }) => ({ image, alt: caption })),
+    documents: documentItems.map(({ title, category, file, date, level, ageGroup, division }) => {
+      return { title, category, file, date, level, ageGroup, division };
+    }),
+    photos: photo.map(({ image, caption, album }) => ({ image, alt: caption, album })),
+    announcement: announcement.find(({ lastDay }) => lastDay >= today),
+    videos: video.map(({ id, title, link, image }) => ({ id, title, href: link, image })),
+    medals: [...medal].sort(newestFirst).map(toMedals),
+    awardees: [...awardee].sort((a, b) => b.year.localeCompare(a.year)),
+    quickLinks: quicklink.map(({ title, link }) => ({ label: title, href: link })),
+    team: [...team].sort((a, b) => Number(a.position) - Number(b.position)),
+    pageTexts: page,
     awards: achievement.map((item) => ({
       name: item.title,
       description: item.body,
@@ -105,7 +141,7 @@ function readContent(published: PublicContent): SiteContent {
     rankings: ranking
       .map((item) => ({
         rank: Number(item.rank),
-        movement: 0,
+        movement: readMovement(item),
         name: item.name,
         association: item.association,
         points: Number(item.points),
@@ -115,7 +151,7 @@ function readContent(published: PublicContent): SiteContent {
         results: [],
       }))
       .sort((a, b) => a.rank - b.rank),
-    sponsors: sponsor.map(({ name, image }) => ({ name, logo: image })),
+    sponsors: sponsor.map(({ name, image, link }) => ({ name, logo: image, href: link })),
     districts: [...district].sort((a, b) => a.district.localeCompare(b.district)),
     history: history[0]?.body ?? "",
     committee: groupPeople(person),

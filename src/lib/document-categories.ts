@@ -6,4 +6,5 @@ export const documentTabs = ["Circulars", "Forms", "Elections", "Tenders", "Recr
 /** Documents of these categories are shown on their own page. */
 export const documentPages = [
   "Results", "Records", "Rules", "Government Compliance", "Press Release",
+  "Right to Information", "Annual Accounts", "Safeguarding", "Sanction Orders",
 ] as const;

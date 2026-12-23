@@ -9,11 +9,12 @@ import { site } from "@/data/site";
 import { useContent } from "@/lib/site-content";
 import type { NavLink } from "@/lib/types";
 
-// Lucide has no brand icons, so these three are drawn here.
+// Lucide has no brand icons, so these are drawn here.
 const socialIcons = {
   facebook: "M14 9h3V5h-3c-2.8 0-4.5 1.8-4.5 4.5V12H7v4h2.500v7h4v-7h3l.700-4h-3.700V9.800c0-.500.300-.800.500-.800Z",
   instagram:
     "M7 2h10a5 5 0 0 1 5 5v10a5 5 0 0 1-5 5H7a5 5 0 0 1-5-5V7a5 5 0 0 1 5-5Zm0 2a3 3 0 0 0-3 3v10a3 3 0 0 0 3 3h10a3 3 0 0 0 3-3V7a3 3 0 0 0-3-3H7Zm5 3a5 5 0 1 1 0 10 5 5 0 0 1 0-10Zm0 2a3 3 0 1 0 0 6 3 3 0 0 0 0-6Zm5.300-3.500a1.200 1.200 0 1 1 0 2.400 1.200 1.200 0 0 1 0-2.400Z",
+  x: "M3 3h5.500l4.200 5.900L17.800 3H20l-6.300 7.300L21 21h-5.500l-4.600-6.400L5.400 21H3.200l6.700-7.800L3 3Zm3.300 1.800L16.400 19.200h1.500L7.900 4.800H6.300Z",
   youtube:
     "M5 5h14a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3H5a3 3 0 0 1-3-3V8a3 3 0 0 1 3-3Zm5 3.500v7l6-3.500-6-3.500Z",
 };

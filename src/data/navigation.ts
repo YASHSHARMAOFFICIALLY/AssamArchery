@@ -13,6 +13,8 @@ export const mainNav: NavItem[] = [
     children: [
       { label: "Office Bearers", href: "/office-bearers" },
       { label: "Executive Committee", href: "/executive-committee" },
+      { label: "Committees", href: "/committees" },
+      { label: "Office Staff", href: "/office-staff" },
       { label: "District Associations", href: "/district-associations" },
       { label: "Coaches", href: "/coaches" },
       { label: "Technical Officials", href: "/technical-officials" },
@@ -44,7 +46,21 @@ export const publishedPages: Record<string, string> = {
   rules: "Rules",
   "government-compliance": "Government Compliance",
   "press-release": "Press Release",
+  "right-to-information": "Right to Information",
+  "annual-accounts": "Annual Accounts",
+  safeguarding: "Safeguarding",
+  "sanction-orders": "Sanction Orders",
+  committees: "Committees",
+  "office-staff": "Office Staff",
 };
+
+/** Listed on the Government Compliance page. */
+export const complianceLinks: NavLink[] = [
+  { label: "Right to Information", href: "/right-to-information" },
+  { label: "Annual Accounts", href: "/annual-accounts" },
+  { label: "Safeguarding", href: "/safeguarding" },
+  { label: "Sanction Orders", href: "/sanction-orders" },
+];
 
 export const quickLinks: NavLink[] = [
   { label: "Registered Archers", href: "/registered-archers" },

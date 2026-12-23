@@ -55,6 +55,16 @@ export function ArticleView() {
             />
           )}
           <p className="text-base/[28px] wrap-anywhere whitespace-pre-line text-ink">{article.body}</p>
+          {article.file && (
+            <a
+              href={article.file}
+              target="_blank"
+              rel="noreferrer"
+              className="mt-4 inline-block py-2 font-semibold text-brand-red-dark hover:underline"
+            >
+              Open the circular
+            </a>
+          )}
         </article>
       </Container>
     </>

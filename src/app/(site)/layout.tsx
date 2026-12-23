@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { Announcement } from "@/components/layout/Announcement";
 import { Footer } from "@/components/layout/Footer";
 import { Navbar } from "@/components/layout/Navbar";
 import { NewsTicker } from "@/components/layout/NewsTicker";
@@ -21,6 +22,7 @@ export default function SiteLayout({ children }: { children: ReactNode }) {
       </header>
       <main id="main">{children}</main>
       <Footer />
+      <Announcement />
     </>
   );
 }

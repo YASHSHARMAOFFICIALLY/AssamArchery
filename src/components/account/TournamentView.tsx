@@ -121,6 +121,52 @@ function TransportList({ transport }: { transport: Transport[] }) {
   );
 }
 
+const summaryColumns: [string, (entry: Entry) => boolean][] = [
+  ["Archers, men", ({ role, gender }) => role === "archer" && gender === "Male"],
+  ["Archers, women", ({ role, gender }) => role === "archer" && gender === "Female"],
+  ["Archers, other", ({ role, gender }) => role === "archer" && gender !== "Male" && gender !== "Female"],
+  ["Coaches and officials", ({ role }) => role !== "archer"],
+  ["Total", () => true],
+];
+
+/** How many people each district sends. */
+function EntrySummary({ entries }: { entries: Entry[] }) {
+  const districts = [...new Set(entries.map(({ district }) => district ?? "No district"))].sort();
+  const rows = [
+    ...districts.map((name) => ({ name, items: entries.filter(({ district }) => (district ?? "No district") === name) })),
+    { name: "All districts", items: entries },
+  ];
+  return (
+    <Panel title="Summary">
+      <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Entries by district">
+        <table className="w-full min-w-[640px] text-left text-sm/[20px] text-body">
+          <thead className="bg-card-gray text-primary">
+            <tr>
+              {["District", ...summaryColumns.map(([name]) => name)].map((name) => (
+                <th key={name} scope="col" className="p-3 font-semibold">
+                  {name}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map(({ name, items }) => (
+              <tr key={name} className="border-b border-line last:font-semibold last:text-ink">
+                <th scope="row" className="p-3 font-medium text-ink">{name}</th>
+                {summaryColumns.map(([column, matches]) => (
+                  <td key={column} className="p-3 tabular-nums">
+                    {items.filter(matches).length}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </Panel>
+  );
+}
+
 function downloadEntries({ tournament, entries }: TournamentDetail) {
   const head = [
     "District", "Role", "Category", "Gender", "Name", "Member ID", "Date of birth", "Phone", "Membership",
@@ -235,6 +281,7 @@ export function TournamentView({ id, isAdmin, onClose }: TournamentViewProps) {
           ))}
         </ul>
       </Panel>
+      {isAdmin && entries.length > 0 && <EntrySummary entries={entries} />}
       {isAdmin && tournament?.hasStarted && archers.length > 0 && (
         <ResultsForm
           archers={archers}

@@ -137,6 +137,13 @@ async function download(button) {
   const [file] = await Promise.all([adminPage.waitForEvent("download"), adminPage.getByRole("button", { name: button }).click()]);
   return readFileSync(await file.path(), "utf8");
 }
+const summary = await adminPage.getByRole("region", { name: "Entries by district" }).locator("tr").last().innerText();
+const [, ...counts] = summary.trim().split(/\s*\t\s*/);
+const [{ count: entryTotal }] = await sql`
+  select count(*)::int from entries join tournaments on tournaments.id = tournament_id where tournaments.name = ${name}
+`;
+const parts = counts.slice(0, -1).reduce((sum, count) => sum + Number(count), 0);
+check("the summary counts every entry once", entryTotal > 0 && Number(counts.at(-1)) === entryTotal && parts === entryTotal, summary);
 const entriesFile = await download("Download entries");
 check("the entries file has everyone", entriesFile.trim().split("\r\n").length === 5, entriesFile);
 check("the travel file is safe to open in Excel", (await download("Download travel")).includes(`"'=Rima"`));

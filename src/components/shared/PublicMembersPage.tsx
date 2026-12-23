@@ -3,12 +3,52 @@
 import { useEffect, useState } from "react";
 import { PageBanner } from "@/components/layout/PageBanner";
 import { ComingSoon } from "@/components/shared/ComingSoon";
+import { useFilters } from "@/components/shared/use-filters";
+import type { Filter } from "@/components/shared/use-filters";
 import { Container } from "@/components/ui/Container";
 import { getJson } from "@/lib/api";
 import { showSamples } from "@/lib/constants";
 import type { PublicMember, PublicMembers } from "@/lib/content";
 
-const MAX_SHOWN = 100;
+const PAGE_SIZE = 25;
+
+const filters: Filter<PublicMember>[] = [
+  { label: "District", read: ({ district }) => district },
+  { label: "Category", read: ({ category }) => category },
+  { label: "Gender", read: ({ gender }) => gender },
+];
+
+const pageButton =
+  "min-h-11 rounded-button border border-primary px-5 font-heading text-sm font-semibold text-primary disabled:opacity-60";
+
+function MemberTable({ title, members, hasCategory }: { title: string; members: PublicMember[]; hasCategory: boolean }) {
+  const columns = ["Member ID", "Name", "District", ...(hasCategory ? ["Category"] : [])];
+  return (
+    <div className="overflow-x-auto" tabIndex={0} role="region" aria-label={title}>
+      <table className="w-full min-w-[560px] text-left text-sm/[20px] text-body">
+        <thead className="bg-card-gray text-primary">
+          <tr>
+            {columns.map((name) => (
+              <th key={name} scope="col" className="p-3 font-semibold">
+                {name}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {members.map((member) => (
+            <tr key={member.memberId} className="border-b border-line">
+              <td className="p-3 tabular-nums">{member.memberId}</td>
+              <td className="p-3 font-medium text-ink">{member.fullName}</td>
+              <td className="p-3">{member.district}</td>
+              {hasCategory && <td className="p-3">{member.category}</td>}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
 
 type PublicMembersPageProps = { title: string; role: keyof PublicMembers };
 
@@ -16,6 +56,8 @@ type PublicMembersPageProps = { title: string; role: keyof PublicMembers };
 export function PublicMembersPage({ title, role }: PublicMembersPageProps) {
   const [members, setMembers] = useState<PublicMember[]>([]);
   const [search, setSearch] = useState("");
+  const [chosenPage, setPage] = useState(1);
+  const { visible, controls } = useFilters(members, filters);
 
   useEffect(() => {
     if (showSamples) return;
@@ -24,49 +66,47 @@ export function PublicMembersPage({ title, role }: PublicMembersPageProps) {
 
   if (members.length === 0) return <ComingSoon title={title} />;
   const query = search.trim().toLowerCase();
-  const found = members.filter((member) => {
-    return Object.values(member).some((value) => value?.toLowerCase().includes(query));
+  const found = visible.filter(({ memberId, fullName, district, category }) => {
+    return [memberId, fullName, district, category].some((value) => value?.toLowerCase().includes(query));
   });
+  const pageCount = Math.max(1, Math.ceil(found.length / PAGE_SIZE));
+  // A narrower search can leave fewer pages than the one that was open.
+  const page = Math.min(chosenPage, pageCount);
 
   return (
     <>
       <PageBanner title={title} />
       <Container className="py-12">
-        <input
-          type="search"
-          aria-label={`Search ${title.toLowerCase()}`}
-          placeholder="Name, member ID or district"
-          value={search}
-          onChange={(event) => setSearch(event.target.value)}
-          className="h-11 w-full max-w-md rounded-lg border border-line bg-card px-3 text-base text-ink md:text-sm"
-        />
+        <div className="flex flex-wrap items-center gap-2.5">
+          <input
+            type="search"
+            aria-label={`Search ${title.toLowerCase()}`}
+            placeholder="Name, member ID or district"
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            className="h-11 w-full max-w-md rounded-lg border border-line bg-card px-3 text-base text-ink md:text-sm"
+          />
+          {controls}
+        </div>
         <p role="status" className="my-4 text-sm text-body">
           {found.length} found
-          {found.length > MAX_SHOWN && `. Showing the first ${MAX_SHOWN}, search to find others.`}
         </p>
-        <div className="overflow-x-auto" tabIndex={0} role="region" aria-label={title}>
-          <table className="w-full min-w-[560px] text-left text-sm/[20px] text-body">
-            <thead className="bg-card-gray text-primary">
-              <tr>
-                {["Member ID", "Name", "District", role === "coach" ? "" : "Category"].filter(Boolean).map((name) => (
-                  <th key={name} scope="col" className="p-3 font-semibold">
-                    {name}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {found.slice(0, MAX_SHOWN).map((member) => (
-                <tr key={member.memberId} className="border-b border-line">
-                  <td className="p-3 tabular-nums">{member.memberId}</td>
-                  <td className="p-3 font-medium text-ink">{member.fullName}</td>
-                  <td className="p-3">{member.district}</td>
-                  {role !== "coach" && <td className="p-3">{member.category}</td>}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <MemberTable
+          title={title}
+          members={found.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)}
+          hasCategory={role !== "coach"}
+        />
+        {pageCount > 1 && (
+          <nav aria-label="Pages" className="mt-6 flex items-center justify-center gap-4 text-sm text-body">
+            <button type="button" disabled={page === 1} onClick={() => setPage(page - 1)} className={pageButton}>
+              Previous
+            </button>
+            Page {page} of {pageCount}
+            <button type="button" disabled={page === pageCount} onClick={() => setPage(page + 1)} className={pageButton}>
+              Next
+            </button>
+          </nav>
+        )}
       </Container>
     </>
   );

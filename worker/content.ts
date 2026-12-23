@@ -103,7 +103,7 @@ export function publishMembers(sql: Sql, bucket: Bucket) {
 async function readPublicMembers(sql: Sql) {
   const rows = await sql`
     select user_roles.role, user_roles.member_id as "memberId", users.full_name as "fullName",
-      district_associations.name as district,
+      district_associations.name as district, user_roles.details->>'gender' as gender,
       coalesce(user_roles.details->>'playingCategory', user_roles.details->>'level') as category
     from user_roles
     join users on users.id = user_roles.user_id

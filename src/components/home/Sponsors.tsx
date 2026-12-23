@@ -4,6 +4,24 @@ import Image from "next/image";
 import { useContent } from "@/lib/site-content";
 import type { Sponsor } from "@/lib/types";
 
+function SponsorLogo({ sponsor, isCopy }: { sponsor: Sponsor; isCopy: boolean }) {
+  const logo = (
+    <Image
+      src={sponsor.logo}
+      alt={sponsor.name}
+      width={120}
+      height={90}
+      className="h-[90px] w-[120px] object-contain"
+    />
+  );
+  if (!sponsor.href) return logo;
+  return (
+    <a href={sponsor.href} target="_blank" rel="noreferrer" tabIndex={isCopy ? -1 : undefined}>
+      {logo}
+    </a>
+  );
+}
+
 type SponsorGroupProps = { sponsors: Sponsor[]; isCopy?: boolean };
 
 function SponsorGroup({ sponsors, isCopy = false }: SponsorGroupProps) {
@@ -14,13 +32,7 @@ function SponsorGroup({ sponsors, isCopy = false }: SponsorGroupProps) {
           key={sponsor.name}
           className="shrink-0 rounded-card bg-card px-[30px] py-[15px] shadow-soft transition duration-300 hover:-translate-y-[3px]"
         >
-          <Image
-            src={sponsor.logo}
-            alt={sponsor.name}
-            width={120}
-            height={90}
-            className="h-[90px] w-[120px] object-contain"
-          />
+          <SponsorLogo sponsor={sponsor} isCopy={isCopy} />
         </li>
       ))}
     </ul>

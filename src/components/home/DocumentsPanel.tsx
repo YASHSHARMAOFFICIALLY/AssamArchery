@@ -8,6 +8,8 @@ import type { DocumentItem } from "@/lib/types";
 import { cn, formatDate } from "@/lib/utils";
 
 export function DocumentRow({ document }: { document: DocumentItem }) {
+  const { date, level, ageGroup, division } = document;
+  const details = [date && formatDate(date), level, ageGroup, division].filter(Boolean).join(", ");
   return (
     <li>
       <a
@@ -19,7 +21,7 @@ export function DocumentRow({ document }: { document: DocumentItem }) {
         <FileText aria-hidden className="size-[22px] shrink-0 text-brand-red" />
         <span className="flex-1 font-heading text-sm/[22px] font-medium text-body group-hover:text-brand-red">
           {document.title}
-          {document.date && <span className="block text-xs text-body">{formatDate(document.date)}</span>}
+          {details && <span className="block text-xs text-body">{details}</span>}
         </span>
         <Download aria-label="Open file" className="size-5 shrink-0 text-muted" />
       </a>

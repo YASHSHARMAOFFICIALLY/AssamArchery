@@ -19,5 +19,6 @@ export const site = {
 export const socialLinks = {
   facebook: "",
   instagram: "",
+  x: "",
   youtube: "",
 };

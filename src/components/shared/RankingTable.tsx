@@ -54,7 +54,7 @@ export function RankingTable({ entries }: { entries: RankingEntry[] }) {
                       <span className="grid size-8 place-items-center rounded-full bg-navy font-semibold text-white">
                         {entry.rank}
                       </span>
-                      {entry.results.length > 0 && <Movement places={entry.movement} />}
+                      {entry.movement !== undefined && <Movement places={entry.movement} />}
                     </div>
                   </td>
                   <td className="p-2.5 font-medium text-ink">{entry.name}</td>

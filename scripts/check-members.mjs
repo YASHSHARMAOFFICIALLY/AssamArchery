@@ -161,6 +161,7 @@ check("approval gives a member ID", /^AAA-\d{5}$/.test(approved.member_id), appr
 
 const listed = JSON.stringify(await get(`${BASE}/api/public-members`).then((r) => r.json()));
 check("approved archers are in the public list", listed.includes(approved.member_id));
+check("the public list can be filtered by gender", /"gender":"(Male|Female|Other)"/.test(listed));
 check("the public list has no private details", !/@|9876543210|2000-01-31/.test(listed));
 await post("/api/members", { id: child.id, decision: "active" }, { cookie: adminCookie });
 const relisted = await get(`${BASE}/api/public-members`).then((r) => r.json());
