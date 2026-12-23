@@ -7,7 +7,6 @@
     "build": "next build",
     "build:preview": "NEXT_PUBLIC_SHOW_SAMPLES=1 next build",
     "deploy": "STATIC_EXPORT=1 next build && npx wrangler deploy",
-    "deploy:preview": "STATIC_EXPORT=1 NEXT_PUBLIC_SHOW_SAMPLES=1 next build && npx wrangler deploy --name archery-assam-preview",
     "start": "next start",
     "lint": "eslint",
     "check": "node scripts/check-site.mjs"

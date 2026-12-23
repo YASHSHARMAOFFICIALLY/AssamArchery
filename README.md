@@ -56,10 +56,13 @@ A homepage section stays hidden until its real list has something in it.
 
 ## Put it online (Cloudflare)
 
-| Site | Content | Command |
-|---|---|---|
-| https://archery-association-of-assam.storage-site.workers.dev | Production, real content only | `npm run deploy` |
-| https://archery-assam-preview.storage-site.workers.dev | Preview, full design with samples | `npm run deploy:preview` |
+Live site: https://archery-association-of-assam.storage-site.workers.dev
+
+```bash
+npm run deploy   # builds with real content only, then uploads
+```
+
+To see the full design with sample content, run `npm run dev` on your own computer.
 
 When the real domain is connected: change `url` in `src/data/site.ts` and remove the
 `X-Robots-Tag` line in `public/_headers`, which hides the temporary address from Google.
