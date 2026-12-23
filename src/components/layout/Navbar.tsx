@@ -1,11 +1,12 @@
 "use client";
 
-import { ChevronDown, Menu, X } from "lucide-react";
+import { Menu, X } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
 import type { FocusEvent, KeyboardEvent } from "react";
+import { Caret } from "@/components/ui/Caret";
 import { Container } from "@/components/ui/Container";
 import { mainNav } from "@/data/navigation";
 import { site } from "@/data/site";
@@ -49,9 +50,8 @@ function DesktopDropdown({ item, pathname }: { item: NavItem; pathname: string }
         className={cn("flex items-center gap-1 py-3", linkStyle, linkColor(isItemActive(item, pathname)))}
       >
         {item.label}
-        <ChevronDown
-          aria-hidden
-          className={cn("size-4 transition-transform duration-300", isOpen && "rotate-180")}
+        <Caret
+          className={cn("size-5 transition-transform duration-300", isOpen && "rotate-180")}
         />
       </button>
       <ul
@@ -134,8 +134,7 @@ function MobileNav({ pathname, onNavigate }: { pathname: string; onNavigate: () 
                     )}
                   >
                     {item.label}
-                    <ChevronDown
-                      aria-hidden
+                    <Caret
                       className="size-5 transition-transform group-open:rotate-180"
                     />
                   </summary>
@@ -169,7 +168,8 @@ export function Navbar() {
 
   return (
     <div
-      className="relative bg-card"
+      // Above the ticker, whose moving text would otherwise cover the open menu.
+      className="pointer-events-auto relative z-10 bg-card"
       onKeyDown={(event) => {
         if (event.key === "Escape") setIsMenuOpen(false);
       }}

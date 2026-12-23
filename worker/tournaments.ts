@@ -51,14 +51,14 @@ export async function saveTournament(sql: Sql, userId: string, id: string | null
   return rows.length > 0;
 }
 
-/** Returns false when districts have already entered people, so their work is never lost. */
+/** Returns null when districts have already entered people, so their work is never lost. */
 export async function deleteTournament(sql: Sql, id: string) {
   const rows = await sql`
     delete from tournaments
     where id = ${id} and not exists (select 1 from entries where tournament_id = ${id})
-    returning id
+    returning name
   `;
-  return rows.length > 0;
+  return rows[0] ?? null;
 }
 
 export async function listEntries(sql: Sql, user: SessionUser, tournamentId: string) {

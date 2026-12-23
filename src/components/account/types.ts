@@ -24,6 +24,8 @@ export type Member = MemberRow & {
   userId: string;
   details: Record<string, string | string[]>;
   files: string[];
+  /** The files that are photos. The others are PDFs. */
+  images: string[];
   rejectReason: string | null;
   memberSince: string | null;
 };

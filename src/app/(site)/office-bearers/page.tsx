@@ -9,7 +9,7 @@ export default function Page() {
   return (
     <>
       <PageBanner title="Office Bearers" />
-      <CommitteeList groups={officeBearers} />
+      <CommitteeList fallback={officeBearers} />
     </>
   );
 }

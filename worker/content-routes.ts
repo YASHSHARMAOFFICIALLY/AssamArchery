@@ -1,4 +1,7 @@
 import { contentKinds, readContentForm } from "../src/lib/content.ts";
+import type { ContentKind } from "../src/lib/content.ts";
+import type { Answers } from "../src/lib/registration.ts";
+import { recordActivity } from "./activity.ts";
 import { checkAnswers } from "./answers.ts";
 import {
   addContent, changeContent, CONTENT_FILE, deleteContent, findFiles, listContent, MEMBERS_FILE, publishContent,
@@ -33,6 +36,12 @@ export async function servePublic(request: Request, url: URL, env: Env) {
 }
 
 const readKind = (value: unknown) => contentKinds.find((kind) => kind === value);
+
+/** For example "News: State championship". The first answer names the item. */
+function describe(kind: ContentKind, answers: Answers) {
+  const { label, fields } = readContentForm(kind);
+  return `${label}: ${answers[fields[0].name]}`;
+}
 
 const showContent = forUsers(isAdmin, async ({ url, sql }) => {
   const kind = readKind(url.searchParams.get("kind"));
@@ -73,22 +82,24 @@ const saveContent = forUsers(isAdmin, async ({ request, env, sql }, user) => {
     if (!isSaved) await deleteFiles(env.FILES, added);
   }
   if (!isSaved) return refuse(409, "Someone else just changed this item. Please open it again.");
+  await recordActivity(sql, user, isId(id) ? "Changed" : "Published", describe(kind, answers));
   await publishContent(sql, env.FILES);
   const replaced = Object.entries(existing).filter(([name]) => added[name]);
   await deleteFiles(env.FILES, Object.fromEntries(replaced));
   return reply(200, { ok: true });
 });
 
-const removeContent = forUsers(isAdmin, async ({ request, env, sql }) => {
+const removeContent = forUsers(isAdmin, async ({ request, env, sql }, user) => {
   const { id } = await readFields(request);
-  const files = isId(id) ? await deleteContent(sql, id) : null;
+  const deleted = isId(id) ? await deleteContent(sql, id) : null;
+  if (deleted) await recordActivity(sql, user, "Deleted", describe(deleted.kind, deleted.answers));
   try {
     // Also when nothing was deleted: an earlier try may have failed to publish.
     await publishContent(sql, env.FILES);
   } finally {
-    if (files) await deleteFiles(env.FILES, files);
+    if (deleted) await deleteFiles(env.FILES, deleted.files);
   }
-  if (!files) return refuse(404, "This item was already deleted.");
+  if (!deleted) return refuse(404, "This item was already deleted.");
   return reply(200, { ok: true });
 });
 

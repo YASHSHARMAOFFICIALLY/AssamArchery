@@ -1,0 +1,9 @@
+// Kept apart from content.ts, so public pages do not load the admin forms.
+
+/** Documents of these categories are shown in the tabs of the documents panel. */
+export const documentTabs = ["Circulars", "Forms", "Elections", "Tenders", "Recruitment", "Others"] as const;
+
+/** Documents of these categories are shown on their own page. */
+export const documentPages = [
+  "Results", "Records", "Rules", "Government Compliance", "Press Release",
+] as const;

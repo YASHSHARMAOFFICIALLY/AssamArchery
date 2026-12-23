@@ -1,13 +1,20 @@
+"use client";
+
 import { Reveal } from "@/components/shared/Reveal";
 import { ButtonLink } from "@/components/ui/Button";
 import { Container } from "@/components/ui/Container";
 import { SectionHeading } from "@/components/ui/SectionHeading";
-import { officeBearers } from "@/data/committee";
 import { site } from "@/data/site";
+import { useContent } from "@/lib/site-content";
+import type { CommitteeGroup } from "@/lib/types";
 
-const leaders = officeBearers.filter((group) => group.members.length === 1);
+const leadingPosts = ["President", "General Secretary", "Treasurer"];
 
-export function AboutAssociation() {
+/** "fallback" is the committee shown while nothing is published. */
+export function AboutAssociation({ fallback }: { fallback: CommitteeGroup[] }) {
+  const { committee } = useContent();
+  const groups = committee.length > 0 ? committee : fallback;
+  const leaders = groups.filter(({ post }) => leadingPosts.includes(post));
   return (
     <section className="section-pattern py-(--section-y)">
       <Container>

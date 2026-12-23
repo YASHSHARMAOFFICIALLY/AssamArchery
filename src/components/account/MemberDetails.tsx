@@ -1,3 +1,4 @@
+import { FileText } from "lucide-react";
 import { fileUrl } from "@/components/account/types";
 import type { Member } from "@/components/account/types";
 import { isFile, listFields } from "@/lib/registration";
@@ -27,16 +28,19 @@ export function MemberDetails({ member }: { member: Member }) {
         ))}
       </dl>
       {documents.length > 0 && (
-        <ul className="mt-4 flex flex-wrap gap-x-5">
+        <ul className="mt-5 grid grid-cols-2 gap-[15px] sm:grid-cols-3 lg:grid-cols-5">
           {documents.map(({ name, label }) => (
             <li key={name}>
-              <a
-                href={fileUrl(member.id, name)}
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex min-h-10 items-center font-semibold text-primary underline"
-              >
-                {label}
+              <a href={fileUrl(member.id, name)} target="_blank" rel="noreferrer" className="group block text-center">
+                <span className="grid h-[110px] place-items-center overflow-hidden rounded-[10px] border border-line bg-card p-[5px] transition-colors group-hover:border-primary">
+                  {member.images.includes(name) ? (
+                    // eslint-disable-next-line @next/next/no-img-element -- a private file, not a site image
+                    <img src={fileUrl(member.id, name)} alt="" loading="lazy" className="h-[98px] w-full object-contain" />
+                  ) : (
+                    <FileText aria-hidden strokeWidth={1.25} className="size-12 text-brand-red" />
+                  )}
+                </span>
+                <span className="mt-2 block text-[13px]/[17px] font-medium text-ink group-hover:underline">{label}</span>
               </a>
             </li>
           ))}

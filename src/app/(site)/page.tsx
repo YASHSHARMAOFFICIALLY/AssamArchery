@@ -7,6 +7,7 @@ import { NationalRankings } from "@/components/home/NationalRankings";
 import { PhotoGallery } from "@/components/home/PhotoGallery";
 import { Sponsors } from "@/components/home/Sponsors";
 import { UpcomingEvents } from "@/components/home/UpcomingEvents";
+import { officeBearers } from "@/data/committee";
 import { site } from "@/data/site";
 
 // A section without published content is left out.
@@ -16,7 +17,7 @@ export default function HomePage() {
       <h1 className="sr-only">{site.name}</h1>
       <HeroCarousel />
       {/* Introduces the association until there is news to lead with. */}
-      <LatestNews fallback={<AboutAssociation />} />
+      <LatestNews fallback={<AboutAssociation fallback={officeBearers.slice(0, 3)} />} />
       <UpcomingEvents />
       <DocumentsAndQuickLinks />
       <PhotoGallery />

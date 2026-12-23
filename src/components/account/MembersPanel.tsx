@@ -90,7 +90,7 @@ export function MembersPanel({ isAdmin }: { isAdmin: boolean }) {
           <p className="text-sm text-body">{list.total === 0 ? "Nobody here." : `${list.total} found`}</p>
           <ul className="divide-y divide-line">
             {list.members.map((row) => (
-              <MemberItem key={row.id} row={row} canResetPassword={isAdmin} onDecided={handleDecided} />
+              <MemberItem key={row.id} row={row} isAdmin={isAdmin} onDecided={handleDecided} />
             ))}
           </ul>
           {pages > 1 && (

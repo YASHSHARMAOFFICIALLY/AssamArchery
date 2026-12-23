@@ -43,6 +43,8 @@ Save the new photo over the old one with the same name. No code change is needed
 | `logo` | `logo.png` (also replace `src/app/icon.png`, the browser tab icon) | square, transparent |
 | `hero` | `hero-1.jpg` to `hero-3.jpg`, `login-bg.jpg` | 1920 x 900 |
 | `news` | `news-1.jpg` to `news-4.jpg` | 820 x 462 |
+| `hero` | `page-banner.jpg`, behind every page title | 1920 x 640 |
+| `roles` | one `.svg` icon for each role | square |
 | `events` | `event-1.jpg` to `event-4.jpg` | 830 x 500 |
 | `gallery` | `gallery-1.jpg` to `gallery-8.jpg` | 800 x 600 |
 | `awards` | `award-1.jpg` to `award-4.jpg` | 820 x 820 |
@@ -55,16 +57,20 @@ Photos are served exactly as saved, so compress them first (under about 300 KB e
 Log in as an admin, open the Website tab, choose what to publish and press Publish. It is on the website
 within a minute, and no deploy is needed. The kinds and their fields are listed in `src/lib/content.ts`.
 
-A homepage section stays hidden until something is published for it. The office bearers, the committee and
-the contact details are still in `src/data`.
+A homepage section stays hidden until something is published for it. Office bearers, the committee, the office
+address and the social links are changed in the same place. `src/data` holds only what is shown while the
+published content loads.
 
 ## Who can do what
 
 | Person | Can do |
 |---|---|
-| Admin | approve, reject and suspend anyone who registered, reset passwords, publish content, create district logins and tournaments, see all entries |
+| Admin | approve, reject and suspend anyone who registered, reset passwords, change or delete any registration and its documents, publish content, create district logins and tournaments, see all entries and the activity list |
 | District officer | approve and enter members of their own district, send travel details |
 | Member | see their status, ID card and tournaments, add another role, change their password |
+
+`/register` shows the roles, and each role has its own form, such as `/register/team-official`. The terms
+shown before a form are in `src/data/terms.ts`.
 
 The questions of each registration form are in `src/lib/registration.ts`. The form and the server both use
 that list. Uploaded documents are in the private R2 bucket `archery-assam-files` under `members/`; only the
@@ -110,7 +116,7 @@ The top of `scripts/create-user.mjs` shows how to add an account.
 Live site: https://archery-association-of-assam.storage-site.workers.dev
 
 ```bash
-npm run deploy   # builds with real content only, then uploads
+npm run release  # tests, live database changes, upload, and a check of the live site
 ```
 
 To see the full design with sample content, run `npm run dev` on your own computer.

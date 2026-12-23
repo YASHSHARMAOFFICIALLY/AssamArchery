@@ -8,7 +8,7 @@
     "directory": "./out",
     "binding": "ASSETS",
     "not_found_handling": "404-page",
-    "run_worker_first": ["/api/*", "/login", "/register", "/account", "/account.*", "/account/*"]
+    "run_worker_first": ["/api/*", "/login", "/register", "/register/*", "/account", "/account.*", "/account/*"]
   },
   // Private storage for registration documents. Only the worker can read it.
   "r2_buckets": [{ "binding": "FILES", "bucket_name": "archery-assam-files" }],

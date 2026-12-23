@@ -2,7 +2,7 @@
 
 import { Download, FileText, Search } from "lucide-react";
 import { useState } from "react";
-import { documentTabs } from "@/lib/content";
+import { documentTabs } from "@/lib/document-categories";
 import { useContent } from "@/lib/site-content";
 import type { DocumentItem } from "@/lib/types";
 import { cn, formatDate } from "@/lib/utils";

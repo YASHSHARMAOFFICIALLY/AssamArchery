@@ -81,5 +81,5 @@ export type RankingEntry = {
 
 export type CommitteeGroup = {
   post: string;
-  members: { name: string; role?: string }[];
+  members: { name: string; role?: string; image?: string }[];
 };

@@ -1,11 +1,7 @@
-import { Container } from "@/components/ui/Container";
-
 export function PageBanner({ title }: { title: string }) {
   return (
-    <div className="border-b-4 border-brand-red bg-navy py-12 text-center text-white md:py-16">
-      <Container>
-        <h1 className="font-heading text-[30px]/[38px] font-bold md:text-[40px]/[50px]">{title}</h1>
-      </Container>
+    <div className="banner-photo mx-[15px] mt-[18px] grid min-h-[120px] place-items-center rounded-[10px] bg-navy px-4 py-5 text-center text-white">
+      <h1 className="font-heading text-[22px]/[32px] font-semibold md:text-[25px]/[40px]">{title}</h1>
     </div>
   );
 }

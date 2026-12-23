@@ -55,14 +55,15 @@ async function register(role, special = {}) {
 
   const page = await openPage(special.viewport && { viewport: special.viewport });
   await page.goto(`${BASE}/register`);
-  await page.getByText(roleLabels[role], { exact: true }).click();
+  await page.getByRole("main").getByRole("link", { name: roleLabels[role], exact: true }).click();
+  await page.getByLabel("You agree to Accept").check();
+  await page.getByRole("button", { name: "Accept", exact: true }).click();
   await page.locator("#fullName").fill(`Test ${role} ${run}`);
   await page.locator("#email").fill(emailOf(special.key ?? role));
   await page.locator("#password").fill(PASSWORD);
   for (const field of fields) if (isShown(field, answers)) await fillField(page, field, answers);
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
-  await page.locator('[name="hasConsent"]').check();
-  await page.getByRole("button", { name: "Register", exact: true }).click();
+  await page.getByRole("button", { name: "Submit", exact: true }).click();
   await page.getByText("Thank you. The association will check").waitFor();
   await page.close();
   return overflow;
@@ -101,13 +102,14 @@ async function sendForm(data, files = {}, cookie = "") {
   for (const [name, file] of Object.entries(files)) form.set(name, new File([file.buffer], file.name, { type: file.mimeType }));
   return fetch(`${BASE}/api/register`, { method: "POST", headers: { Origin: BASE, cookie }, body: form });
 }
-const fan = { fullName: "X", email: emailOf("x"), password: PASSWORD, role: "fan", dob: "2000-01-01", phone: "9876543210", state: "Assam", reason: "Fun", hasConsent: true };
+const fan = { fullName: "X", email: emailOf("x"), password: PASSWORD, role: "fan", dob: "2000-01-01", phone: "9876543210", state: "Assam", reason: "Fun", fatherName: "Y", identityType: "Passport", identityLast4: "12AB", hasConsent: true };
+const fanFiles = { photo, identityFront: pdf, signature: photo };
 check("nobody can register as admin", (await sendForm({ ...fan, role: "admin" })).status === 400);
-check("consent is required", (await sendForm({ ...fan, hasConsent: false })).status === 400);
+check("consent is required", (await sendForm({ ...fan, hasConsent: false }, fanFiles)).status === 400);
 const page404 = { name: "photo.jpg", mimeType: "image/jpeg", buffer: Buffer.from("<html><script>alert(1)</script>") };
-check("a web page renamed to .jpg is refused", (await sendForm(fan, { photo: page404 })).status === 400);
+check("a web page renamed to .jpg is refused", (await sendForm(fan, { ...fanFiles, photo: page404 })).status === 400);
 check("archer without documents is refused", (await sendForm({ ...fan, ...archer.details, role: "archer" })).status === 400);
-const takeover = await sendForm({ ...fan, email: emailOf("coach"), password: "attacker password" });
+const takeover = await sendForm({ ...fan, email: emailOf("coach"), password: "attacker password" }, fanFiles);
 check("registering a used email gives the same answer", takeover.status === 200, takeover.status);
 check("and does not change its password", (await logIn(emailOf("coach"), "attacker password")).status === 401);
 check("new people cannot log in before approval", (await logIn(emailOf("coach"), PASSWORD)).status === 403);
@@ -167,7 +169,7 @@ check("children are not in the public list", Boolean(childId) && !JSON.stringify
 await decideInBrowser(adminPage, "coach", "Reject", "Certificate is not readable");
 const refused = await logIn(emailOf("coach"), PASSWORD);
 check("a rejected person sees the reason", refused.status === 403 && refused.message.includes("not readable"), refused.message);
-const thief = await sendForm({ ...fan, email: emailOf("coach"), password: "attacker password" });
+const thief = await sendForm({ ...fan, email: emailOf("coach"), password: "attacker password" }, fanFiles);
 check("a stranger cannot take over a rejected account", thief.status === 200 && !(await findRow("coach", "fan")));
 const stillOwner = await logIn(emailOf("coach"), PASSWORD);
 check("the rejected person keeps their password", stillOwner.status === 403, stillOwner.status);
@@ -206,6 +208,13 @@ check("a suspended officer is locked out at once", (await get(`${BASE}/api/membe
 // The member's own page, ID card and password.
 const memberPage = await signIn(emailOf("archer"), PASSWORD);
 await memberPage.getByText(`Member ID: ${approved.member_id}`).waitFor();
+const ownPhoto = memberPage.locator("article img").first();
+await ownPhoto.waitFor();
+const isOwnPhotoShown = await ownPhoto.evaluate((image) => image.decode().then(() => image.naturalWidth > 0));
+check("a member sees their photo and details after login", isOwnPhotoShown && (await memberPage.getByText("Mother's name").isVisible()));
+if (process.env.SHOTS) {
+  await memberPage.screenshot({ path: `${process.env.SHOTS}/account.png`, fullPage: true });
+}
 await memberPage.getByRole("link", { name: "Open ID card" }).click();
 await memberPage.getByText(approved.member_id).waitFor();
 const isPhotoShown = await memberPage.locator("article img").last().evaluate((image) => image.decode().then(() => image.naturalWidth > 0));
@@ -230,7 +239,7 @@ check("an approved member can be sent back for correction", third.status === 200
 await post("/api/members", { id: archer.id, decision: "active" }, { cookie: adminCookie });
 check("a sent back member is not approved without a new form", (await findRow("archer", "archer")).status === "rejected");
 await sql`update user_roles set status = 'active' where id = ${archer.id}`;
-const second = await sendForm({ ...fan, isAddingRole: true }, {}, (await memberPage.context().cookies()).map(({ name, value }) => `${name}=${value}`).join("; "));
+const second = await sendForm({ ...fan, isAddingRole: true }, fanFiles, (await memberPage.context().cookies()).map(({ name, value }) => `${name}=${value}`).join("; "));
 check("a member can add a second role", second.status === 200 && Boolean(await findRow("archer", "fan")), second.status);
 
 const reset = await post("/api/member/password", { userId: archer.user_id }, { cookie: adminCookie }).then((r) => r.json());
@@ -240,13 +249,75 @@ check("a reset signs the person out everywhere", memberPage.url().endsWith("/log
 const [{ id: adminId }] = await sql`select id from users where email = ${admin.login}`;
 check("an admin's password cannot be reset here", (await post("/api/member/password", { userId: adminId }, { cookie: adminCookie })).status === 400);
 
+// An admin corrects a registration in the browser, documents included.
+await adminPage.getByRole("button", { name: "Members", exact: true }).click();
+await adminPage.getByLabel("Status").selectOption("active");
+await adminPage.getByLabel("Search members").fill(emailOf("archer"));
+await adminPage.getByRole("button", { name: `Open Test archer ${run}` }).first().click();
+await adminPage.getByText("Mother's name").first().waitFor();
 if (process.env.SHOTS) {
-  await adminPage.getByRole("button", { name: "Members", exact: true }).click();
-  await adminPage.getByLabel("Status").selectOption("active");
-  await adminPage.getByLabel("Search members").fill(emailOf("archer"));
-  await adminPage.getByRole("button", { name: `Open Test archer ${run}` }).first().click();
-  await adminPage.getByText("Mother's name").waitFor();
+  await adminPage.waitForTimeout(1500);
   await adminPage.screenshot({ path: `${process.env.SHOTS}/members.png`, fullPage: true });
+}
+await adminPage.getByRole("button", { name: /^Change details/ }).first().click();
+const editForm = adminPage.getByRole("form", { name: `Change Test archer ${run}` });
+if (process.env.SHOTS) await adminPage.screenshot({ path: `${process.env.SHOTS}/edit.png`, fullPage: true });
+const unchanged = await findRow("archer", "archer");
+await editForm.locator('[name="fullName"]').fill(`Corrected archer ${run}`);
+await editForm.locator('[name="motherName"]').fill("Corrected mother");
+await editForm.locator('[name="district"]').selectOption("Jorhat");
+await editForm.locator('[name="hasPassport"]').selectOption("No");
+await editForm.locator('[name="signature"]').setInputFiles({ ...photo, name: "new.png" });
+await editForm.getByRole("button", { name: "Save changes" }).click();
+await adminPage.getByText("were changed.").waitFor();
+const corrected = await findRow("archer", "archer");
+check("an admin changes a member's answers", corrected.details.motherName === "Corrected mother" && corrected.details.pin === "781007");
+check("the change keeps the consent, status and number", corrected.details.consentAt === unchanged.details.consentAt && corrected.status === "active" && corrected.member_id === unchanged.member_id);
+check("the district changes with the answer", corrected.district_association_id === child.district_association_id);
+check("only the chosen document is replaced", corrected.files.signature.key !== unchanged.files.signature.key && corrected.files.photo.key === unchanged.files.photo.key);
+check("a document that no longer applies is removed", Boolean(unchanged.files.passport) && !corrected.files.passport);
+const republished = await get(`${BASE}/api/public-members`).then((r) => r.text());
+check("the public list shows the corrected name", republished.includes(`Corrected archer ${run}`));
+
+async function edit(data, cookie = adminCookie) {
+  const form = new FormData();
+  form.set("data", JSON.stringify(data));
+  const response = await fetch(`${BASE}/api/member`, { method: "POST", headers: { Origin: BASE, cookie }, body: form });
+  return response.status;
+}
+const { details } = await get(`${BASE}/api/member?id=${archer.id}`, adminCookie).then((r) => r.json());
+const change = { ...details, id: archer.id, fullName: "X", email: emailOf("archer"), seenDetails: JSON.stringify(details) };
+check("an old form cannot overwrite a newer change", (await edit({ ...change, seenDetails: JSON.stringify(unchanged.details) })) === 409);
+check("an email in use is refused", (await edit({ ...change, email: emailOf("child") })) === 409);
+check("wrong answers are refused", (await edit({ ...change, pin: "12" })) === 400);
+check("members cannot change registrations", (await edit(change, memberCookie)) === 403);
+check("officers cannot change registrations", (await edit(change, officerCookie)) !== 200);
+check("visitors cannot change registrations", (await edit(change, "")) === 401);
+check("a refused change saves nothing", (await findRow("archer", "archer")).details.pin === "781007");
+
+// Deleting. A person entered in a tournament stays until the entry is removed.
+const remove = (id, cookie = adminCookie) => post("/api/member/delete", { id }, { cookie }).then(({ status }) => status);
+const [cup] = await sql`
+  insert into tournaments (name, level, venue, start_date, end_date, entry_deadline, categories, max_archers)
+  values (${`Cup ${run}`}, 'State', 'X', '2099-01-02', '2099-01-02', '2099-01-01', array['Recurve'], 4) returning id`;
+await sql`insert into entries (tournament_id, user_role_id) values (${cup.id}, ${archer.id})`;
+check("a person entered in a tournament is not deleted", (await remove(archer.id)) === 409);
+await sql`delete from entries where tournament_id = ${cup.id}`;
+await sql`delete from tournaments where id = ${cup.id}`;
+check("members cannot delete registrations", (await remove(archer.id, memberCookie)) === 403);
+check("an admin deletes one role", (await remove(archer.id)) === 200 && !(await findRow("archer", "archer")));
+const fanRow = await findRow("archer", "fan");
+check("the account stays while it has another role", Boolean(fanRow));
+check("deleting the last role deletes the account", (await remove(fanRow.id)) === 200 && (await sql`select 1 from users where email = ${emailOf("archer")}`).length === 0);
+const { activity } = await get(`${BASE}/api/activity`, adminCookie).then((r) => r.json());
+const isRecorded = (action) => activity.some((entry) => entry.action === action && entry.by === "Test admin");
+check("the activity list records changes and deletions", isRecorded("Changed member details") && isRecorded("Deleted registration"));
+check("members cannot read the activity list", (await get(`${BASE}/api/activity`, memberCookie)).status === 403);
+
+if (process.env.SHOTS) {
+  await adminPage.getByRole("button", { name: "Activity", exact: true }).click();
+  await adminPage.getByText("Deleted registration").first().waitFor();
+  await adminPage.screenshot({ path: `${process.env.SHOTS}/activity.png` });
 }
 check("no page errors", problems.length === 0, problems.join());
 await browser.close();

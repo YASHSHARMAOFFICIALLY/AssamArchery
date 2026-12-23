@@ -1,9 +1,12 @@
-import { Mail, MapPin } from "lucide-react";
+"use client";
+
+import { Mail, MapPin, Phone } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 import { Container } from "@/components/ui/Container";
 import { footerLinks, mediaLinks } from "@/data/navigation";
-import { site, socialLinks } from "@/data/site";
+import { site } from "@/data/site";
+import { useContent } from "@/lib/site-content";
 import type { NavLink } from "@/lib/types";
 
 // Lucide has no brand icons, so these three are drawn here.
@@ -35,13 +38,15 @@ function FooterLinks({ title, links }: { title: string; links: NavLink[] }) {
 }
 
 function SocialLinks() {
-  const visible = Object.entries(socialLinks).filter(([, href]) => href) as [SocialName, string][];
+  const { contact } = useContent();
+  const names = Object.keys(socialIcons) as SocialName[];
+  const visible = names.filter((name) => contact[name]);
   return (
     <ul className="flex">
-      {visible.map(([name, href]) => (
+      {visible.map((name) => (
         <li key={name}>
           <a
-            href={href}
+            href={contact[name]}
             target="_blank"
             rel="noreferrer"
             aria-label={name}
@@ -58,12 +63,13 @@ function SocialLinks() {
 }
 
 export function Footer() {
+  const { address, email, phone } = useContent().contact;
   return (
     <footer className="on-dark bg-navy pt-[35px] pb-[25px] text-sm/[22px] text-white/80">
       <Container>
         <div className="grid gap-8 md:grid-cols-2 xl:grid-cols-[1.5fr_1fr_1fr_1fr] xl:gap-10">
-          <div className="flex items-center gap-7">
-            <Image src={site.logo} alt="" width={100} height={100} className="size-20 rounded-full bg-white" />
+          <div className="grid content-start justify-items-start gap-5">
+            <Image src={site.logo} alt="" width={100} height={100} className="rounded-full bg-white" />
             <p>{site.about}</p>
           </div>
           <FooterLinks title="Quick Links" links={footerLinks} />
@@ -72,15 +78,21 @@ export function Footer() {
             <h2 className="mb-3 text-base/[21px] font-semibold text-white">Contact Info</h2>
             <p className="flex gap-2.5 py-[5px]">
               <MapPin aria-hidden className="mt-0.5 size-4 shrink-0" />
-              {site.address}
+              {address}
             </p>
             <a
-              href={`mailto:${site.email}`}
-              className="inline-flex gap-2.5 py-[5px] transition-colors hover:text-white"
+              href={`mailto:${email}`}
+              className="flex w-fit gap-2.5 py-[5px] wrap-anywhere transition-colors hover:text-white"
             >
               <Mail aria-hidden className="mt-0.5 size-4 shrink-0" />
-              {site.email}
+              {email}
             </a>
+            {phone && (
+              <a href={`tel:+91${phone}`} className="flex w-fit gap-2.5 py-[5px] transition-colors hover:text-white">
+                <Phone aria-hidden className="mt-0.5 size-4 shrink-0" />
+                {phone}
+              </a>
+            )}
           </address>
         </div>
         <div className="mt-6 flex flex-wrap items-center justify-between gap-2 border-t border-white/25 pt-3 text-white">

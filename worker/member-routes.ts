@@ -1,13 +1,15 @@
-import { districts, listFields } from "../src/lib/registration.ts";
+import { districts, isShown, listFields } from "../src/lib/registration.ts";
 import type { PublicRole } from "../src/lib/registration.ts";
+import { listActivity, recordActivity } from "./activity.ts";
 import { checkAnswers } from "./answers.ts";
 import { isOverAttempts } from "./attempts.ts";
 import { publishMembers } from "./content.ts";
 import { checkFiles, deleteFiles, sendFile, storeFiles } from "./files.ts";
+import type { StoredFiles } from "./files.ts";
 import { anyone, forUsers, isAdmin, LOCKED, refuse, reply } from "./http.ts";
 import type { Handler, Routes } from "./http.ts";
 import {
-  addRole, canManageMembers, createDistrictAccount, decide, findMember, findRejectedFiles,
+  addRole, canManageMembers, changeMember, createDistrictAccount, decide, deleteMember, findMember, findRejectedFiles,
   listDistrictAccounts, listMembers, registerAccount, resetPassword,
 } from "./members.ts";
 import type { Application, Decision } from "./members.ts";
@@ -15,6 +17,8 @@ import {
   cleanLine, isId, readAccount, readEmail, readFields, readForm, readName, readNetwork, readRole,
 } from "./request.ts";
 import { readSession } from "./session.ts";
+import { roleLabels } from "../src/lib/roles.ts";
+import type { Role } from "../src/lib/roles.ts";
 
 // Per network, every 15 minutes. A club may register many people from one place.
 const MAX_REGISTRATIONS = 20;
@@ -82,7 +86,83 @@ const showMember = forUsers(anyone, async ({ url, sql }, user) => {
   const member = isId(id) ? await findMember(sql, user, id) : null;
   if (!member) return refuse(404, "Not found.");
   // The browser needs to know which files exist, not where they are stored.
-  return reply(200, { ...member, files: Object.keys(member.files) });
+  const files = member.files as StoredFiles;
+  const images = Object.keys(files).filter((name) => files[name].type.startsWith("image/"));
+  return reply(200, { ...member, files: Object.keys(files), images });
+});
+
+const CHANGED_MEANWHILE = "Someone else just changed this person, or they are an admin. Please open them again.";
+
+type NamedMember = { fullName: string; role: Role; memberId: string | null };
+
+const describe = ({ fullName, role, memberId }: NamedMember) => {
+  return [fullName, roleLabels[role], memberId].filter(Boolean).join(", ");
+};
+
+const isEmailTaken = (error: unknown) => (error as { code?: string }).code === "23505";
+
+/** Lets an admin correct anything in a registration. The role stays the same. */
+const editMember = forUsers(isAdmin, async ({ request, env, sql }, user) => {
+  const body = await readForm(request);
+  if (!body) return refuse(400, "The form could not be read. Please keep all files under 20 MB together.");
+  const { id } = body.data;
+  const member = isId(id) ? await findMember(sql, user, id) : null;
+  const role = readRole(member?.role);
+  if (!isId(id) || !member || !role) return refuse(404, "Not found.");
+
+  if (body.data.seenDetails !== JSON.stringify(member.details)) return refuse(409, CHANGED_MEANWHILE);
+
+  const fullName = readName(body.data.fullName);
+  const email = readEmail(body.data.email);
+  if (!fullName || !email) return refuse(400, "Fill in the name and a valid email address.");
+  const fields = listFields(role);
+  const answers = checkAnswers(fields, body.data);
+  if (typeof answers === "string") return refuse(400, answers);
+  const existing: StoredFiles = member.files;
+  const checked = await checkFiles(fields, answers, body.form, { existing });
+  if (typeof checked === "string") return refuse(400, checked);
+
+  const added = await storeFiles(env.FILES, "members", checked);
+  // A document whose question no longer applies is not kept.
+  const shownNames = new Set(fields.filter((field) => isShown(field, answers)).map(({ name }) => name));
+  const isKept = ([name]: [string, unknown]) => shownNames.has(name) && !added[name];
+  const kept = Object.fromEntries(Object.entries(existing).filter(isKept));
+  const removed = Object.fromEntries(Object.entries(existing).filter((entry) => !isKept(entry)));
+  const { consentAt } = member.details;
+
+  let isSaved = false;
+  try {
+    isSaved = await changeMember(sql, user, {
+      id,
+      fullName,
+      email,
+      answers: consentAt ? { ...answers, consentAt } : answers,
+      files: { ...kept, ...added },
+      existing,
+    });
+  } catch (error) {
+    if (isEmailTaken(error)) return refuse(409, "Another account already uses this email.");
+    throw error;
+  } finally {
+    await deleteFiles(env.FILES, isSaved ? removed : added);
+  }
+  if (!isSaved) return refuse(409, CHANGED_MEANWHILE);
+  await recordActivity(sql, user, "Changed member details", describe({ fullName, role, memberId: member.memberId }));
+  await publishMembers(sql, env.FILES);
+  return reply(200, { ok: true });
+});
+
+const removeMember = forUsers(isAdmin, async ({ request, env, sql }, user) => {
+  const { id } = await readFields(request);
+  const member = isId(id) ? await findMember(sql, user, id) : null;
+  if (!isId(id) || !member) return refuse(404, "Not found.");
+  const isDeleted = await deleteMember(sql, id, member.userId);
+  if (!isDeleted) return refuse(409, "This person is entered in a tournament. Remove the entry first.");
+  // The name is left out: the person's details are meant to be gone.
+  await recordActivity(sql, user, "Deleted registration", member.memberId ?? roleLabels[member.role as Role]);
+  await publishMembers(sql, env.FILES);
+  await deleteFiles(env.FILES, member.files);
+  return reply(200, { ok: true });
 });
 
 const showMemberFile = forUsers(anyone, async ({ url, env, sql }, user) => {
@@ -93,6 +173,12 @@ const showMemberFile = forUsers(anyone, async ({ url, env, sql }, user) => {
   const response = file && await sendFile(env.FILES, file, "private, no-store");
   return response || refuse(404, "Not found.");
 });
+
+const decisionWords: Record<Decision, string> = {
+  active: "Approved",
+  rejected: "Sent back",
+  suspended: "Suspended",
+};
 
 const decideMember = forUsers(canManageMembers, async ({ request, env, sql }, user) => {
   const { id, decision, reason } = await readFields(request);
@@ -105,13 +191,19 @@ const decideMember = forUsers(canManageMembers, async ({ request, env, sql }, us
   // Also after a refusal: an earlier try may have saved the decision but failed to publish it.
   await publishMembers(sql, env.FILES);
   if (!isDecided) return refuse(409, "This was already decided, or it is not yours to decide.");
+  const member = await findMember(sql, user, id);
+  // District logins are decided here too, but they are not members.
+  const subject = member ? describe(member as NamedMember) : "District login";
+  await recordActivity(sql, user, decisionWords[decision as Decision], subject);
   return reply(200, { ok: true });
 });
 
-const giveNewPassword = forUsers(isAdmin, async ({ request, sql }) => {
+const giveNewPassword = forUsers(isAdmin, async ({ request, sql }, user) => {
   const { userId } = await readFields(request);
   const password = isId(userId) ? await resetPassword(sql, userId) : null;
   if (!password) return refuse(400, "The password of this account cannot be reset here.");
+  const [person] = await sql`select full_name from users where id = ${String(userId)}`;
+  await recordActivity(sql, user, "Reset password", person.full_name);
   return reply(200, { password });
 });
 
@@ -119,7 +211,7 @@ const showDistricts = forUsers(isAdmin, async ({ sql }) => {
   return reply(200, { accounts: await listDistrictAccounts(sql) });
 });
 
-const addDistrict = forUsers(isAdmin, async ({ request, sql }) => {
+const addDistrict = forUsers(isAdmin, async ({ request, sql }, user) => {
   const fields = await readFields(request);
   const fullName = readName(fields.fullName);
   const email = readEmail(fields.email);
@@ -127,7 +219,12 @@ const addDistrict = forUsers(isAdmin, async ({ request, sql }) => {
   if (!fullName || !email || !district) return refuse(400, "Fill in the name, email and district.");
   const password = await createDistrictAccount(sql, fullName, email, district);
   if (!password) return refuse(409, "This email already has an account.");
+  await recordActivity(sql, user, "Created district login", `${fullName}, ${district}`);
   return reply(200, { password });
+});
+
+const showActivity = forUsers(isAdmin, async ({ sql }) => {
+  return reply(200, { activity: await listActivity(sql) });
 });
 
 export const memberRoutes: Routes = {
@@ -135,6 +232,9 @@ export const memberRoutes: Routes = {
   "GET /api/members": showMembers,
   "POST /api/members": decideMember,
   "GET /api/member": showMember,
+  "POST /api/member": editMember,
+  "POST /api/member/delete": removeMember,
+  "GET /api/activity": showActivity,
   "GET /api/member/file": showMemberFile,
   "POST /api/member/password": giveNewPassword,
   "GET /api/districts": showDistricts,

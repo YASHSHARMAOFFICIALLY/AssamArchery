@@ -8,12 +8,14 @@ import { galleryImages } from "@/data/gallery";
 import { heroSlides } from "@/data/hero";
 import { news } from "@/data/news";
 import { rankings } from "@/data/rankings";
+import { site, socialLinks } from "@/data/site";
 import { sponsors } from "@/data/sponsors";
 import { tickerItems } from "@/data/ticker";
 import { getJson } from "@/lib/api";
 import { showSamples } from "@/lib/constants";
 import type { ContentItem, PublicContent } from "@/lib/content";
-import type { Division, EventItem, Gender, HeroSlide, Season } from "@/lib/types";
+import { groupPeople } from "@/lib/committee";
+import type { CommitteeGroup, Division, EventItem, Gender, HeroSlide, Season } from "@/lib/types";
 
 export type Article = { id: string; title: string; body: string; image?: string; date?: string; note?: string };
 
@@ -30,10 +32,15 @@ const builtIn = {
   sponsors,
   districts: [] as ContentItem[],
   history: "",
+  // The pages that show the committee bring their own list, so other pages do not load it.
+  committee: [] as CommitteeGroup[],
+  contact: { address: site.address, email: site.email, phone: "", ...socialLinks },
   articles: [] as Article[],
   isLoaded: showSamples,
   hasFailed: false,
 };
+
+const emptyContact = { address: "", email: "", phone: "", facebook: "", instagram: "", youtube: "" };
 
 export type SiteContent = typeof builtIn;
 
@@ -59,6 +66,7 @@ function compareEvents(a: EventItem, b: EventItem) {
 function readContent(published: PublicContent): SiteContent {
   const { notice = [], slide = [], event = [], photo = [], achievement = [] } = published;
   const { ranking = [], sponsor = [], district = [], history = [] } = published;
+  const { person = [], contact = [] } = published;
   const newsItems = [...(published.news ?? [])].sort(newestFirst);
   const documentItems = [...(published.document ?? [])].sort(newestFirst);
   const today = readToday();
@@ -110,6 +118,9 @@ function readContent(published: PublicContent): SiteContent {
     sponsors: sponsor.map(({ name, image }) => ({ name, logo: image })),
     districts: [...district].sort((a, b) => a.district.localeCompare(b.district)),
     history: history[0]?.body ?? "",
+    committee: groupPeople(person),
+    // Links that were left out become empty texts, which are not shown.
+    contact: contact[0] ? { ...emptyContact, ...contact[0] } : builtIn.contact,
     articles: [...newsItems, ...event, ...achievement].map(toArticle),
     isLoaded: true,
     hasFailed: false,

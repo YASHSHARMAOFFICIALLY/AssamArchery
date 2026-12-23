@@ -3,6 +3,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { ActivityPanel } from "@/components/account/ActivityPanel";
 import { ChangePassword } from "@/components/account/ChangePassword";
 import { ContentPanel } from "@/components/account/ContentPanel";
 import { DistrictsPanel } from "@/components/account/DistrictsPanel";
@@ -27,6 +28,7 @@ function listTabs(me: Me) {
   if (isAdmin) {
     tabs.push({ name: "Website", content: <ContentPanel /> });
     tabs.push({ name: "Districts", content: <DistrictsPanel /> });
+    tabs.push({ name: "Activity", content: <ActivityPanel /> });
   }
   tabs.push({
     name: "My account",

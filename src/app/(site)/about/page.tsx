@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { PageBanner } from "@/components/layout/PageBanner";
 import { ButtonLink } from "@/components/ui/Button";
 import { Container } from "@/components/ui/Container";
+import { OfficeAddress, OfficeEmail } from "@/components/shared/OfficeContact";
 import { site } from "@/data/site";
 
 export const metadata: Metadata = { title: "About Us" };
@@ -9,8 +10,8 @@ export const metadata: Metadata = { title: "About Us" };
 const details = [
   { label: "Affiliated to", value: site.affiliations.join(", ") },
   { label: "Govt. Regd. No.", value: site.registrationNumber },
-  { label: "Office", value: site.address },
-  { label: "Email", value: site.email },
+  { label: "Office", value: <OfficeAddress /> },
+  { label: "Email", value: <OfficeEmail /> },
 ];
 
 export default function Page() {

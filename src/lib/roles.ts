@@ -22,4 +22,13 @@ export const publicRoles = [
   "escort_attendant",
 ] as const satisfies readonly Role[];
 
+/** "team_official" is "team-official" in page addresses. */
+export const roleSlug = (role: string) => role.replaceAll("_", "-");
+
+export function readRoleSlug(slug: string) {
+  const role = publicRoles.find((name) => roleSlug(name) === slug);
+  if (!role) throw new Error(`No such role: ${slug}`);
+  return role;
+}
+
 export const MIN_PASSWORD_LENGTH = 10;

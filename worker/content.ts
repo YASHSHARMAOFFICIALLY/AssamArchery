@@ -49,10 +49,10 @@ export async function changeContent(sql: Sql, userId: string, { id, answers, fil
   return rows.length > 0;
 }
 
-/** Returns the files of the deleted item, or null if there was none. */
-export async function deleteContent(sql: Sql, id: string): Promise<StoredFiles | null> {
-  const rows = await sql`delete from content where id = ${id} returning files`;
-  return rows[0]?.files ?? null;
+/** Returns the deleted item, or null if there was none. */
+export async function deleteContent(sql: Sql, id: string): Promise<Omit<Row, "id"> | null> {
+  const rows = await sql`delete from content where id = ${id} returning kind, answers, files`;
+  return (rows as Row[])[0] ?? null;
 }
 
 const MAX_PUBLISH_TRIES = 5;

@@ -74,8 +74,8 @@ async function findRoutes(browser) {
   await page.goto(BASE);
   const hrefs = await page.$$eval('a[href^="/"]', (links) => links.map((a) => a.getAttribute("href")));
   await page.close();
-  // The home page does not link to the password page, so it is listed by hand.
-  return [...new Set(["/", "/forgot-password", ...hrefs])].filter((href) => !href.includes("."));
+  // The home page does not link to these, so they are listed by hand.
+  return [...new Set(["/", "/forgot-password", "/register/archer", "/register/fan", ...hrefs])].filter((href) => !href.includes("."));
 }
 
 async function checkRoute(browser, route, width) {
@@ -160,6 +160,20 @@ async function checkDropdown(page) {
   await button.hover();
   await page.waitForTimeout(350);
   check("dropdown opens on hover", await link.isVisible());
+  // Compares paint order: the ticker's moving text once covered the open menu.
+  const layers = await page.evaluate(() => {
+    const navbar = document.querySelector("header nav").parentElement.parentElement;
+    const ticker = document.querySelector(".marquee-track");
+    return { navbar: getComputedStyle(navbar).zIndex, ticker: getComputedStyle(ticker).zIndex };
+  });
+  check("the menu is painted above the ticker", Number(layers.navbar) > 0 && layers.ticker === "auto", JSON.stringify(layers));
+  const ticker = page.getByRole("region", { name: "Latest notices" });
+  await page.evaluate(() => window.scrollTo({ top: 300, behavior: "instant" }));
+  await page.waitForTimeout(600);
+  check("the ticker hides while scrolled", !(await ticker.isVisible()));
+  await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
+  await page.waitForTimeout(600);
+  check("the ticker returns at the top", await ticker.isVisible());
   await page.mouse.move(900, 700);
   await page.waitForTimeout(350);
   check("dropdown closes on leave", !(await link.isVisible()));

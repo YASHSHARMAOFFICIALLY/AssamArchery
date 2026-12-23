@@ -50,7 +50,7 @@ const worker = {
       return Response.redirect(url.toString(), 301);
     }
     // These pages are public. They pass through here only for the https check above.
-    if (url.pathname === "/login" || url.pathname === "/register") return env.ASSETS.fetch(request);
+    if (/^\/(login|register)(\/|$)/.test(url.pathname)) return env.ASSETS.fetch(request);
     try {
       // Read by every visitor, so it must not touch the database or the limit per network.
       const published = await servePublic(request, url, env);

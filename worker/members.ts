@@ -148,6 +148,63 @@ export async function listOwnRoles(sql: Sql, userId: string) {
   `;
 }
 
+export type MemberChange = {
+  id: string;
+  fullName: string;
+  email: string;
+  answers: Answers;
+  files: StoredFiles;
+  /** The files before this change. */
+  existing: StoredFiles;
+};
+
+/**
+ * Corrects a member's name, email, answers and files. Returns false if someone else changed the
+ * files in the meantime, or if it is the account of another admin.
+ */
+export async function changeMember(sql: Sql, user: SessionUser, change: MemberChange) {
+  const { id, fullName, email, answers, files, existing } = change;
+  const rows = await sql`
+    with changed as (
+      update user_roles
+      set details = ${JSON.stringify(answers)}::jsonb, files = ${JSON.stringify(files)}::jsonb,
+        district_association_id = (
+          select id from district_associations where name = ${String(answers.district ?? "")}
+        )
+      where id = ${id} and files = ${JSON.stringify(existing)}::jsonb
+        and role = any(${publicRoleList}::text[])
+        and (user_id = ${user.id} or not exists (
+          select 1 from user_roles other where other.user_id = user_roles.user_id and other.role = 'admin'
+        ))
+      returning user_id
+    )
+    update users set full_name = ${fullName}, email = ${email}
+    from changed where users.id = changed.user_id
+    returning users.id
+  `;
+  return rows.length > 0;
+}
+
+/**
+ * Deletes one registration, and the account too when it was the only one.
+ * Returns false for a person who is entered in a tournament, so no entry list loses them silently.
+ */
+export async function deleteMember(sql: Sql, id: string, userId: string) {
+  const [rows] = await sql.transaction([
+    sql`
+      delete from user_roles
+      where id = ${id} and role = any(${publicRoleList}::text[])
+        and not exists (select 1 from entries where user_role_id = ${id})
+      returning id
+    `,
+    sql`
+      delete from users
+      where id = ${userId} and not exists (select 1 from user_roles where user_id = ${userId})
+    `,
+  ]);
+  return rows.length > 0;
+}
+
 const ALLOWED_FROM: Record<Decision, string[]> = {
   active: ["pending", "suspended"],
   // Sending an approved member back is how their details get corrected. They keep their number.

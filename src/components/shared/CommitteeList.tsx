@@ -1,7 +1,22 @@
-import { Container } from "@/components/ui/Container";
-import type { CommitteeGroup } from "@/lib/types";
+"use client";
 
-export function CommitteeList({ groups }: { groups: CommitteeGroup[] }) {
+import Image from "next/image";
+import { EXECUTIVE_HEADING } from "@/lib/committee";
+import { useContent } from "@/lib/site-content";
+import type { CommitteeGroup } from "@/lib/types";
+import { Container } from "@/components/ui/Container";
+
+type CommitteeListProps = {
+  /** Shown while nothing is published. */
+  fallback: CommitteeGroup[];
+  isExecutive?: boolean;
+};
+
+/** The executive members, or everyone who holds an office. */
+export function CommitteeList({ fallback, isExecutive = false }: CommitteeListProps) {
+  const { committee } = useContent();
+  const published = committee.filter(({ post }) => (post === EXECUTIVE_HEADING) === isExecutive);
+  const groups = committee.length > 0 ? published : fallback;
   return (
     <div className="section-pattern py-12">
       <Container className="space-y-10">
@@ -14,10 +29,21 @@ export function CommitteeList({ groups }: { groups: CommitteeGroup[] }) {
               {group.members.map((member) => (
                 <li
                   key={member.name}
-                  className="rounded-card border border-line bg-card px-5 py-4 shadow-soft"
+                  className="flex items-center gap-4 rounded-card border border-line bg-card px-5 py-4 shadow-soft transition duration-300 hover:-translate-y-[3px]"
                 >
-                  <p className="font-heading text-base/[24px] font-semibold text-ink">{member.name}</p>
-                  {member.role && <p className="mt-0.5 text-sm text-body">{member.role}</p>}
+                  {member.image && (
+                    <Image
+                      src={member.image}
+                      alt=""
+                      width={64}
+                      height={64}
+                      className="size-16 shrink-0 rounded-full object-cover object-top"
+                    />
+                  )}
+                  <div className="min-w-0">
+                    <p className="font-heading text-base/[24px] font-semibold wrap-anywhere text-ink">{member.name}</p>
+                    {member.role && <p className="mt-0.5 text-sm text-body">{member.role}</p>}
+                  </div>
                 </li>
               ))}
             </ul>

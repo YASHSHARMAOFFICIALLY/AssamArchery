@@ -17,7 +17,7 @@ export function PasswordInput(props: Omit<ComponentProps<typeof Input>, "type">)
         type="button"
         aria-label={isShown ? "Hide password" : "Show password"}
         onClick={() => setIsShown(!isShown)}
-        className="absolute right-0 bottom-0 grid size-11 place-items-center text-muted hover:text-ink"
+        className="absolute right-0 bottom-0 grid size-10 place-items-center text-muted hover:text-ink"
       >
         <EyeIcon aria-hidden className="size-4" />
       </button>

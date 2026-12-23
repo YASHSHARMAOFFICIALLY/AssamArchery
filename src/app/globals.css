@@ -10,6 +10,7 @@
   --primary: #0b1261; /* headings, navigation, outline buttons */
   --brand-red: #da281a; /* main buttons, active tabs, links */
   --brand-red-dark: #b92116; /* red button hover */
+  --orange: #ff5b00; /* end of the red bar on role cards */
   --ticker-yellow: #fcf30a; /* news ticker */
   --title-yellow: #fcf30a; /* site title in the top bar */
   --new-label: #d70015; /* "New" label in the ticker */
@@ -27,6 +28,14 @@
   --field: #f3f3f3;
   --partner-strip: #f8fafc;
   --line: #dedede;
+  --role-card: #f1f0f0;
+
+  /* Forms */
+  --field-line: #cbd5e1;
+  --field-label: #334155;
+  --field-focus: #0093cf;
+  --upload: #4169e1; /* dashed upload boxes */
+  --add: #4caf50; /* round plus button */
 
   /* Quick Links title gradient */
   --links-from: #ff00cc;
@@ -43,6 +52,9 @@
 
   /* Shadows */
   --shadow-card: 0 4px 15px rgb(0 0 0 / 0.3);
+  --role-shadow: 0 10px 30px rgb(0 0 0 / 0.04);
+  --role-shadow-hover: 0 20px 40px rgb(0 0 0 / 0.08);
+  --form-shadow: 0 2px 6px rgb(0 0 0 / 0.1);
   --shadow-pill: 0 4px 20px rgb(0 0 0 / 0.1);
   --shadow-dropdown: 0 8px 16px rgb(0 0 0 / 0.1);
   --shadow-red: 0 0 20px color-mix(in srgb, var(--brand-red) 25%, transparent),
@@ -81,6 +93,12 @@
   --color-primary: var(--primary);
   --color-brand-red: var(--brand-red);
   --color-brand-red-dark: var(--brand-red-dark);
+  --color-orange: var(--orange);
+  --color-role-card: var(--role-card);
+  --color-field-line: var(--field-line);
+  --color-field-label: var(--field-label);
+  --color-upload: var(--upload);
+  --color-add: var(--add);
   --color-ticker: var(--ticker-yellow);
   --color-title: var(--title-yellow);
   --color-new-label: var(--new-label);
@@ -106,6 +124,9 @@
   --radius-button: var(--button-radius);
 
   --shadow-box: var(--shadow-card);
+  --shadow-role: var(--role-shadow);
+  --shadow-role-hover: var(--role-shadow-hover);
+  --shadow-form: var(--form-shadow);
   --shadow-soft: var(--shadow-pill);
   --shadow-menu: var(--shadow-dropdown);
   --shadow-glow: var(--shadow-red);
@@ -141,6 +162,28 @@ select {
 /* Red on navy is too dark to see, so the focus ring turns yellow there. */
 .on-dark :focus-visible {
   outline-color: var(--title-yellow);
+}
+
+/* Text boxes get a soft blue ring instead of the red outline. */
+input:not([type="checkbox"], [type="radio"], [type="file"]),
+select,
+textarea {
+  transition:
+    border-color 0.2s ease-in-out,
+    box-shadow 0.2s ease-in-out;
+
+  &:focus-visible {
+    border-color: var(--field-focus);
+    outline: none;
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--field-focus) 25%, transparent);
+  }
+}
+
+/* The dark archery targets behind every page title. */
+@utility banner-photo {
+  background-image: linear-gradient(rgb(0 0 0 / 0.7), rgb(0 0 0 / 0.7)), url("/images/hero/page-banner.jpg");
+  background-position: center;
+  background-size: cover;
 }
 
 @utility section-pattern {

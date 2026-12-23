@@ -13,7 +13,8 @@ export default function SiteLayout({ children }: { children: ReactNode }) {
       >
         Skip to content
       </a>
-      <header className="sticky top-0 z-50">
+      {/* The space left by the hidden ticker must not block clicks on the page. */}
+      <header className="pointer-events-none sticky top-0 z-50">
         <TopBar />
         <Navbar />
         <NewsTicker />

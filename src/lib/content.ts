@@ -1,12 +1,11 @@
+import { documentPages, documentTabs } from "./document-categories.ts";
 import type { Field } from "./registration.ts";
 import { districts } from "./registration.ts";
 
-/** Documents of these categories are shown in the tabs of the documents panel. */
-export const documentTabs = ["Circulars", "Forms", "Elections", "Tenders", "Recruitment", "Others"] as const;
-
-/** Documents of these categories are shown on their own page. */
-export const documentPages = [
-  "Results", "Records", "Rules", "Government Compliance", "Press Release",
+/** In the order of the Office Bearers page. The last one has its own page. */
+export const committeePosts = [
+  "President", "General Secretary", "Treasurer", "Vice-President", "Joint Secretary", "Assistant Secretary",
+  "Executive Member",
 ] as const;
 
 type ContentForm = { label: string; note?: string; fields: Field[] };
@@ -111,6 +110,29 @@ export const contentForms = {
       { name: "secretary", label: "Secretary", kind: "text", isOptional: true },
       { name: "contact", label: "Office phone or email", kind: "text", isOptional: true },
       { name: "address", label: "Office address", kind: "text", isOptional: true },
+    ],
+  },
+  person: {
+    label: "Office bearers and committee",
+    note: "Do not add private phone numbers: everyone can read this page.",
+    fields: [
+      { name: "name", label: "Name", kind: "text" },
+      { name: "post", label: "Post", kind: "select", options: committeePosts },
+      { name: "position", label: "Place among people with the same post", kind: "number", hint: "1 is shown first." },
+      { name: "role", label: "Other position held", kind: "text", isOptional: true, hint: "For example Dean, LNIPE." },
+      { name: "image", label: "Photo", kind: "image", isOptional: true },
+    ],
+  },
+  contact: {
+    label: "Office address and social links",
+    note: "The newest entry is shown at the bottom of every page.",
+    fields: [
+      { name: "address", label: "Office address", kind: "text" },
+      { name: "email", label: "Office email", kind: "email" },
+      { name: "phone", label: "Office phone", kind: "phone", isOptional: true },
+      { name: "facebook", label: "Facebook page", kind: "link", isOptional: true, hint: "Starts with https://" },
+      { name: "instagram", label: "Instagram page", kind: "link", isOptional: true, hint: "Starts with https://" },
+      { name: "youtube", label: "YouTube channel", kind: "link", isOptional: true, hint: "Starts with https://" },
     ],
   },
   history: {

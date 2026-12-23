@@ -4,7 +4,7 @@ import { site } from "@/data/site";
 
 export function TopBar() {
   return (
-    <div className="on-dark bg-navy py-2.5">
+    <div className="on-dark pointer-events-auto relative bg-navy py-2.5">
       <Container className="flex flex-col items-center gap-2.5 lg:grid lg:grid-cols-[1fr_auto_1fr]">
         <p className="text-center text-sm/[20px] text-title lg:col-start-2 lg:text-2xl/[30px]">
           {site.localName && <span lang="as">{site.localName} | </span>}

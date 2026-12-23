@@ -1,4 +1,5 @@
 import { tournamentFields, transportFields } from "../src/lib/tournaments.ts";
+import { recordActivity } from "./activity.ts";
 import { checkAnswers } from "./answers.ts";
 import { publishContent } from "./content.ts";
 import { forUsers, isAdmin, refuse, reply } from "./http.ts";
@@ -38,16 +39,18 @@ const editTournament = forUsers(isAdmin, async ({ request, env, sql }, user) => 
 
   const isSaved = await saveTournament(sql, user.id, isId(id) ? id : null, answers);
   if (!isSaved) return refuse(404, "This tournament was deleted.");
+  await recordActivity(sql, user, isId(id) ? "Changed" : "Published", `Tournament: ${answers.name}`);
   await publishContent(sql, env.FILES);
   return reply(200, { ok: true });
 });
 
-const removeTournament = forUsers(isAdmin, async ({ request, env, sql }) => {
+const removeTournament = forUsers(isAdmin, async ({ request, env, sql }, user) => {
   const { id } = await readFields(request);
   const isDeleted = isId(id) && await deleteTournament(sql, id);
   // Also after a refusal: an earlier try may have failed to publish.
   await publishContent(sql, env.FILES);
   if (!isDeleted) return refuse(409, "A tournament with entries cannot be deleted. Remove the entries first.");
+  await recordActivity(sql, user, "Deleted", `Tournament: ${isDeleted.name}`);
   return reply(200, { ok: true });
 });
 

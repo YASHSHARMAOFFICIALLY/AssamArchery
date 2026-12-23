@@ -39,7 +39,7 @@ await page.waitForURL("**/account");
 await page.getByRole("button", { name: "Website", exact: true }).click();
 const kindSelect = page.getByLabel("What do you want to publish?");
 
-const answers = { anyDate: "2027-02-14", number: "7", link: "/events" };
+const answers = { anyDate: "2027-02-14", number: "7", link: "/events", email: "office@example.test", phone: "9876543210" };
 const nameOf = (kind) => `Test ${kind} ${run}`;
 
 async function publish(kind, special = {}) {
@@ -72,6 +72,8 @@ const expected = {
   "/rules": [nameOf("rule")],
   "/district-associations": ["Bajali"],
   "/history": [nameOf("history")],
+  "/office-bearers": [nameOf("person")],
+  "/about": [nameOf("contact"), "office@example.test"],
 };
 async function checkVisitor(route, width) {
   const visitor = await openPage(width);

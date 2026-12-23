@@ -13,12 +13,20 @@ export type Field = {
   /** Shown and required only when another answer has this value. "minor" means under 18. */
   showIf?: { name: string; value: string } | "minor";
   hint?: string;
+  /** Share of a row on a wide screen. The default is a third. */
+  width?: "quarter" | "half";
+  /** More than one answer can be added. They are saved as one text, separated by commas. */
+  isList?: boolean;
   /** For long texts. The default is 1000 letters. */
   maxLength?: number;
 };
 
 /** Largest document or photo in a registration. */
 export const MAX_FILE_MEGABYTES = 3;
+
+/** Most answers to one list question, and the longest text they can make together. */
+export const MAX_LIST_ANSWERS = 3;
+export const MAX_LIST_LENGTH = 500;
 
 export type Section = { title: string; fields: Field[] };
 export type Answers = Record<string, string | string[]>;
@@ -47,8 +55,8 @@ const dob: Field = { name: "dob", label: "Date of birth", kind: "date" };
 const gender: Field = { name: "gender", label: "Gender", kind: "select", options: ["Male", "Female", "Other"] };
 const phone: Field = { name: "phone", label: "Phone number", kind: "phone" };
 const district: Field = { name: "district", label: "District association", kind: "select", options: districts };
-const education: Field = { name: "education", label: "Educational qualification", kind: "text" };
-const profession: Field = { name: "profession", label: "Professional qualification", kind: "text", isOptional: true };
+const education: Field = { name: "education", label: "Educational qualification", kind: "text", width: "half", isList: true };
+const profession: Field = { name: "profession", label: "Professional qualification", kind: "text", isOptional: true, width: "half", isList: true };
 const resume: Field = { name: "resume", label: "Resume", kind: "document", isOptional: true };
 
 const guardian: Field[] = [
@@ -69,7 +77,7 @@ const identity: Section = {
   fields: [
     {
       name: "identityType",
-      label: "Document",
+      label: "Identity document",
       kind: "select",
       options: ["Masked Aadhaar card", "Passport", "Driving licence", "Voter ID card"],
     },
@@ -84,13 +92,12 @@ const identity: Section = {
   ],
 };
 
-const photoAndSignature: Section = {
-  title: "Photo and signature",
-  fields: [
-    { name: "photo", label: "Passport size photo", kind: "image" },
-    { name: "signature", label: "Signature", kind: "image" },
-  ],
-};
+const quarter = (field: Field): Field => ({ ...field, width: "quarter" });
+const [identityType, identityLast4, identityFront, identityBack] = identity.fields;
+
+const photo: Field = { name: "photo", label: "Passport size photo", kind: "image" };
+const signature: Field = { name: "signature", label: "Signature", kind: "image" };
+const photoAndSignature: Section = { title: "Photo and signature", fields: [photo, signature] };
 
 export const registrationForms: Record<PublicRole, Section[]> = {
   archer: [
@@ -197,22 +204,27 @@ export const registrationForms: Record<PublicRole, Section[]> = {
       title: "Personal details",
       fields: [
         fatherName,
-        dob,
-        gender,
-        phone,
         district,
+        quarter(gender),
+        quarter(dob),
+        quarter(phone),
         {
           name: "function",
           label: "Function",
           kind: "select",
+          width: "quarter",
           options: ["Team Manager", "Physiotherapist", "Psychologist or Mental Trainer", "Masseur", "Others"],
         },
+        quarter(identityType),
+        quarter(identityLast4),
         education,
         profession,
+        photo,
+        identityFront,
+        identityBack,
+        signature,
       ],
     },
-    identity,
-    photoAndSignature,
   ],
   technical_official: [
     { title: "Personal details", fields: [dob, gender, phone, district, education, profession] },
@@ -250,17 +262,22 @@ export const registrationForms: Record<PublicRole, Section[]> = {
     identity,
     photoAndSignature,
   ],
-  // Fans need no approval documents, so none are collected.
   fan: [
     {
       title: "Personal details",
       fields: [
+        fatherName,
+        { name: "state", label: "State", kind: "text" },
         dob,
         phone,
-        { name: "state", label: "State", kind: "text" },
-        { name: "reason", label: "Why do you want to join?", kind: "textarea" },
+        { name: "reason", label: "Reason to join", kind: "text", width: "quarter" },
+        quarter(identityType),
+        quarter(identityLast4),
         ...guardian,
-        { name: "photo", label: "Photo", kind: "image", isOptional: true },
+        photo,
+        identityFront,
+        identityBack,
+        signature,
       ],
     },
   ],
