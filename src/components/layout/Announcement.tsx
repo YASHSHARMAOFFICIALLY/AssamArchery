@@ -23,8 +23,11 @@ function markSeen(id: string) {
   } catch {}
 }
 
+/** Marked as seen when it opens: after closing, a visitor can leave before the browser reports it. */
 function openOnce(dialog: HTMLDialogElement | null) {
-  if (dialog && !dialog.open && !wasSeen(dialog.id)) dialog.showModal();
+  if (!dialog || dialog.open || wasSeen(dialog.id)) return;
+  dialog.showModal();
+  markSeen(dialog.id);
 }
 
 const closeDialog = (event: MouseEvent<HTMLElement>) => event.currentTarget.closest("dialog")?.close();
@@ -34,7 +37,6 @@ function AnnouncementDialog({ id, title, body, image, link }: ContentItem) {
     <dialog
       ref={openOnce}
       id={id}
-      onClose={() => markSeen(id)}
       aria-labelledby="announcement-title"
       className="m-auto max-h-[calc(100dvh-40px)] w-[calc(100%-30px)] max-w-[560px] overflow-y-auto rounded-card bg-card p-5 text-ink shadow-box backdrop:bg-ink/70"
     >
