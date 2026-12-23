@@ -1,0 +1,181 @@
+@import "tailwindcss";
+
+/*
+ * ALL SITE COLORS LIVE HERE.
+ * Change a value in :root and the whole website follows.
+ */
+:root {
+  /* Brand */
+  --navy-900: #0f1f3d; /* top bar, footer, award cards */
+  --primary: #0b1261; /* headings, navigation, outline buttons */
+  --brand-red: #da281a; /* main buttons, active tabs, links */
+  --brand-red-dark: #b92116; /* red button hover */
+  --ticker-yellow: #fcf30a; /* news ticker */
+  --title-yellow: #fcf30a; /* site title in the top bar */
+  --new-label: #d70015; /* "New" label in the ticker */
+
+  /* Text */
+  --ink: #000000;
+  --body-text: #4c4c4c;
+  --muted: #64687a;
+
+  /* Surfaces */
+  --page: #ffffff;
+  --card: #ffffff;
+  --card-gray: #f3f3f3;
+  --news-body: #e1e0e0;
+  --field: #f3f3f3;
+  --partner-strip: #f8fafc;
+  --line: #dedede;
+
+  /* Quick Links title gradient */
+  --links-from: #ff00cc;
+  --links-to: #333399;
+
+  /* Ranking movement */
+  --success: #15803d;
+
+  /* Sizes */
+  --container-inset: 16px;
+  --section-y: 40px;
+  --card-radius: 12px;
+  --button-radius: 7px;
+
+  /* Shadows */
+  --shadow-card: 0 4px 15px rgb(0 0 0 / 0.3);
+  --shadow-pill: 0 4px 20px rgb(0 0 0 / 0.1);
+  --shadow-dropdown: 0 8px 16px rgb(0 0 0 / 0.1);
+  --shadow-red: 0 0 20px color-mix(in srgb, var(--brand-red) 25%, transparent),
+    0 0 60px color-mix(in srgb, var(--brand-red) 10%, transparent);
+}
+
+@media (min-width: 768px) {
+  :root {
+    --container-inset: 40px;
+  }
+}
+
+@media (min-width: 1200px) {
+  :root {
+    --container-inset: 60px;
+  }
+}
+
+@media (min-width: 1440px) {
+  :root {
+    --container-inset: 100px;
+  }
+}
+
+@theme {
+  --breakpoint-*: initial;
+  --breakpoint-sm: 480px;
+  --breakpoint-md: 768px;
+  --breakpoint-lg: 992px;
+  --breakpoint-xl: 1200px;
+  --breakpoint-nav: 1360px; /* full menu fits beside the logo from here */
+}
+
+@theme inline {
+  --color-navy: var(--navy-900);
+  --color-primary: var(--primary);
+  --color-brand-red: var(--brand-red);
+  --color-brand-red-dark: var(--brand-red-dark);
+  --color-ticker: var(--ticker-yellow);
+  --color-title: var(--title-yellow);
+  --color-new-label: var(--new-label);
+  --color-ink: var(--ink);
+  --color-body: var(--body-text);
+  --color-muted: var(--muted);
+  --color-page: var(--page);
+  --color-card: var(--card);
+  --color-card-gray: var(--card-gray);
+  --color-news-body: var(--news-body);
+  --color-field: var(--field);
+  --color-partner-strip: var(--partner-strip);
+  --color-line: var(--line);
+  --color-links-from: var(--links-from);
+  --color-links-to: var(--links-to);
+  --color-success: var(--success);
+
+  --font-sans: var(--font-inter), var(--font-hind-siliguri), var(--font-hind), system-ui, sans-serif;
+  --font-heading: var(--font-poppins), var(--font-hind-siliguri), var(--font-hind), sans-serif;
+  --font-display: var(--font-big-shoulders), sans-serif;
+
+  --radius-card: var(--card-radius);
+  --radius-button: var(--button-radius);
+
+  --shadow-box: var(--shadow-card);
+  --shadow-soft: var(--shadow-pill);
+  --shadow-menu: var(--shadow-dropdown);
+  --shadow-glow: var(--shadow-red);
+}
+
+@keyframes marquee {
+  to {
+    transform: translateX(-50%);
+  }
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  background: var(--page);
+  color: var(--ink);
+  font-family: var(--font-inter), var(--font-hind-siliguri), var(--font-hind), sans-serif;
+}
+
+button:not(:disabled),
+summary,
+select {
+  cursor: pointer;
+}
+
+:focus-visible {
+  outline: 3px solid var(--brand-red);
+  outline-offset: 2px;
+}
+
+/* Red on navy is too dark to see, so the focus ring turns yellow there. */
+.on-dark :focus-visible {
+  outline-color: var(--title-yellow);
+}
+
+@utility section-pattern {
+  background-image: url("/images/pattern.svg");
+  background-size: 480px;
+}
+
+/* A strip whose content is rendered twice and loops forever. */
+@utility marquee-track {
+  display: flex;
+  width: max-content;
+  animation: marquee var(--marquee-duration, 60s) linear infinite;
+
+  &:hover,
+  &:focus-within {
+    animation-play-state: paused;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+  }
+
+  .marquee-track {
+    animation: none;
+  }
+
+  .marquee-window {
+    overflow-x: auto;
+  }
+}

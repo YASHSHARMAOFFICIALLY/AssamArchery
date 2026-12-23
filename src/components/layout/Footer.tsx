@@ -1,0 +1,93 @@
+import { Mail, MapPin } from "lucide-react";
+import Image from "next/image";
+import Link from "next/link";
+import { Container } from "@/components/ui/Container";
+import { footerLinks, mediaLinks } from "@/data/navigation";
+import { site, socialLinks } from "@/data/site";
+import type { NavLink } from "@/lib/types";
+
+// Lucide has no brand icons, so these three are drawn here.
+const socialIcons = {
+  facebook: "M14 9h3V5h-3c-2.8 0-4.5 1.8-4.5 4.5V12H7v4h2.500v7h4v-7h3l.700-4h-3.700V9.800c0-.500.300-.800.500-.800Z",
+  instagram:
+    "M7 2h10a5 5 0 0 1 5 5v10a5 5 0 0 1-5 5H7a5 5 0 0 1-5-5V7a5 5 0 0 1 5-5Zm0 2a3 3 0 0 0-3 3v10a3 3 0 0 0 3 3h10a3 3 0 0 0 3-3V7a3 3 0 0 0-3-3H7Zm5 3a5 5 0 1 1 0 10 5 5 0 0 1 0-10Zm0 2a3 3 0 1 0 0 6 3 3 0 0 0 0-6Zm5.300-3.500a1.200 1.200 0 1 1 0 2.400 1.200 1.200 0 0 1 0-2.400Z",
+  youtube:
+    "M5 5h14a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3H5a3 3 0 0 1-3-3V8a3 3 0 0 1 3-3Zm5 3.500v7l6-3.500-6-3.500Z",
+};
+
+type SocialName = keyof typeof socialIcons;
+
+function FooterLinks({ title, links }: { title: string; links: NavLink[] }) {
+  return (
+    <nav aria-label={title}>
+      <h2 className="mb-3 text-base/[21px] font-semibold text-white">{title}</h2>
+      <ul>
+        {links.map((link) => (
+          <li key={link.href}>
+            <Link href={link.href} className="inline-block py-[5px] transition-colors hover:text-white">
+              {link.label}
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </nav>
+  );
+}
+
+function SocialLinks() {
+  const visible = Object.entries(socialLinks).filter(([, href]) => href) as [SocialName, string][];
+  return (
+    <ul className="flex">
+      {visible.map(([name, href]) => (
+        <li key={name}>
+          <a
+            href={href}
+            target="_blank"
+            rel="noreferrer"
+            aria-label={name}
+            className="grid size-10 place-items-center text-white transition-colors hover:text-title"
+          >
+            <svg aria-hidden viewBox="0 0 24 24" fill="currentColor" fillRule="evenodd" className="size-5">
+              <path d={socialIcons[name]} />
+            </svg>
+          </a>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+export function Footer() {
+  return (
+    <footer className="on-dark bg-navy pt-[35px] pb-[25px] text-sm/[22px] text-white/80">
+      <Container>
+        <div className="grid gap-8 md:grid-cols-2 xl:grid-cols-[1.5fr_1fr_1fr_1fr] xl:gap-10">
+          <div className="flex items-center gap-7">
+            <Image src={site.logo} alt="" width={100} height={100} className="size-20 rounded-full bg-white" />
+            <p>{site.about}</p>
+          </div>
+          <FooterLinks title="Quick Links" links={footerLinks} />
+          <FooterLinks title="Media & Press" links={mediaLinks} />
+          <address className="not-italic">
+            <h2 className="mb-3 text-base/[21px] font-semibold text-white">Contact Info</h2>
+            <p className="flex gap-2.5 py-[5px]">
+              <MapPin aria-hidden className="mt-0.5 size-4 shrink-0" />
+              {site.address}
+            </p>
+            <a
+              href={`mailto:${site.email}`}
+              className="inline-flex gap-2.5 py-[5px] transition-colors hover:text-white"
+            >
+              <Mail aria-hidden className="mt-0.5 size-4 shrink-0" />
+              {site.email}
+            </a>
+          </address>
+        </div>
+        <div className="mt-6 flex flex-wrap items-center justify-between gap-2 border-t border-white/25 pt-3 text-white">
+          <p>Copyright © {site.copyrightYear} - All Rights Reserved.</p>
+          <SocialLinks />
+        </div>
+      </Container>
+    </footer>
+  );
+}
