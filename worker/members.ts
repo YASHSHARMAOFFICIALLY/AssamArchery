@@ -3,7 +3,7 @@ import type { Role } from "../src/lib/roles.ts";
 import { publicRoles } from "../src/lib/roles.ts";
 import type { Answers, PublicRole } from "../src/lib/registration.ts";
 import type { StoredFiles } from "./files.ts";
-import { hashPassword } from "./password.ts";
+import { hashPassword, verifyPassword } from "./password.ts";
 import type { SessionUser, Sql } from "./session.ts";
 
 export type Account = { fullName: string; email: string; password: string };
@@ -32,42 +32,54 @@ async function saveRole(sql: Sql, userId: string, { role, answers, files }: Appl
   return rows.length > 0;
 }
 
-/**
- * Creates the account and its first application. An email that is already in use is left
- * unchanged, unless every earlier application for it was rejected: then it may try again.
- */
-export async function registerAccount(sql: Sql, account: Account, application: Application) {
+/** Creates a new person with their first application. Returns false if the email is in use. */
+async function addAccount(sql: Sql, account: Account, { role, answers, files }: Application) {
   const passwordHash = await hashPassword(account.password);
-  const { role, answers, files } = application;
   const rows = await sql`
     with applicant as (
       insert into users (email, full_name, password_hash)
       values (${account.email}, ${account.fullName}, ${passwordHash})
-      on conflict (email) do update
-        set full_name = excluded.full_name, password_hash = excluded.password_hash
-        where not exists (
-          select 1 from user_roles where user_id = users.id and status <> 'rejected'
-        )
+      on conflict (email) do nothing
       returning id
     )
     insert into user_roles (user_id, role, details, files, district_association_id)
     select id, ${role}, ${JSON.stringify(answers)}::jsonb, ${JSON.stringify(files)}::jsonb,
       (select id from district_associations where name = ${String(answers.district ?? "")})
     from applicant
-    on conflict (user_id, role) do update
-      set details = excluded.details, files = excluded.files, status = 'pending',
-        district_association_id = excluded.district_association_id,
-        reject_reason = null, reviewed_by = null, reviewed_at = null, created_at = now()
     returning id
   `;
   return rows.length > 0;
 }
 
+/**
+ * Registers a new person. Someone whose applications were all rejected cannot log in, so they may
+ * apply again here, but only with their own password: their old documents are in the account.
+ */
+export async function registerAccount(sql: Sql, account: Account, application: Application) {
+  const [known] = await sql`
+    select id, password_hash, not exists (
+      select 1 from user_roles where user_id = users.id and status <> 'rejected'
+    ) as "isRejected"
+    from users where email = ${account.email}
+  `;
+  if (!known) return addAccount(sql, account, application);
+
+  const isOwner = await verifyPassword(account.password, known.password_hash);
+  if (!isOwner || !known.isRejected) return false;
+  const isSaved = await saveRole(sql, known.id, application);
+  // The name may be what had to be corrected.
+  if (isSaved) await sql`update users set full_name = ${account.fullName} where id = ${known.id}`;
+  return isSaved;
+}
+
+type Applicant = { userId: string | null; email: string | null };
+
 /** Files of a rejected application, which a new one replaces. */
-export async function findRejectedFiles(sql: Sql, email: string, role: PublicRole): Promise<StoredFiles> {
+export async function findRejectedFiles(sql: Sql, applicant: Applicant, role: PublicRole): Promise<StoredFiles> {
   const rows = await sql`
     select user_roles.files from user_roles join users on users.id = user_roles.user_id
-    where users.email = ${email} and user_roles.role = ${role} and user_roles.status = 'rejected'
+    where (users.id = ${applicant.userId}::uuid or users.email = ${applicant.email}::text)
+      and user_roles.role = ${role} and user_roles.status = 'rejected'
   `;
   return rows[0]?.files ?? {};
 }
@@ -112,7 +124,7 @@ export async function findMember(sql: Sql, user: SessionUser, id: string) {
     select user_roles.id, user_roles.user_id as "userId", users.full_name as "fullName", users.email,
       user_roles.role, user_roles.status, user_roles.member_id as "memberId", user_roles.details,
       user_roles.files, user_roles.reject_reason as "rejectReason", user_roles.created_at as "createdAt",
-      user_roles.reviewed_at as "reviewedAt", district_associations.name as district
+      user_roles.member_since as "memberSince", district_associations.name as district
     from user_roles
     join users on users.id = user_roles.user_id
     left join district_associations on district_associations.id = user_roles.district_association_id
@@ -138,7 +150,8 @@ export async function listOwnRoles(sql: Sql, userId: string) {
 
 const ALLOWED_FROM: Record<Decision, string[]> = {
   active: ["pending", "suspended"],
-  rejected: ["pending"],
+  // Sending an approved member back is how their details get corrected. They keep their number.
+  rejected: ["pending", "active", "suspended"],
   suspended: ["active"],
 };
 
@@ -149,11 +162,15 @@ export async function decide(sql: Sql, user: SessionUser, id: string, decision: 
     update user_roles
     set status = ${decision}, reviewed_by = ${user.id}, reviewed_at = now(),
       reject_reason = nullif(${reason}, ''),
-      member_id = case when ${decision} = 'active'
+      member_id = case when ${decision} = 'active' and role <> 'district_association'
         then coalesce(member_id, 'AAA-' || lpad(nextval('member_numbers')::text, 5, '0'))
-        else member_id end
+        else member_id end,
+      member_since = case when ${decision} = 'active' then coalesce(member_since, now()) else member_since end
     where id = ${id} and user_id <> ${user.id}
-      and role = any(${publicRoleList}::text[])
+      and (
+        role = any(${publicRoleList}::text[])
+        or (${user.roles.includes("admin")} and role = 'district_association' and ${decision} <> 'rejected')
+      )
       and status = any(${ALLOWED_FROM[decision]}::text[])
       and (${districtId}::uuid is null or district_association_id = ${districtId})
     returning id
@@ -210,7 +227,7 @@ export async function createDistrictAccount(sql: Sql, fullName: string, email: s
 
 export async function listDistrictAccounts(sql: Sql) {
   return sql`
-    select users.id, users.full_name as "fullName", users.email, user_roles.status,
+    select users.id, user_roles.id as "roleId", users.full_name as "fullName", users.email, user_roles.status,
       district_associations.name as district, users.last_login_at as "lastLoginAt"
     from user_roles
     join users on users.id = user_roles.user_id

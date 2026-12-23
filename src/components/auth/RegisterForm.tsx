@@ -8,7 +8,7 @@ import { PasswordInput } from "@/components/auth/PasswordInput";
 import { FormField } from "@/components/ui/FormField";
 import { Input } from "@/components/ui/Input";
 import { getJson, postForm } from "@/lib/api";
-import { isFile, isShown, listFields, registrationForms } from "@/lib/registration";
+import { isFile, isShown, listFields, MAX_FILE_MEGABYTES, registrationForms } from "@/lib/registration";
 import type { PublicRole } from "@/lib/registration";
 import { MIN_PASSWORD_LENGTH, publicRoles, roleLabels } from "@/lib/roles";
 import { shrinkImage } from "@/lib/shrink-image";
@@ -24,6 +24,8 @@ const roleIcons = {
 
 /** The account page adds this to the address. */
 const ADD_ROLE = "?add-role";
+
+const readKept = (value: unknown) => (typeof value === "string" ? value : "");
 
 function RoleChoice({ onChoose }: { onChoose: (role: PublicRole) => void }) {
   return (
@@ -104,6 +106,8 @@ export function RegisterForm() {
   const [memberName, setMemberName] = useState("");
   // Only used to decide which follow-up questions to show.
   const [typed, setTyped] = useState<Record<string, unknown>>({});
+  // Answers given before the role was changed, to fill in the questions both forms share.
+  const [kept, setKept] = useState<Record<string, unknown>>({});
   const [error, setError] = useState("");
   const [isSending, setIsSending] = useState(false);
   const [isDone, setIsDone] = useState(false);
@@ -118,6 +122,11 @@ export function RegisterForm() {
     if (isDone) doneMessage.current?.focus();
   }, [isDone]);
 
+  function chooseRole(newRole: PublicRole) {
+    setKept({ ...kept, ...typed });
+    setRole(newRole);
+  }
+
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!role) return;
@@ -125,6 +134,12 @@ export function RegisterForm() {
     setIsSending(true);
     setError("");
     const { answers, files } = await readForm(form, role, Boolean(memberName));
+    const tooLarge = listFields(role).find(({ name }) => files[name]?.size > MAX_FILE_MEGABYTES * 1_000_000);
+    if (tooLarge) {
+      setIsSending(false);
+      setError(`${tooLarge.label} is larger than ${MAX_FILE_MEGABYTES} MB. Please choose a smaller file.`);
+      return;
+    }
     const result = await postForm("/api/register", answers, files);
     setIsSending(false);
     if (result.error) setError(result.error);
@@ -156,7 +171,7 @@ export function RegisterForm() {
       onChange={(event) => setTyped(Object.fromEntries(new FormData(event.currentTarget)))}
     >
       {memberName && <p className="mb-4 text-sm text-body">You are adding a role to the account of {memberName}.</p>}
-      <RoleChoice onChoose={setRole} />
+      <RoleChoice onChoose={chooseRole} />
       {role && (
         <>
           {!memberName && <AccountFields />}
@@ -165,7 +180,7 @@ export function RegisterForm() {
               {section.fields
                 .filter((field) => isShown(field, typed))
                 .map((field) => (
-                  <FormField key={field.name} field={field} />
+                  <FormField key={field.name} field={field} value={readKept(kept[field.name])} />
                 ))}
             </FormSection>
           ))}

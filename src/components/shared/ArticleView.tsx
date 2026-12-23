@@ -17,7 +17,16 @@ export function ArticleView() {
   const title = article?.title;
 
   useEffect(() => {
-    if (title) document.title = `${title} | ${site.name}`;
+    if (!title) return;
+    const fullTitle = `${title} | ${site.name}`;
+    function showTitle() {
+      if (document.title !== fullTitle) document.title = fullTitle;
+    }
+    showTitle();
+    // After a click on a link, Next.js may set the general page title a moment later.
+    const observer = new MutationObserver(showTitle);
+    observer.observe(document.head, { childList: true, characterData: true, subtree: true });
+    return () => observer.disconnect();
   }, [title]);
 
   if (!article) {

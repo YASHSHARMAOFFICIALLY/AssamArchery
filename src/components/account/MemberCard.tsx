@@ -11,12 +11,12 @@ import { getJson } from "@/lib/api";
 import { roleLabels } from "@/lib/roles";
 import { formatDate } from "@/lib/utils";
 
-function listLines({ details, district, reviewedAt }: Member) {
+function listLines({ details, district, memberSince }: Member) {
   const lines = [
     ["Date of birth", typeof details.dob === "string" && formatDate(details.dob)],
     ["District", district],
     ["Category", details.playingCategory ?? details.level ?? details.function],
-    ["Member since", reviewedAt && formatDate(reviewedAt)],
+    ["Member since", memberSince && formatDate(memberSince)],
   ];
   return lines.filter(([, value]) => value);
 }

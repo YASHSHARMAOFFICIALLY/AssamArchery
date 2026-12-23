@@ -8,7 +8,7 @@ const dateFormat = new Intl.DateTimeFormat("en-IN", {
   day: "numeric",
   month: "short",
   year: "numeric",
-  timeZone: "UTC",
+  timeZone: "Asia/Kolkata",
 });
 
 /** "2027-02-14" becomes "14 Feb 2027". */

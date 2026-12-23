@@ -5,6 +5,7 @@ import { ArrowRight } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 import { Reveal } from "@/components/shared/Reveal";
+import { ButtonLink } from "@/components/ui/Button";
 import { Container } from "@/components/ui/Container";
 import { SectionHeading } from "@/components/ui/SectionHeading";
 import { useContent } from "@/lib/site-content";
@@ -42,11 +43,12 @@ function AwardCard({ award }: { award: Award }) {
 }
 
 type AwardsProps = {
+  showMore?: boolean;
   /** Shown while there is nothing to list. */
   fallback?: ReactNode;
 };
 
-export function Awards({ fallback = null }: AwardsProps) {
+export function Awards({ showMore = true, fallback = null }: AwardsProps) {
   const { awards } = useContent();
   if (awards.length === 0) return fallback;
   return (
@@ -55,12 +57,19 @@ export function Awards({ fallback = null }: AwardsProps) {
         <Reveal>
           <SectionHeading eyebrow="Latest gallery" title="Award gallery" />
           <ul className="mt-10 grid gap-6 sm:grid-cols-2 xl:grid-cols-4">
-            {awards.map((award) => (
+            {(showMore ? awards.slice(0, 8) : awards).map((award) => (
               <li key={award.href + award.name}>
                 <AwardCard award={award} />
               </li>
             ))}
           </ul>
+          {showMore && awards.length > 8 && (
+            <div className="mt-10 text-center">
+              <ButtonLink href="/achievements" variant="outline">
+                VIEW ALL ACHIEVEMENTS &gt;
+              </ButtonLink>
+            </div>
+          )}
         </Reveal>
       </Container>
     </section>

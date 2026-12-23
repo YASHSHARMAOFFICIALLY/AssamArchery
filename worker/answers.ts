@@ -20,7 +20,8 @@ function isRealDate(value: string) {
 }
 
 function isValid(field: Field, value: string) {
-  if (field.kind === "textarea") return value.length <= (field.maxLength ?? 1000);
+  // The database cannot store a zero character.
+  if (field.kind === "textarea") return !value.includes("\0") && value.length <= (field.maxLength ?? 1000);
   if (value.length > 150 || CONTROL_CHARACTERS.test(value)) return false;
   if (field.kind === "anyDate") return isRealDate(value);
   if (field.kind === "date") return isRealDate(value) && new Date(value) <= new Date();

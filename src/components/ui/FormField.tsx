@@ -23,6 +23,7 @@ export function FormField({ field, value = "" }: { field: Field; /** The answer 
   const { name, kind, options = [], isOptional, hint } = field;
   const label = isOptional ? `${field.label} (optional)` : field.label;
   const isRequired = !isOptional;
+  const isFileInput = kind === "image" || kind === "document";
   const hintId = hint ? `${name}-hint` : undefined;
   const hintText = hint && (
     <p id={hintId} className="mt-1 text-xs/[18px] text-body">
@@ -67,7 +68,6 @@ export function FormField({ field, value = "" }: { field: Field; /** The answer 
       </div>
     );
   }
-  const isFileInput = kind === "image" || kind === "document";
   return (
     <div>
       <Input

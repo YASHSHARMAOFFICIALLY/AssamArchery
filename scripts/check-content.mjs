@@ -57,13 +57,14 @@ async function publish(kind, special = {}) {
 }
 for (const kind of Object.keys(contentForms)) await publish(kind, kind === "ranking" ? { name: nameOf(kind) } : {});
 await publish("document", { title: nameOf("rule"), category: "Rules" });
+await publish("event", { title: nameOf("old event"), startDate: "2020-01-01", endDate: "2020-01-02" });
 check("an admin publishes every kind", true);
 
 // What visitors see, on a phone and on a computer.
 const expected = {
   "/": [nameOf("notice"), nameOf("slide"), nameOf("news"), nameOf("event"), nameOf("document"), nameOf("achievement"), nameOf("ranking")],
   "/news": [nameOf("news")],
-  "/events": [nameOf("event")],
+  "/events": [nameOf("event"), nameOf("old event")],
   "/calendar": [nameOf("event")],
   "/achievements": [nameOf("achievement")],
   "/rankings": [nameOf("ranking")],
@@ -109,6 +110,10 @@ await visitor.getByText(nameOf("news")).click();
 await visitor.getByText("Text of news").waitFor();
 check("a news item opens its full text", (await visitor.title()).startsWith(nameOf("news")), await visitor.title());
 
+await visitor.goto(BASE);
+await visitor.getByText(nameOf("event")).waitFor();
+check("finished events are not on the home page", (await visitor.getByText(nameOf("old event")).count()) === 0);
+
 // Changing and deleting.
 await kindSelect.selectOption("news");
 const [before] = await sql`select id, files from content where kind = 'news'`;
@@ -122,9 +127,11 @@ check("changing keeps the other answers", after.answers.title === `Changed ${run
 
 const imageUrl = `${BASE}${before.files.image.key.replace("public/", "/api/files/")}`;
 check("published photos are cached", (await fetch(imageUrl)).headers.get("cache-control").includes("immutable"));
+await page.locator('form [name="title"]').fill("A draft");
 await page.getByRole("button", { name: `Delete Changed ${run}` }).click();
 await page.getByRole("button", { name: "Yes, delete" }).click();
 await page.getByText("Deleted. It leaves the website").waitFor();
+check("deleting keeps a draft", (await page.locator('form [name="title"]').inputValue()) === "A draft");
 const published = await fetch(`${BASE}/api/content`).then((response) => response.json());
 check("a deleted item leaves the website", !published.news);
 check("and its photo is deleted too", (await fetch(imageUrl)).status === 404);

@@ -35,13 +35,18 @@ export async function addContent(sql: Sql, userId: string, kind: ContentKind, an
   `;
 }
 
-export async function changeContent(sql: Sql, userId: string, id: string, answers: Answers, files: StoredFiles) {
-  await sql`
+type Change = { id: string; answers: Answers; files: StoredFiles; /** The files before this change. */ existing: StoredFiles };
+
+/** Returns false if someone else deleted the item or replaced its files in the meantime. */
+export async function changeContent(sql: Sql, userId: string, { id, answers, files, existing }: Change) {
+  const rows = await sql`
     update content
     set answers = ${JSON.stringify(answers)}, files = ${JSON.stringify(files)},
       updated_by = ${userId}, updated_at = now()
-    where id = ${id}
+    where id = ${id} and files = ${JSON.stringify(existing)}::jsonb
+    returning id
   `;
+  return rows.length > 0;
 }
 
 /** Returns the files of the deleted item, or null if there was none. */
@@ -50,15 +55,33 @@ export async function deleteContent(sql: Sql, id: string): Promise<StoredFiles |
   return rows[0]?.files ?? null;
 }
 
-const saveJson = (bucket: Bucket, key: string, value: object) => {
-  return bucket.put(key, JSON.stringify(value), { httpMetadata: { contentType: "application/json" } });
-};
+const MAX_PUBLISH_TRIES = 5;
+
+/**
+ * Writes what "read" returns. If someone else published while it was reading, it reads again,
+ * so older data never replaces newer data.
+ */
+async function publish(bucket: Bucket, key: string, read: () => Promise<object>) {
+  const httpMetadata = { contentType: "application/json" };
+  for (let attempt = 0; attempt < MAX_PUBLISH_TRIES; attempt++) {
+    const current = await bucket.head(key) ?? await bucket.put(key, "{}", { httpMetadata });
+    const { etag } = current as { etag: string };
+    const value = JSON.stringify(await read());
+    const saved = await bucket.put(key, value, { httpMetadata, onlyIf: { etagMatches: etag } });
+    if (saved) return;
+  }
+  throw new Error(`could not publish ${key}`);
+}
 
 /**
  * Writes everything public into one file, which visitors read instead of the database.
  * ponytail: rewrites the whole file on each save. Split it by kind if it grows past about 1 MB.
  */
-export async function publishContent(sql: Sql, bucket: Bucket) {
+export function publishContent(sql: Sql, bucket: Bucket) {
+  return publish(bucket, CONTENT_FILE, () => readPublicContent(sql));
+}
+
+async function readPublicContent(sql: Sql) {
   const rows = await sql`select id, kind, answers, files from content order by created_at desc, id`;
   // Tournaments appear among the events, so nobody has to type them twice.
   const tournaments = await sql`
@@ -69,11 +92,15 @@ export async function publishContent(sql: Sql, bucket: Bucket) {
   const content: PublicContent = {};
   if (tournaments.length > 0) content.event = [...tournaments] as never;
   for (const row of rows as Row[]) (content[row.kind] ??= []).push(toItem(row) as never);
-  await saveJson(bucket, CONTENT_FILE, content);
+  return content;
 }
 
 /** Publishes approved archers, coaches and officials. People under 18 are left out. */
-export async function publishMembers(sql: Sql, bucket: Bucket) {
+export function publishMembers(sql: Sql, bucket: Bucket) {
+  return publish(bucket, MEMBERS_FILE, () => readPublicMembers(sql));
+}
+
+async function readPublicMembers(sql: Sql) {
   const rows = await sql`
     select user_roles.role, user_roles.member_id as "memberId", users.full_name as "fullName",
       district_associations.name as district,
@@ -88,5 +115,5 @@ export async function publishMembers(sql: Sql, bucket: Bucket) {
   `;
   const members: Record<string, object[]> = {};
   for (const { role, ...member } of rows) (members[role] ??= []).push(member);
-  await saveJson(bucket, MEMBERS_FILE, members);
+  return members;
 }

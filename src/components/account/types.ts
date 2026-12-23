@@ -25,7 +25,7 @@ export type Member = MemberRow & {
   details: Record<string, string | string[]>;
   files: string[];
   rejectReason: string | null;
-  reviewedAt: string | null;
+  memberSince: string | null;
 };
 
 export const statusLabels: Record<Status, string> = {

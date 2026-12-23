@@ -7,6 +7,10 @@ import { BASE, check, findAccount, finish, logIn, post, sql } from "./test-helpe
 const run = Date.now();
 const emailOf = (key) => `${key}-${run}@example.test`;
 await sql`delete from attempts`;
+// Left behind when an earlier run stopped halfway.
+await sql`delete from entries using tournaments where tournaments.id = tournament_id and name ~ '^(Test|Other) Cup [0-9]{13}$'`;
+await sql`delete from tournaments where name ~ '^(Test|Other) Cup [0-9]{13}$'`;
+await sql`delete from users where email ~ '^(first|second|woman|compound|outsider|trainer|majuli|bajali)-[0-9]{13}@example[.]test$'`;
 
 const admin = findAccount("admin");
 const archer = findAccount("archer");
@@ -114,6 +118,18 @@ const overflow = await officerPage.evaluate(() => document.documentElement.scrol
 check("the page fits a phone", overflow <= 0, overflow);
 const hidden = await read(otherOfficer.cookie).then((r) => r.json());
 check("other districts cannot see the travel details", hidden.transport.length === 0);
+
+const otherCup = { ...answers, name: `Other Cup ${run}`, endDate: "2099-02-12", level: "State", categories: ["Compound"] };
+await post("/api/tournaments", otherCup, { cookie: adminCookie });
+await adminPage.getByRole("button", { name: "Districts", exact: true }).click();
+await adminPage.getByRole("button", { name: "Tournaments", exact: true }).click();
+await adminPage.getByRole("button", { name: `Change ${name}` }).click();
+await adminPage.getByRole("button", { name: `Change Other Cup ${run}` }).click();
+const shownName = await adminPage.locator('form [name="name"]').inputValue();
+check("the form follows the tournament being changed", shownName === otherCup.name, shownName);
+await adminPage.getByRole("button", { name: `Delete Other Cup ${run}` }).click();
+await adminPage.getByRole("button", { name: "Yes, delete" }).click();
+await adminPage.getByText("Deleted.").waitFor();
 
 await adminPage.getByRole("button", { name: `Entries of ${name}` }).click();
 await adminPage.getByText("Paltan Bazar, 9 am").waitFor();

@@ -24,7 +24,7 @@ check("username works, any letter case", byUsername.status === 200, byUsername.s
 const setCookie = byUsername.headers.get("set-cookie") ?? "";
 check("cookie is protected", ["HttpOnly", "Secure", "SameSite=Lax"].every((rule) => setCookie.includes(rule)), setCookie.replace(/=[^;]+/, "=..."));
 
-for (const [key, word] of [["pending", "waiting"], ["rejected", "not approved"]]) {
+for (const [key, word] of [["pending", "waiting"], ["rejected", "needs a correction"]]) {
   const account = findAccount(key);
   const response = await post("/api/login", { login: account.login, password: account.password });
   const { message } = await response.json();

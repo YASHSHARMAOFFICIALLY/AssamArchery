@@ -45,8 +45,9 @@ const editTournament = forUsers(isAdmin, async ({ request, env, sql }, user) => 
 const removeTournament = forUsers(isAdmin, async ({ request, env, sql }) => {
   const { id } = await readFields(request);
   const isDeleted = isId(id) && await deleteTournament(sql, id);
-  if (!isDeleted) return refuse(409, "A tournament with entries cannot be deleted. Remove the entries first.");
+  // Also after a refusal: an earlier try may have failed to publish.
   await publishContent(sql, env.FILES);
+  if (!isDeleted) return refuse(409, "A tournament with entries cannot be deleted. Remove the entries first.");
   return reply(200, { ok: true });
 });
 

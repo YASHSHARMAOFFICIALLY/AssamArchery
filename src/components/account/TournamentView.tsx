@@ -8,17 +8,17 @@ import { getJson, postJson } from "@/lib/api";
 import { downloadCsv } from "@/lib/csv";
 import { roleLabels } from "@/lib/roles";
 import { transportFields } from "@/lib/tournaments";
-import type { Candidate, TournamentDetail, Transport } from "@/lib/tournaments";
+import type { Candidate, Entry, TournamentDetail, Transport } from "@/lib/tournaments";
 import { formatDate } from "@/lib/utils";
 
 const describe = ({ memberId, role, category, gender, district }: Candidate) => {
   return [memberId, roleLabels[role], category, gender, district].filter(Boolean).join(", ");
 };
 
-type AddEntriesProps = { tournamentId: string; version: number; onAdd: (member: Candidate) => void };
+type AddEntriesProps = { tournamentId: string; version: number; isBusy: boolean; onAdd: (member: Candidate) => void };
 
 /** Finds approved members who can still be entered. */
-function AddEntries({ tournamentId, version, onAdd }: AddEntriesProps) {
+function AddEntries({ tournamentId, version, isBusy, onAdd }: AddEntriesProps) {
   const [search, setSearch] = useState("");
   const [candidates, setCandidates] = useState<Candidate[]>([]);
 
@@ -53,7 +53,12 @@ function AddEntries({ tournamentId, version, onAdd }: AddEntriesProps) {
               <p className="font-semibold wrap-anywhere text-ink">{member.fullName}</p>
               <p className="text-body">{describe(member)}</p>
             </div>
-            <ActionButton look="plain" aria-label={`Enter ${member.fullName}`} onClick={() => onAdd(member)}>
+            <ActionButton
+              look="plain"
+              disabled={isBusy}
+              aria-label={`Enter ${member.fullName}`}
+              onClick={() => onAdd(member)}
+            >
               Enter
             </ActionButton>
           </li>
@@ -63,14 +68,16 @@ function AddEntries({ tournamentId, version, onAdd }: AddEntriesProps) {
   );
 }
 
-type TransportFormProps = { tournamentId: string; saved?: Transport; onSaved: (error?: string) => void };
+type TransportFormProps = { tournamentId: string; saved?: Transport };
 
-function TransportForm({ tournamentId, saved, onSaved }: TransportFormProps) {
+function TransportForm({ tournamentId, saved }: TransportFormProps) {
+  const [message, setMessage] = useState({ text: "", isError: false });
+
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const answers = Object.fromEntries(new FormData(event.currentTarget));
     const { error } = await postJson("/api/transport", { ...answers, tournamentId });
-    onSaved(error);
+    setMessage({ text: error ?? "Travel details saved.", isError: Boolean(error) });
   }
   return (
     <Panel title="Travel" note="Tell the organisers how your team arrives and leaves.">
@@ -83,6 +90,7 @@ function TransportForm({ tournamentId, saved, onSaved }: TransportFormProps) {
         <ActionButton type="submit" className="mt-4">
           Save travel details
         </ActionButton>
+        <Message {...message} />
       </form>
     </Panel>
   );
@@ -111,10 +119,10 @@ function TransportList({ transport }: { transport: Transport[] }) {
 }
 
 function downloadEntries({ tournament, entries }: TournamentDetail) {
-  const head = ["District", "Role", "Category", "Gender", "Name", "Member ID", "Date of birth", "Phone"];
+  const head = ["District", "Role", "Category", "Gender", "Name", "Member ID", "Date of birth", "Phone", "Membership"];
   const rows = entries.map((entry) => {
-    const { district, role, category, gender, fullName, memberId, dob, phone } = entry;
-    return [district, roleLabels[role], category, gender, fullName, memberId, dob, phone].map((cell) => cell ?? "");
+    const { district, role, category, gender, fullName, memberId, dob, phone, status } = entry;
+    return [district, roleLabels[role], category, gender, fullName, memberId, dob, phone, status].map((cell) => cell ?? "");
   });
   downloadCsv(`${tournament.name} entries`, [head, ...rows]);
 }
@@ -134,6 +142,7 @@ export function TournamentView({ id, isAdmin, onClose }: TournamentViewProps) {
   const [detail, setDetail] = useState<TournamentDetail | null>(null);
   const [version, setVersion] = useState(0);
   const [message, setMessage] = useState({ text: "", isError: false });
+  const [isBusy, setIsBusy] = useState(false);
 
   useEffect(() => {
     getJson<TournamentDetail>(`/api/tournament?id=${id}`).then(({ data, error }) => {
@@ -142,20 +151,20 @@ export function TournamentView({ id, isAdmin, onClose }: TournamentViewProps) {
     });
   }, [id, version]);
 
-  function showResult(error: string | undefined, success: string) {
+  async function send(path: string, body: object, success: string) {
+    setIsBusy(true);
+    const { error } = await postJson(path, body);
+    setIsBusy(false);
     setMessage({ text: error ?? success, isError: Boolean(error) });
-    if (!error) setVersion(version + 1);
+    if (!error) setVersion((current) => current + 1);
   }
 
-  async function addEntry(member: Candidate) {
-    const { error } = await postJson("/api/entries", { tournamentId: id, memberId: member.id });
-    showResult(error, `${member.fullName} is entered.`);
-  }
-
-  async function removeEntry(entryId: string, name: string) {
-    const { error } = await postJson("/api/entries/remove", { entryId });
-    showResult(error, `${name} is no longer entered.`);
-  }
+  const addEntry = (member: Candidate) => {
+    return send("/api/entries", { tournamentId: id, memberId: member.id }, `${member.fullName} is entered.`);
+  };
+  const removeEntry = ({ entryId, fullName }: Entry) => {
+    return send("/api/entries/remove", { entryId }, `${fullName} is no longer entered.`);
+  };
 
   const { tournament, entries = [], transport = [] } = detail ?? {};
   return (
@@ -165,7 +174,7 @@ export function TournamentView({ id, isAdmin, onClose }: TournamentViewProps) {
           <p className="text-sm/[22px] text-body">
             {formatDate(tournament.startDate)} to {formatDate(tournament.endDate)}, {tournament.venue}. Entries{" "}
             {tournament.isOpen ? "close after" : "closed on"} {formatDate(tournament.entryDeadline)}. Up to{" "}
-            {tournament.maxArchers} archers per district in each category and gender.
+            {tournament.maxArchers} per district in each category and gender.
           </p>
         )}
         <div className="mt-4 flex flex-wrap gap-2">
@@ -191,12 +200,16 @@ export function TournamentView({ id, isAdmin, onClose }: TournamentViewProps) {
               <div className="min-w-0">
                 <p className="font-semibold wrap-anywhere text-ink">{entry.fullName}</p>
                 <p className="text-body">{describe(entry)}</p>
+                {entry.status !== "active" && (
+                  <p className="font-semibold text-brand-red-dark">Membership is no longer active</p>
+                )}
               </div>
               {(isAdmin || tournament?.isOpen) && (
                 <ActionButton
                   look="danger"
                   aria-label={`Remove ${entry.fullName}`}
-                  onClick={() => removeEntry(entry.entryId, entry.fullName)}
+                  disabled={isBusy}
+                  onClick={() => removeEntry(entry)}
                 >
                   Remove
                 </ActionButton>
@@ -205,14 +218,10 @@ export function TournamentView({ id, isAdmin, onClose }: TournamentViewProps) {
           ))}
         </ul>
       </Panel>
-      {tournament?.isOpen && <AddEntries tournamentId={id} version={version} onAdd={addEntry} />}
+      {tournament?.isOpen && <AddEntries tournamentId={id} version={version} isBusy={isBusy} onAdd={addEntry} />}
       {detail && isAdmin && <TransportList transport={transport} />}
       {detail && !isAdmin && (
-        <TransportForm
-          tournamentId={id}
-          saved={transport[0]}
-          onSaved={(error) => showResult(error, "Travel details saved.")}
-        />
+        <TransportForm tournamentId={id} saved={transport[0]} />
       )}
     </div>
   );

@@ -1,7 +1,7 @@
 # Archery Association of Assam website
 
-Phase 1: landing page and design system. Phase 2 has started: login, registration and
-admin approval are built. Dashboards and emails are not.
+Public website, registration for six roles, approval by admins and district officers, member ID cards,
+publishing of content, and tournament entries. Emails are not built: they need a domain.
 
 ## Commands
 
@@ -52,24 +52,52 @@ Photos are served exactly as saved, so compress them first (under about 300 KB e
 
 ## Add real content
 
-Each file in `src/data` has a sample list and a real list marked `CLIENT CONTENT`. Add to the real list.
-A homepage section stays hidden until its real list has something in it.
+Log in as an admin, open the Website tab, choose what to publish and press Publish. It is on the website
+within a minute, and no deploy is needed. The kinds and their fields are listed in `src/lib/content.ts`.
+
+A homepage section stays hidden until something is published for it. The office bearers, the committee and
+the contact details are still in `src/data`.
+
+## Who can do what
+
+| Person | Can do |
+|---|---|
+| Admin | approve, reject and suspend anyone who registered, reset passwords, publish content, create district logins and tournaments, see all entries |
+| District officer | approve and enter members of their own district, send travel details |
+| Member | see their status, ID card and tournaments, add another role, change their password |
+
+The questions of each registration form are in `src/lib/registration.ts`. The form and the server both use
+that list. Uploaded documents are in the private R2 bucket `archery-assam-files` under `members/`; only the
+person, their district officer and admins can open them. The full Aadhaar number is never asked for.
 
 ## Login
 
-Eight roles, listed in `src/lib/roles.ts`. The database structure is in `db/001-login.sql` (Neon Postgres,
+Eight roles, listed in `src/lib/roles.ts`. The database structure is in `db/` (Neon Postgres,
 Singapore). The `dev` branch holds test accounts; the main branch is the live database.
 
 ```bash
 npm run dev:login     # site with login on http://localhost:8799, using the test database
-npm run check:login   # in a second terminal: tests every role
-npm test              # quick tests of the login code
+# in a second terminal:
+npm run check:login
+npm run check:members
+npm run check:content       # deletes all content in the test database first
+npm run check:tournaments
+npm test                    # quick tests that need no server
+```
+
+To change the database, add a numbered file to `db/`, then apply it to the test database and, before a
+deploy, to the live one:
+
+```bash
+node --env-file=.dev.vars scripts/migrate.mjs
+node --env-file=.prod.vars scripts/migrate.mjs
 ```
 
 Git ignores the secret files: `.dev.vars` (test `DATABASE_URL` and `TEST_DATABASE=1`), `.prod.vars`
 (live `DATABASE_URL`), and `.accounts.dev` / `.accounts.prod` (passwords made by the script).
 
-When someone emails the office about a forgotten password, confirm who they are, then run:
+When someone emails the office about a forgotten password, confirm who they are, then open them
+in the Members tab and press Reset password. For an admin, run:
 
 ```bash
 node --env-file=.prod.vars scripts/create-user.mjs --email person@example.com --reset-password

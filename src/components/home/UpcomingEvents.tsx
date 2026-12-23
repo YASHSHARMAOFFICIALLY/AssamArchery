@@ -15,7 +15,8 @@ type UpcomingEventsProps = {
 };
 
 export function UpcomingEvents({ showMore = true, fallback = null }: UpcomingEventsProps) {
-  const { events } = useContent();
+  const { events: allEvents } = useContent();
+  const events = showMore ? allEvents.filter((event) => !event.isOver).slice(0, 8) : allEvents;
   if (events.length === 0) return fallback;
   return (
     <section className="section-pattern py-(--section-y)">
@@ -23,7 +24,7 @@ export function UpcomingEvents({ showMore = true, fallback = null }: UpcomingEve
         <Reveal>
           <SectionHeading eyebrow="Events" title="Gear up for upcoming events" />
           <ul className="mt-10 grid gap-5 sm:grid-cols-2 xl:grid-cols-4">
-            {(showMore ? events.slice(0, 8) : events).map((event) => (
+            {events.map((event) => (
               <li key={event.href + event.title}>
                 <EventCard event={event} />
               </li>

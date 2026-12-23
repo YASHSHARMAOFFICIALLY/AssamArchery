@@ -3,17 +3,23 @@
 Every page is built ahead of time (static). Only `/api/*`, `/account`, `/login` and `/register` run code
 (`worker/index.ts`).
 
+Published content is not in the built pages. The browser loads it from `/api/content`, one file in R2 that
+the worker rewrites each time an admin saves something. Visitors never cause a database query. Until it
+arrives, and where nothing is published, pages show what is in `src/data`.
+
 | Route | Content comes from |
 |---|---|
-| `/` | all files in `src/data` |
+| `/` | published content, `src/data` until then |
 | `/about` | `site.ts` |
 | `/office-bearers`, `/executive-committee` | `committee.ts` |
-| `/news`, `/events`, `/calendar`, `/gallery`, `/achievements`, `/rankings`, `/documents` | the matching file in `src/data` |
-| `/registered-archers` | placeholder until Phase 2 |
-| `/[slug]` | placeholder pages listed in `comingSoonPages`; other addresses return 404 |
+| `/news`, `/events`, `/calendar`, `/gallery`, `/achievements`, `/rankings`, `/documents` | published content |
+| `/article?id=...` | the full text of one published news item, event or achievement |
+| `/[slug]` | pages listed in `publishedPages`; "Coming soon" until something is published; other addresses return 404 |
+| `/registered-archers`, `/coaches`, `/technical-officials` | `/api/public-members`, a file in R2 rewritten after each approval. People under 18 are left out |
 | `/login` | static page; the worker only moves `http` visitors to `https`. The form calls `/api/login` |
 | `/forgot-password` | static page with the office email |
-| `/account` | static page, blank except for admins, who approve registrations here; the worker sends signed-out visitors to `/login` |
 | `/register` | static page, moved to `https` like `/login`; the form calls `/api/register` |
+| `/account` | static page; the worker sends signed-out visitors to `/login`. Data is loaded in the browser |
+| `/account/card?id=...` | the same, for a printable ID card |
 
 Add a row here for every new route.

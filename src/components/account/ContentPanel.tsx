@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
+import { ConfirmButton } from "@/components/account/ConfirmButton";
 import { ActionButton, Message, Panel } from "@/components/account/ui";
 import { FormField } from "@/components/ui/FormField";
 import { getJson, postForm, postJson } from "@/lib/api";
@@ -18,7 +19,6 @@ type ItemListProps = {
 };
 
 function ItemList({ kind, items, onEdit, onDelete }: ItemListProps) {
-  const [deletingId, setDeletingId] = useState("");
   const { fields } = readContentForm(kind);
   const texts = fields.filter((field) => !isFile(field));
   if (items.length === 0) return <p className="text-sm text-body">Nothing published yet.</p>;
@@ -34,25 +34,15 @@ function ItemList({ kind, items, onEdit, onDelete }: ItemListProps) {
               <p className="line-clamp-1 wrap-anywhere text-body">{details.join(", ")}</p>
             </div>
             <div className="flex flex-wrap gap-2">
-              {deletingId === item.id ? (
-                <>
-                  <ActionButton look="danger" onClick={() => onDelete(item)}>
-                    Yes, delete
-                  </ActionButton>
-                  <ActionButton look="plain" onClick={() => setDeletingId("")}>
-                    Keep
-                  </ActionButton>
-                </>
-              ) : (
-                <>
-                  <ActionButton look="plain" aria-label={`Change ${name}`} onClick={() => onEdit(item)}>
-                    Change
-                  </ActionButton>
-                  <ActionButton look="danger" aria-label={`Delete ${name}`} onClick={() => setDeletingId(item.id)}>
-                    Delete
-                  </ActionButton>
-                </>
-              )}
+              <ActionButton look="plain" aria-label={`Change ${name}`} onClick={() => onEdit(item)}>
+                Change
+              </ActionButton>
+              <ConfirmButton
+                label="Delete"
+                confirmLabel="Yes, delete"
+                subject={name}
+                onConfirm={() => onDelete(item)}
+              />
             </div>
           </li>
         );
@@ -66,8 +56,9 @@ export function ContentPanel() {
   const [kind, setKind] = useState<ContentKind>("notice");
   const [items, setItems] = useState<ContentItem[] | null>(null);
   const [editing, setEditing] = useState<ContentItem | null>(null);
-  // Changing this number loads the list again and empties the form.
-  const [version, setVersion] = useState(0);
+  // Changing the first number loads the list again, the second empties the form.
+  const [listVersion, setListVersion] = useState(0);
+  const [formVersion, setFormVersion] = useState(0);
   const [message, setMessage] = useState({ text: "", isError: false });
   const [isSaving, setIsSaving] = useState(false);
   const formTitle = useRef<HTMLHeadingElement>(null);
@@ -83,7 +74,7 @@ export function ContentPanel() {
     return () => {
       isCurrent = false;
     };
-  }, [kind, version]);
+  }, [kind, listVersion]);
 
   function changeKind(value: string) {
     setKind(value as ContentKind);
@@ -94,9 +85,7 @@ export function ContentPanel() {
 
   function showResult(error: string | undefined, success: string) {
     setMessage({ text: error ?? success, isError: Boolean(error) });
-    if (error) return;
-    setEditing(null);
-    setVersion(version + 1);
+    if (!error) setListVersion((current) => current + 1);
   }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -113,11 +102,15 @@ export function ContentPanel() {
     const { error } = await postForm("/api/content/items", data, files);
     setIsSaving(false);
     showResult(error, "Published. The website shows it within a minute.");
+    if (error) return;
+    setEditing(null);
+    setFormVersion((current) => current + 1);
   }
 
   async function handleDelete(item: ContentItem) {
     const { error } = await postJson("/api/content/delete", { id: item.id });
     showResult(error, "Deleted. It leaves the website within a minute.");
+    if (!error && editing?.id === item.id) setEditing(null);
   }
 
   function startEditing(item: ContentItem) {
@@ -131,6 +124,7 @@ export function ContentPanel() {
         What do you want to publish?
         <select
           value={kind}
+          disabled={isSaving}
           onChange={(event) => changeKind(event.target.value)}
           className="mt-1.5 block h-11 w-full rounded-lg border border-line bg-card px-3 text-base md:text-sm"
         >
@@ -142,7 +136,7 @@ export function ContentPanel() {
         </select>
       </label>
       <form
-        key={`${kind} ${editing?.id} ${version}`}
+        key={`${kind} ${editing?.id} ${formVersion}`}
         method="post"
         onSubmit={handleSubmit}
         className="mt-5 rounded-card bg-card-gray p-4"

@@ -167,6 +167,10 @@ check("children are not in the public list", Boolean(childId) && !JSON.stringify
 await decideInBrowser(adminPage, "coach", "Reject", "Certificate is not readable");
 const refused = await logIn(emailOf("coach"), PASSWORD);
 check("a rejected person sees the reason", refused.status === 403 && refused.message.includes("not readable"), refused.message);
+const thief = await sendForm({ ...fan, email: emailOf("coach"), password: "attacker password" });
+check("a stranger cannot take over a rejected account", thief.status === 200 && !(await findRow("coach", "fan")));
+const stillOwner = await logIn(emailOf("coach"), PASSWORD);
+check("the rejected person keeps their password", stillOwner.status === 403, stillOwner.status);
 const oldFile = (await findRow("coach", "coach")).files.photo.key;
 await register("coach");
 const renewed = await findRow("coach", "coach");
@@ -193,6 +197,12 @@ check("an officer approves their own district", inside.status === 200, inside.st
 check("an officer cannot create officers", (await post("/api/districts", {}, { cookie: officerCookie })).status === 403);
 check("an officer cannot reset passwords", (await post("/api/member/password", { userId: child.uid }, { cookie: officerCookie })).status === 403);
 
+await adminPage.getByRole("button", { name: "Members", exact: true }).click();
+await adminPage.getByRole("button", { name: "Districts", exact: true }).click();
+await adminPage.getByRole("button", { name: `Suspend Officer ${run}` }).click();
+await adminPage.getByRole("button", { name: `Activate Officer ${run}` }).waitFor();
+check("a suspended officer is locked out at once", (await get(`${BASE}/api/members`, officerCookie)).status === 401);
+
 // The member's own page, ID card and password.
 const memberPage = await signIn(emailOf("archer"), PASSWORD);
 await memberPage.getByText(`Member ID: ${approved.member_id}`).waitFor();
@@ -214,6 +224,12 @@ check("the new password works", (await logIn(emailOf("archer"), "second password
 
 await memberPage.goto(`${BASE}/register?add-role`);
 await memberPage.getByText("You are adding a role").waitFor();
+const correction = { id: archer.id, decision: "rejected", reason: "New district" };
+const third = await post("/api/members", correction, { cookie: adminCookie });
+check("an approved member can be sent back for correction", third.status === 200, third.status);
+await post("/api/members", { id: archer.id, decision: "active" }, { cookie: adminCookie });
+check("a sent back member is not approved without a new form", (await findRow("archer", "archer")).status === "rejected");
+await sql`update user_roles set status = 'active' where id = ${archer.id}`;
 const second = await sendForm({ ...fan, isAddingRole: true }, {}, (await memberPage.context().cookies()).map(({ name, value }) => `${name}=${value}`).join("; "));
 check("a member can add a second role", second.status === 200 && Boolean(await findRow("archer", "fan")), second.status);
 

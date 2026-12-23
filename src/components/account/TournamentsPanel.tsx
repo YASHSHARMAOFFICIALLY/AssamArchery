@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
+import { ConfirmButton } from "@/components/account/ConfirmButton";
 import { TournamentView } from "@/components/account/TournamentView";
 import { ActionButton, Message, Panel } from "@/components/account/ui";
 import { FormField } from "@/components/ui/FormField";
@@ -15,18 +16,27 @@ type TournamentFormProps = { tournament: Tournament | null; onDone: (text: strin
 /** Adds a tournament, or changes the given one. */
 function TournamentForm({ tournament, onDone }: TournamentFormProps) {
   const [error, setError] = useState("");
+  const [isSaving, setIsSaving] = useState(false);
+  const form = useRef<HTMLFormElement>(null);
+
+  // The form opens above the list, which may be off the screen.
+  useEffect(() => {
+    form.current?.scrollIntoView({ block: "center" });
+  }, []);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const entries = new FormData(event.currentTarget);
     const answers = { ...Object.fromEntries(entries), categories: entries.getAll("categories"), id: tournament?.id };
+    setIsSaving(true);
     const result = await postJson("/api/tournaments", answers);
+    setIsSaving(false);
     if (result.error) setError(result.error);
     else onDone("Saved. It is also shown in the calendar on the website.");
   }
 
   return (
-    <form method="post" onSubmit={handleSubmit} className="mb-5 rounded-card bg-card-gray p-4">
+    <form ref={form} method="post" onSubmit={handleSubmit} className="mb-5 rounded-card bg-card-gray p-4">
       <div className="grid items-start gap-4 md:grid-cols-2">
         {tournamentFields.map((field) => {
           const value = tournament?.[field.name as keyof Tournament];
@@ -41,7 +51,9 @@ function TournamentForm({ tournament, onDone }: TournamentFormProps) {
       </div>
       <Message text={error} isError />
       <div className="flex gap-2">
-        <ActionButton type="submit">Save tournament</ActionButton>
+        <ActionButton type="submit" disabled={isSaving}>
+          Save tournament
+        </ActionButton>
         <ActionButton look="plain" onClick={() => onDone("")}>
           Cancel
         </ActionButton>
@@ -96,7 +108,13 @@ export function TournamentsPanel({ isAdmin }: { isAdmin: boolean }) {
           Add tournament
         </ActionButton>
       )}
-      {editing && <TournamentForm tournament={editing === "new" ? null : editing} onDone={handleDone} />}
+      {editing && (
+        <TournamentForm
+          key={editing === "new" ? "new" : editing.id}
+          tournament={editing === "new" ? null : editing}
+          onDone={handleDone}
+        />
+      )}
       <Message {...message} />
       {tournaments?.length === 0 && <p className="text-sm text-body">No tournaments yet.</p>}
       <ul className="divide-y divide-line">
@@ -122,13 +140,12 @@ export function TournamentsPanel({ isAdmin }: { isAdmin: boolean }) {
                 </ActionButton>
               )}
               {isAdmin && tournament.entryCount === 0 && (
-                <ActionButton
-                  look="danger"
-                  aria-label={`Delete ${tournament.name}`}
-                  onClick={() => deleteTournament(tournament.id)}
-                >
-                  Delete
-                </ActionButton>
+                <ConfirmButton
+                  label="Delete"
+                  confirmLabel="Yes, delete"
+                  subject={tournament.name}
+                  onConfirm={() => deleteTournament(tournament.id)}
+                />
               )}
             </div>
           </li>

@@ -1,5 +1,6 @@
 "use client";
 
+import type { CSSProperties } from "react";
 import { useContent } from "@/lib/site-content";
 import type { TickerItem } from "@/lib/types";
 
@@ -21,13 +22,16 @@ function TickerGroup({ items, isCopy = false }: TickerGroupProps) {
 
 export function NewsTicker() {
   const { ticker } = useContent();
+  // Longer notices get more time, so the reading speed stays the same.
+  const letters = ticker.reduce((sum, { text }) => sum + text.length, 0);
+  const seconds = Math.max(45, Math.round(letters / 5));
   return (
     <section
       aria-label="Latest notices"
       tabIndex={0}
       className="marquee-window overflow-hidden bg-ticker py-2 text-ink"
     >
-      <div className="marquee-track [--marquee-duration:45s]">
+      <div className="marquee-track" style={{ "--marquee-duration": `${seconds}s` } as CSSProperties}>
         <TickerGroup items={ticker} />
         <TickerGroup items={ticker} isCopy />
       </div>

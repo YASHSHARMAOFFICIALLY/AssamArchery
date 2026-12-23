@@ -53,17 +53,26 @@ const saveContent = forUsers(isAdmin, async ({ request, env, sql }, user) => {
   const { fields } = readContentForm(kind);
   const answers = checkAnswers(fields, body.data);
   if (typeof answers === "string") return refuse(400, answers);
+  if (answers.endDate && answers.endDate < answers.startDate) {
+    return refuse(400, "The last day must not be before the first day.");
+  }
   const checked = await checkFiles(fields, answers, body.form, { maxMegabytes: MAX_MEGABYTES, existing });
   if (typeof checked === "string") return refuse(400, checked);
 
   const added = await storeFiles(env.FILES, "public", checked);
+  let isSaved = false;
   try {
-    if (isId(id)) await changeContent(sql, user.id, id, answers, { ...existing, ...added });
-    else await addContent(sql, user.id, kind, answers, added);
-  } catch (error) {
-    await deleteFiles(env.FILES, added);
-    throw error;
+    if (isId(id)) {
+      const files = { ...existing, ...added };
+      isSaved = await changeContent(sql, user.id, { id, answers, files, existing });
+    } else {
+      await addContent(sql, user.id, kind, answers, added);
+      isSaved = true;
+    }
+  } finally {
+    if (!isSaved) await deleteFiles(env.FILES, added);
   }
+  if (!isSaved) return refuse(409, "Someone else just changed this item. Please open it again.");
   await publishContent(sql, env.FILES);
   const replaced = Object.entries(existing).filter(([name]) => added[name]);
   await deleteFiles(env.FILES, Object.fromEntries(replaced));
@@ -73,9 +82,13 @@ const saveContent = forUsers(isAdmin, async ({ request, env, sql }, user) => {
 const removeContent = forUsers(isAdmin, async ({ request, env, sql }) => {
   const { id } = await readFields(request);
   const files = isId(id) ? await deleteContent(sql, id) : null;
+  try {
+    // Also when nothing was deleted: an earlier try may have failed to publish.
+    await publishContent(sql, env.FILES);
+  } finally {
+    if (files) await deleteFiles(env.FILES, files);
+  }
   if (!files) return refuse(404, "This item was already deleted.");
-  await publishContent(sql, env.FILES);
-  await deleteFiles(env.FILES, files);
   return reply(200, { ok: true });
 });
 

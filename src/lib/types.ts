@@ -34,6 +34,7 @@ export type EventItem = {
   location: string;
   startDate: string;
   endDate?: string;
+  isOver?: boolean;
   href: string;
 };
 

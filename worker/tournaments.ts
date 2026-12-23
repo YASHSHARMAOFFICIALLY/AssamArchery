@@ -67,7 +67,7 @@ export async function listEntries(sql: Sql, user: SessionUser, tournamentId: str
     select entries.id as "entryId", user_roles.id, users.full_name as "fullName",
       user_roles.member_id as "memberId", user_roles.role, district_associations.name as district,
       user_roles.details->>'playingCategory' as category, user_roles.details->>'gender' as gender,
-      user_roles.details->>'dob' as dob, user_roles.details->>'phone' as phone
+      user_roles.details->>'dob' as dob, user_roles.status, user_roles.details->>'phone' as phone
     from entries
     join user_roles on user_roles.id = entries.user_role_id
     join users on users.id = user_roles.user_id

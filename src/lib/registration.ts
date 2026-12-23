@@ -17,6 +17,9 @@ export type Field = {
   maxLength?: number;
 };
 
+/** Largest document or photo in a registration. */
+export const MAX_FILE_MEGABYTES = 3;
+
 export type Section = { title: string; fields: Field[] };
 export type Answers = Record<string, string | string[]>;
 

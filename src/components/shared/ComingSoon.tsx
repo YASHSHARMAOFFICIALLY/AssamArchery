@@ -1,8 +1,21 @@
+"use client";
+
+import { EmptyMessage } from "@/components/shared/EmptyMessage";
+import { useContent } from "@/lib/site-content";
 import { PageBanner } from "@/components/layout/PageBanner";
 import { ButtonLink } from "@/components/ui/Button";
 import { Container } from "@/components/ui/Container";
 
 export function ComingSoon({ title }: { title: string }) {
+  const { hasFailed } = useContent();
+  if (hasFailed) {
+    return (
+      <>
+        <PageBanner title={title} />
+        <EmptyMessage>Could not load this page.</EmptyMessage>
+      </>
+    );
+  }
   return (
     <>
       <PageBanner title={title} />

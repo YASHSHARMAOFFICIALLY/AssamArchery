@@ -9,7 +9,7 @@ export default function Page() {
   return (
     <>
       <PageBanner title="Achievements" />
-      <Awards fallback={<EmptyMessage>No achievements published yet.</EmptyMessage>} />
+      <Awards showMore={false} fallback={<EmptyMessage>No achievements published yet.</EmptyMessage>} />
     </>
   );
 }

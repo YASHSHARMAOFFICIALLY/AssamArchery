@@ -13,7 +13,7 @@ import { tickerItems } from "@/data/ticker";
 import { getJson } from "@/lib/api";
 import { showSamples } from "@/lib/constants";
 import type { ContentItem, PublicContent } from "@/lib/content";
-import type { Division, Gender, HeroSlide, Season } from "@/lib/types";
+import type { Division, EventItem, Gender, HeroSlide, Season } from "@/lib/types";
 
 export type Article = { id: string; title: string; body: string; image?: string; date?: string; note?: string };
 
@@ -32,6 +32,7 @@ const builtIn = {
   history: "",
   articles: [] as Article[],
   isLoaded: showSamples,
+  hasFailed: false,
 };
 
 export type SiteContent = typeof builtIn;
@@ -45,12 +46,22 @@ function toArticle(item: ContentItem): Article {
   return { id, title, body: item.body ?? "", image, date, note: location };
 }
 
+const readToday = () => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+
+/** The next event first. Finished ones come after, the latest first. */
+function compareEvents(a: EventItem, b: EventItem) {
+  if (a.isOver !== b.isOver) return a.isOver ? 1 : -1;
+  const order = a.startDate.localeCompare(b.startDate);
+  return a.isOver ? -order : order;
+}
+
 /** Turns what the association published into what the pages show. */
 function readContent(published: PublicContent): SiteContent {
   const { notice = [], slide = [], event = [], photo = [], achievement = [] } = published;
   const { ranking = [], sponsor = [], district = [], history = [] } = published;
   const newsItems = [...(published.news ?? [])].sort(newestFirst);
   const documentItems = [...(published.document ?? [])].sort(newestFirst);
+  const today = readToday();
   const orBuiltIn = <Item,>(items: Item[], fallback: Item[]) => (items.length > 0 ? items : fallback);
 
   return {
@@ -70,10 +81,11 @@ function readContent(published: PublicContent): SiteContent {
         location: item.location,
         startDate: item.startDate,
         endDate: item.endDate,
+        isOver: (item.endDate ?? item.startDate) < today,
         image: item.image,
         href: articleLink(item),
       }))
-      .sort((a, b) => a.startDate.localeCompare(b.startDate)),
+      .sort(compareEvents),
     documents: documentItems.map(({ title, category, file, date }) => ({ title, category, file, date })),
     photos: photo.map(({ image, caption }) => ({ image, alt: caption })),
     awards: achievement.map((item) => ({
@@ -100,6 +112,7 @@ function readContent(published: PublicContent): SiteContent {
     history: history[0]?.body ?? "",
     articles: [...newsItems, ...event, ...achievement].map(toArticle),
     isLoaded: true,
+    hasFailed: false,
   };
 }
 
@@ -109,7 +122,10 @@ let request: Promise<SiteContent> | undefined;
 function loadContent() {
   if (showSamples) return Promise.resolve(builtIn);
   request ??= getJson<PublicContent>("/api/content").then(({ data }) => {
-    return data ? readContent(data) : { ...builtIn, isLoaded: true };
+    if (data) return readContent(data);
+    // The next page visited tries again.
+    request = undefined;
+    return { ...builtIn, isLoaded: true, hasFailed: true };
   });
   return request;
 }

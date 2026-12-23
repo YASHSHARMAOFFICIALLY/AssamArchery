@@ -48,7 +48,8 @@ const register: Handler = async ({ request, env, sql }) => {
   const checked = await readApplication(role, body.data, body.form);
   if (typeof checked === "string") return refuse(400, checked);
 
-  const replacedFiles = account ? await findRejectedFiles(sql, account.email, role) : {};
+  const applicant = { userId: user?.id ?? null, email: account?.email ?? null };
+  const replacedFiles = await findRejectedFiles(sql, applicant, role);
   const files = await storeFiles(env.FILES, "members", checked.files);
   const application: Application = { role, answers: checked.answers, files };
   let isSaved = false;
@@ -101,8 +102,9 @@ const decideMember = forUsers(canManageMembers, async ({ request, env, sql }, us
   if (decision === "rejected" && !cleanReason) return refuse(400, "Write a reason, so the person can correct it.");
 
   const isDecided = await decide(sql, user, id, decision as Decision, cleanReason);
-  if (!isDecided) return refuse(409, "This was already decided, or it is not yours to decide.");
+  // Also after a refusal: an earlier try may have saved the decision but failed to publish it.
   await publishMembers(sql, env.FILES);
+  if (!isDecided) return refuse(409, "This was already decided, or it is not yours to decide.");
   return reply(200, { ok: true });
 });
 

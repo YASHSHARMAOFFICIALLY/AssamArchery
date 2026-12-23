@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { ConfirmButton } from "@/components/account/ConfirmButton";
 import { MemberDetails } from "@/components/account/MemberDetails";
 import type { Member, MemberRow, Status } from "@/components/account/types";
 import { ActionButton, Message } from "@/components/account/ui";
@@ -16,7 +17,7 @@ type MemberItemProps = {
 
 const doneWords: Partial<Record<Status, string>> = {
   active: "approved",
-  rejected: "rejected",
+  rejected: "sent back",
   suspended: "suspended",
 };
 
@@ -79,9 +80,9 @@ export function MemberItem({ row, canResetPassword, onDecided }: MemberItemProps
             <>
               <MemberDetails member={member} />
               {member.rejectReason && <p className="mt-3 text-sm text-body">Reason given: {member.rejectReason}</p>}
-              {(row.status === "pending" || row.status === "active") && (
+              {row.status !== "rejected" && (
                 <label className="mt-4 block text-sm font-medium text-ink">
-                  Reason (needed to reject; the person will see it)
+                  Reason (needed to send back; the person will see it)
                   <input
                     value={reason}
                     maxLength={300}
@@ -96,9 +97,9 @@ export function MemberItem({ row, canResetPassword, onDecided }: MemberItemProps
                     {row.status === "pending" ? "Approve" : "Activate again"}
                   </ActionButton>
                 )}
-                {row.status === "pending" && (
+                {row.status !== "rejected" && (
                   <ActionButton look="danger" disabled={isSaving} onClick={() => decide("rejected")}>
-                    Reject
+                    {row.status === "pending" ? "Reject" : "Send back for correction"}
                   </ActionButton>
                 )}
                 {row.status === "active" && (
@@ -107,9 +108,12 @@ export function MemberItem({ row, canResetPassword, onDecided }: MemberItemProps
                   </ActionButton>
                 )}
                 {canResetPassword && (
-                  <ActionButton look="plain" onClick={resetPassword}>
-                    Reset password
-                  </ActionButton>
+                  <ConfirmButton
+                    label="Reset password"
+                    confirmLabel="Yes, reset"
+                    subject={`of ${row.fullName}`}
+                    onConfirm={resetPassword}
+                  />
                 )}
               </div>
               {newPassword && (

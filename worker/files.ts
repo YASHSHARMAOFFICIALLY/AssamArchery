@@ -1,11 +1,14 @@
-import { isFile, isShown } from "../src/lib/registration.ts";
+import { isFile, isShown, MAX_FILE_MEGABYTES } from "../src/lib/registration.ts";
 import type { Answers, Field } from "../src/lib/registration.ts";
 
 type StoredObject = { body: ReadableStream };
+type PutOptions = { httpMetadata?: { contentType?: string }; onlyIf?: { etagMatches: string } };
 
 /** The part of a Cloudflare R2 bucket this site uses. */
 export type Bucket = {
-  put(key: string, value: ArrayBuffer | string, options?: { httpMetadata?: { contentType?: string } }): Promise<unknown>;
+  /** Gives null when the onlyIf condition fails. */
+  put(key: string, value: ArrayBuffer | string, options?: PutOptions): Promise<object | null>;
+  head(key: string): Promise<{ etag: string } | null>;
   get(key: string): Promise<StoredObject | null>;
   delete(keys: string | string[]): Promise<void>;
 };
@@ -14,7 +17,6 @@ export type StoredFile = { key: string; type: string };
 export type StoredFiles = Record<string, StoredFile>;
 type CheckedFile = { name: string; type: string; bytes: ArrayBuffer };
 
-const MAX_MEGABYTES = 3;
 
 /** Reads the real type from the first bytes. The name and type sent by a browser can be faked. */
 export function detectType(bytes: ArrayBuffer) {
@@ -42,7 +44,7 @@ type FileRules = { maxMegabytes?: number; /** Files kept when no new one is sent
 
 /** Returns the checked files, or a message. */
 export async function checkFiles(fields: Field[], answers: Answers, form: FormData, rules: FileRules = {}) {
-  const { maxMegabytes = MAX_MEGABYTES, existing = {} } = rules;
+  const { maxMegabytes = MAX_FILE_MEGABYTES, existing = {} } = rules;
   const files: CheckedFile[] = [];
   for (const field of fields) {
     if (!isFile(field) || !isShown(field, answers)) continue;
@@ -62,9 +64,14 @@ export async function storeFiles(bucket: Bucket, folder: "members" | "public", f
   for (const { name, type } of files) {
     stored[name] = { key: `${folder}/${crypto.randomUUID()}.${type.split("/")[1]}`, type };
   }
-  await Promise.all(files.map(({ name, type, bytes }) => {
+  const uploads = await Promise.allSettled(files.map(({ name, type, bytes }) => {
     return bucket.put(stored[name].key, bytes, { httpMetadata: { contentType: type } });
   }));
+  const failure = uploads.find((upload) => upload.status === "rejected");
+  if (failure) {
+    await deleteFiles(bucket, stored);
+    throw failure.reason;
+  }
   return stored;
 }
 

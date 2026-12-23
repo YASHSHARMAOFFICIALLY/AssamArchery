@@ -16,9 +16,10 @@ type RoleStatus = { status: string; reason: string | null };
 function explainInactive(roles: RoleStatus[]) {
   if (roles.some(({ status }) => status === "pending")) return "Your account is waiting for approval.";
   const rejected = roles.find(({ status }) => status === "rejected");
-  if (!rejected) return "Your account is not active. Please contact the association.";
-  const reason = rejected.reason ? ` Reason: ${rejected.reason}` : "";
-  return `Your registration was not approved.${reason} You can correct it and register again.`;
+  const { reason: words } = rejected ?? roles[0] ?? {};
+  const reason = words ? ` Reason: ${words}` : "";
+  if (!rejected) return `Your account is not active.${reason} Please contact the association.`;
+  return `Your registration needs a correction.${reason} You can register again with the same email and password.`;
 }
 
 const logIn: Handler = async ({ request, env, sql }) => {
@@ -44,11 +45,11 @@ const logIn: Handler = async ({ request, env, sql }) => {
   const user = rows[0];
   // The id, so email and username share one count.
   const account = user?.id ?? login;
-  // This one slows down guessing from many networks at once.
-  if (await isOverLimit(env.LOGIN_LIMIT_BY_ACCOUNT, account)) return refuse(429, TOO_MANY);
   // The strict count is per network, so a stranger cannot lock the real owner out.
   const attemptKey = `login ${account} ${network}`;
   if (await isOverAttempts(sql, attemptKey, MAX_LOGIN_TRIES)) return refuse(429, LOCKED);
+  // This one slows down guessing from many networks at once. Networks already locked do not count.
+  if (await isOverLimit(env.LOGIN_LIMIT_BY_ACCOUNT, account)) return refuse(429, TOO_MANY);
 
   const isCorrect = await verifyPassword(password, user?.password_hash);
   if (!isCorrect) return refuse(401, "Email, username or password is incorrect.");

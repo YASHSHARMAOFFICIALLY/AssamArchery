@@ -25,7 +25,9 @@ export function MembersPanel({ isAdmin }: { isAdmin: boolean }) {
     const timer = setTimeout(async () => {
       const { data, error } = await getJson<MemberList>(`/api/members?${query}`);
       if (!isCurrent) return;
-      if (data) setList(data);
+      const isPastLastPage = data?.members.length === 0 && filter.page > 1;
+      if (isPastLastPage) setFilter({ ...filter, page: filter.page - 1 });
+      else if (data) setList(data);
       else setMessage({ text: error ?? "", isError: true });
     }, 300);
     return () => {

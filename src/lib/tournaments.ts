@@ -61,6 +61,6 @@ export type Candidate = {
   gender: string | null;
 };
 
-export type Entry = Candidate & { entryId: string; dob: string | null; phone: string | null };
+export type Entry = Candidate & { entryId: string; dob: string | null; phone: string | null; /** "active" unless the membership ended later. */ status: string };
 export type Transport = { district: string; answers: Answers };
 export type TournamentDetail = { tournament: Tournament; entries: Entry[]; transport: Transport[] };
