@@ -1,0 +1,48 @@
+import { isFile, isShown, listFields } from "../src/lib/registration.ts";
+import type { Answers, Field, PublicRole } from "../src/lib/registration.ts";
+
+const CONTROL_CHARACTERS = /\p{Cc}/u;
+const PATTERNS: Partial<Record<Field["kind"], RegExp>> = {
+  phone: /^[6-9]\d{9}$/,
+  email: /^[^\s@]+@[^\s@]+\.[^\s@]+$/,
+  pin: /^[1-9]\d{5}$/,
+  digits4: /^[A-Za-z0-9]{4}$/,
+};
+
+function isRealDate(value: string) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== value) return false;
+  return date.getUTCFullYear() >= 1900 && date <= new Date();
+}
+
+function isValid(field: Field, value: string) {
+  if (field.kind === "textarea") return value.length <= 1000;
+  if (value.length > 150 || CONTROL_CHARACTERS.test(value)) return false;
+  if (field.kind === "date") return isRealDate(value);
+  if (field.kind === "year") return /^\d{4}$/.test(value) && +value >= 1900 && +value <= new Date().getFullYear();
+  if (field.kind === "select") return field.options?.includes(value) ?? false;
+  return PATTERNS[field.kind]?.test(value) ?? true;
+}
+
+/** Keeps only the known answers for this role. Returns a message when one is missing or wrong. */
+export function checkAnswers(role: PublicRole, input: Record<string, unknown>): Answers | string {
+  const answers: Answers = {};
+  for (const field of listFields(role)) {
+    if (isFile(field) || !isShown(field, input)) continue;
+    const value = input[field.name];
+
+    if (field.kind === "checks") {
+      const chosen = field.options?.filter((option) => Array.isArray(value) && value.includes(option)) ?? [];
+      if (chosen.length === 0) return `Choose at least one: ${field.label}.`;
+      answers[field.name] = chosen;
+      continue;
+    }
+    const text = typeof value === "string" ? value.trim() : "";
+    if (!text && field.isOptional) continue;
+    if (!text) return `Please fill in: ${field.label}.`;
+    if (!isValid(field, text)) return `Please correct: ${field.label}.`;
+    answers[field.name] = text;
+  }
+  return answers;
+}

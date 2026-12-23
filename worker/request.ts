@@ -1,5 +1,4 @@
 import { MIN_PASSWORD_LENGTH, publicRoles } from "../src/lib/roles.ts";
-import type { Role } from "../src/lib/roles.ts";
 
 /** Reads the body, but stops as soon as it is larger than allowed. Returns null if so. */
 export async function readLimitedText(request: Request, maxBytes: number) {
@@ -45,15 +44,8 @@ const MAX_NAME_LENGTH = 100;
 const EMAIL_FORMAT = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const ID_FORMAT = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 
-export type Registration = {
-  fullName: string;
-  email: string;
-  password: string;
-  role: Role;
-};
-
 /** Returns an empty object for anything that is not a small JSON object. */
-async function readFields(request: Request): Promise<Record<string, unknown>> {
+export async function readFields(request: Request): Promise<Record<string, unknown>> {
   const text = await readLimitedText(request, MAX_BODY_BYTES);
   try {
     return Object(JSON.parse(text ?? "{}"));
@@ -63,7 +55,7 @@ async function readFields(request: Request): Promise<Record<string, unknown>> {
 }
 
 /** Trims a one-line text field. Returns null if it is missing, too long or has hidden characters. */
-function cleanLine(value: unknown, maxLength: number) {
+export function cleanLine(value: unknown, maxLength: number) {
   if (typeof value !== "string") return null;
   const line = value.trim();
   if (!line || line.length > maxLength || CONTROL_CHARACTERS.test(line)) return null;
@@ -82,26 +74,45 @@ export async function readCredentials(request: Request) {
   return { login: cleanLogin, password };
 }
 
-/** Returns the registration, or a message that says what to correct. */
-export async function readRegistration(request: Request): Promise<Registration | string> {
-  const fields = await readFields(request);
-  const role = publicRoles.find((name) => name === fields.role);
-  if (!role) return "Choose a role.";
-  const fullName = cleanLine(fields.fullName, MAX_NAME_LENGTH);
-  if (!fullName) return "Enter your full name.";
-  const email = cleanLine(fields.email, MAX_LOGIN_LENGTH)?.toLowerCase();
-  if (!email || !EMAIL_FORMAT.test(email)) return "Enter a valid email address.";
-  const { password } = fields;
-  if (!isPassword(password) || password.length < MIN_PASSWORD_LENGTH) {
-    return `Use a password of ${MIN_PASSWORD_LENGTH} to ${MAX_PASSWORD_LENGTH} characters.`;
-  }
-  return { fullName, email, password, role };
+/** Returns null when the password cannot be used as a new one. */
+export function readNewPassword(value: unknown) {
+  return isPassword(value) && value.length >= MIN_PASSWORD_LENGTH ? value : null;
 }
 
-/** Returns null when the request is not a usable approval decision. */
-export async function readDecision(request: Request) {
-  const { id, decision } = await readFields(request);
-  if (typeof id !== "string" || !ID_FORMAT.test(id)) return null;
-  if (decision !== "active" && decision !== "rejected") return null;
-  return { id, decision } as const;
+export const PASSWORD_RULE = `Use a password of ${MIN_PASSWORD_LENGTH} to ${MAX_PASSWORD_LENGTH} characters.`;
+
+export function readEmail(value: unknown) {
+  const email = cleanLine(value, MAX_LOGIN_LENGTH)?.toLowerCase();
+  return email && EMAIL_FORMAT.test(email) ? email : null;
+}
+
+export const readName = (value: unknown) => cleanLine(value, MAX_NAME_LENGTH);
+
+/** Returns the name, email and password of a new account, or a message to correct them. */
+export function readAccount(fields: Record<string, unknown>) {
+  const fullName = readName(fields.fullName);
+  if (!fullName) return "Enter your full name.";
+  const email = readEmail(fields.email);
+  if (!email) return "Enter a valid email address.";
+  const password = readNewPassword(fields.password);
+  if (!password) return PASSWORD_RULE;
+  return { fullName, email, password };
+}
+
+export const readRole = (value: unknown) => publicRoles.find((name) => name === value) ?? null;
+export const isId = (value: unknown): value is string => typeof value === "string" && ID_FORMAT.test(value);
+
+const MAX_FORM_BYTES = 20_000_000;
+
+/** Reads a form with files. The other fields are JSON in "data". Returns null if it is unusable. */
+export async function readForm(request: Request) {
+  const size = Number(request.headers.get("content-length"));
+  if (!size || size > MAX_FORM_BYTES) return null;
+  try {
+    const form = await request.formData();
+    const data: Record<string, unknown> = Object(JSON.parse(String(form.get("data"))));
+    return { form, data };
+  } catch {
+    return null;
+  }
 }

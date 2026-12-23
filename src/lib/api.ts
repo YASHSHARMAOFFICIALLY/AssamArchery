@@ -1,18 +1,34 @@
 const CONNECTION_ERROR = "Could not connect. Please check your internet and try again.";
 const SERVER_ERROR = "Something went wrong. Please try again.";
 
-/** Sends JSON to our own server. Returns an error message, or null when it worked. */
-export async function postJson(path: string, body: object): Promise<string | null> {
+type Result<Data> = { data: Data; error?: undefined } | { data?: undefined; error: string };
+
+/** Calls our own server and returns its data, or an error message to show. */
+async function call<Data>(path: string, options?: RequestInit): Promise<Result<Data>> {
   try {
-    const response = await fetch(path, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-    });
-    if (response.ok) return null;
+    const response = await fetch(path, options);
     const answer = await response.json().catch(() => null);
-    return answer?.message ?? SERVER_ERROR;
+    if (response.ok && answer) return { data: answer };
+    return { error: answer?.message ?? SERVER_ERROR };
   } catch {
-    return CONNECTION_ERROR;
+    return { error: CONNECTION_ERROR };
   }
+}
+
+export const getJson = <Data>(path: string) => call<Data>(path);
+
+export function postJson<Data = object>(path: string, body: object = {}) {
+  return call<Data>(path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+/** Sends answers and files together. Files are added under their field names. */
+export function postForm(path: string, data: object, files: Record<string, File>) {
+  const form = new FormData();
+  form.set("data", JSON.stringify(data));
+  for (const [name, file] of Object.entries(files)) form.set(name, file);
+  return call<object>(path, { method: "POST", body: form });
 }

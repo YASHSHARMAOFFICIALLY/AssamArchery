@@ -57,7 +57,7 @@ A homepage section stays hidden until its real list has something in it.
 
 ## Login
 
-Eight roles, listed in `src/lib/roles.ts`. The database structure is in `db/schema.sql` (Neon Postgres,
+Eight roles, listed in `src/lib/roles.ts`. The database structure is in `db/001-login.sql` (Neon Postgres,
 Singapore). The `dev` branch holds test accounts; the main branch is the live database.
 
 ```bash

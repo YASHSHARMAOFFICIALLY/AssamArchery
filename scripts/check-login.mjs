@@ -1,38 +1,12 @@
-// Tests login for every role, registration and approval against the test database.
+// Tests login for every role against the test database.
 // 1. npm run dev:login        2. in a second terminal: npm run check:login
 // Takes about a minute. Wait a minute between runs, because the login limits are part of the test.
-import { neon } from "@neondatabase/serverless";
-import { readFileSync } from "node:fs";
 import { chromium } from "playwright-core";
+import { accounts, BASE, check, findAccount, finish, post, readCookie, sql } from "./test-helpers.mjs";
 
-const BASE = "http://localhost:8799";
 const COOKIE = "__Host-session";
-if (process.env.TEST_DATABASE !== "1") throw new Error("Run this only against the test database.");
-
-const lines = readFileSync(".accounts.dev", "utf8").trim().split("\n").map((line) => JSON.parse(line));
-// A password reset adds a newer line for the same login, and the newest one counts.
-const accountsByLogin = new Map();
-for (const line of lines) accountsByLogin.set(line.login, { ...accountsByLogin.get(line.login), ...line });
-const accounts = [...accountsByLogin.values()].filter((account) => account.roles);
-const findAccount = (key) => accounts.find((account) => account.login === `${key}@example.test`);
-const sql = neon(process.env.DATABASE_URL);
-
-let passed = 0;
-let failed = 0;
-function check(name, isOk, detail = "") {
-  if (isOk) passed++;
-  else failed++;
-  console.log(isOk ? "PASS" : "FAIL", name, isOk ? "" : detail);
-}
-
-function post(path, body, headers = {}) {
-  return fetch(BASE + path, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", Origin: BASE, ...headers },
-    body: JSON.stringify(body ?? {}),
-  });
-}
-const readCookie = (response) => response.headers.get("set-cookie")?.split(";")[0] ?? "";
+// Counts from an earlier run would otherwise still apply.
+await sql`delete from attempts`;
 const openAccount = (cookie) => fetch(`${BASE}/account`, { headers: { cookie }, redirect: "manual" });
 
 // Every active account signs in and gets exactly its own roles.
@@ -132,64 +106,14 @@ await page.goto(`${BASE}/account`);
 check("log out closes the account page", page.url().endsWith("/login"), page.url());
 check("no page errors", problems.length === 0, problems.join());
 
-// Registration: a person registers in the browser, and the admin approves in the browser.
-const run = Date.now();
-const person = { fullName: `New Person ${run}`, email: `new-${run}@example.test`, password: "first password" };
-const logInAs = (password) => post("/api/login", { login: person.email, password });
-
-await page.goto(`${BASE}/register`);
-await page.getByText("Coach", { exact: true }).click();
-await page.getByLabel("Full name").fill(person.fullName);
-await page.getByLabel("Email").fill(person.email);
-await page.getByLabel(/^Password/).fill(person.password);
-await page.getByRole("button", { name: "Register" }).click();
-await page.getByText("Thank you. The association").waitFor();
-check("new person can register", true);
-check("new person cannot log in before approval", (await logInAs(person.password)).status === 403);
-
-const takeover = await post("/api/register", { ...person, password: "attacker password", role: "fan" });
-check("registering a used email gives the same answer", takeover.status === 200, takeover.status);
-check("and does not change its password", (await logInAs("attacker password")).status === 401);
-const asAdmin = await post("/api/register", { ...person, email: `x${run}@example.test`, role: "admin" });
-check("nobody can register as admin", asAdmin.status === 400, asAdmin.status);
-
-const [row] = await sql`
-  select user_roles.id from user_roles join users on users.id = user_id where email = ${person.email}
-`;
-const approval = { id: row.id, decision: "active" };
-check("visitors cannot approve", (await post("/api/registrations", approval)).status === 401);
-const coachLogin = await post("/api/login", { login: coach.login, password: coach.password });
-const coachCookie = { cookie: readCookie(coachLogin) };
-check("a coach cannot approve", (await post("/api/registrations", approval, coachCookie)).status === 403);
-const coachList = await fetch(`${BASE}/api/registrations`, { headers: coachCookie });
-check("a coach cannot see registrations", coachList.status === 403, coachList.status);
-
-await page.goto(`${BASE}/login`);
-await page.getByLabel("Email / Username").fill(admin.login);
-await page.getByLabel("Password", { exact: true }).fill(admin.password);
-await page.getByRole("button", { name: "Log in" }).click();
-await page.getByRole("button", { name: `Reject ${person.fullName}` }).click();
-await page.getByText(`${person.fullName} was rejected.`).waitFor();
-check("rejected person cannot log in", (await logInAs(person.password)).status === 403);
-
-await post("/api/register", { ...person, password: "second password", role: "archer" });
-await page.reload();
-await page.getByRole("button", { name: `Approve ${person.fullName}` }).click();
-await page.getByText(`${person.fullName} was approved.`).waitFor();
-check("rejected person can register again and be approved", (await logInAs("second password")).status === 200);
-const adminCookie = { cookie: (await page.context().cookies()).map(({ name, value }) => `${name}=${value}`).join() };
-const again = await post("/api/registrations", approval, adminCookie);
-check("an old decision cannot be changed by a repeat click", again.status === 409, again.status);
-check("no page errors while registering", problems.length === 0, problems.join());
-await sql`delete from users where email = ${person.email}`;
 await browser.close();
 
 // The rough limit per minute counts every login above, so start this in a new minute.
 await new Promise((resolve) => setTimeout(resolve, 60_500 - (Date.now() % 60_000)));
-const guesses = Array.from({ length: 10 }, () => post("/api/login", { login: `guess-${run}@example.test`, password: "x" }));
+const target = `guess-${Date.now()}@example.test`;
+const guesses = Array.from({ length: 10 }, () => post("/api/login", { login: target, password: "x" }));
 const statuses = (await Promise.all(guesses)).map((response) => response.status);
 const allowed = statuses.filter((status) => status === 401).length;
 check("exactly 8 of 10 guesses at once are allowed", allowed === 8, statuses.join());
 
-console.log(`${passed} passed, ${failed} failed`);
-process.exitCode = failed > 0 ? 1 : 0;
+finish();

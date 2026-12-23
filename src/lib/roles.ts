@@ -1,4 +1,4 @@
-/** Every role that can sign in. Keep in step with the check in db/schema.sql. */
+/** Every role that can sign in. Keep in step with the check in db/001-login.sql. */
 export const roleLabels = {
   admin: "Admin",
   district_association: "District Association",

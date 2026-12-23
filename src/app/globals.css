@@ -179,3 +179,8 @@ select {
     overflow-x: auto;
   }
 }
+
+/* Keeps background colours when an ID card is printed. */
+.print-exact {
+  print-color-adjust: exact;
+}

@@ -8,6 +8,9 @@ export type SessionUser = {
   id: string;
   fullName: string;
   roles: Role[];
+  /** The district this person manages, if they are a district officer. */
+  districtId: string | null;
+  tokenHash: string;
 };
 
 // The __Host- prefix makes browsers insist on HTTPS and this exact site.
@@ -51,7 +54,9 @@ export async function readSession(sql: Sql, request: Request): Promise<SessionUs
   if (!token) return null;
 
   const rows = await sql`
-    select users.id, users.full_name, array_agg(user_roles.role order by user_roles.created_at) as roles
+    select users.id, users.full_name, array_agg(user_roles.role order by user_roles.created_at) as roles,
+      min(user_roles.district_association_id::text)
+        filter (where user_roles.role = 'district_association') as district_id
     from sessions
     join users on users.id = sessions.user_id
     join user_roles on user_roles.user_id = users.id and user_roles.status = 'active'
@@ -60,7 +65,13 @@ export async function readSession(sql: Sql, request: Request): Promise<SessionUs
   `;
   const user = rows[0];
   if (!user) return null;
-  return { id: user.id, fullName: user.full_name, roles: user.roles };
+  return {
+    id: user.id,
+    fullName: user.full_name,
+    roles: user.roles,
+    districtId: user.district_id,
+    tokenHash: hashToken(token),
+  };
 }
 
 /** Removes the session and returns a cookie that clears the browser's copy. */

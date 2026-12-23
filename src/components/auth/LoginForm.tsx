@@ -17,9 +17,9 @@ export function LoginForm() {
     setIsSending(true);
     setError("");
 
-    const message = await postJson("/api/login", Object.fromEntries(form));
-    if (message) {
-      setError(message);
+    const result = await postJson("/api/login", Object.fromEntries(form));
+    if (result.error) {
+      setError(result.error);
       setIsSending(false);
       return;
     }

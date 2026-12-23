@@ -1,9 +1,12 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { roleLabels } from "../src/lib/roles.ts";
+import { districts, isMinor, isShown, listFields } from "../src/lib/registration.ts";
+import { publicRoles, roleLabels } from "../src/lib/roles.ts";
 import { hashPassword, verifyPassword } from "./password.ts";
-import { readCredentials, readNetwork, readRegistration } from "./request.ts";
+import { checkAnswers } from "./answers.ts";
+import { detectType } from "./files.ts";
+import { readAccount, readCredentials, readNetwork, readRole } from "./request.ts";
 
 const loginRequest = (body: string) => new Request("https://site.test", { method: "POST", body });
 const requestFrom = (ip: string) => new Request("https://site.test", { headers: { "cf-connecting-ip": ip } });
@@ -25,22 +28,70 @@ test("login is cleaned and bad input is refused", async () => {
   for (const body of badBodies) assert.equal(await readCredentials(loginRequest(body)), null, body.slice(0, 40));
 });
 
-test("registration accepts only public roles and complete details", async () => {
-  const good = { fullName: " Rima Das ", email: "Rima@Example.com", password: "long enough", role: "archer" };
-  const read = (changes: object) => readRegistration(loginRequest(JSON.stringify({ ...good, ...changes })));
-  assert.deepEqual(await read({}), { ...good, fullName: "Rima Das", email: "rima@example.com" });
+test("a new account needs a name, a real email and a long enough password", () => {
+  const good = { fullName: " Rima Das ", email: "Rima@Example.com", password: "long enough" };
+  assert.deepEqual(readAccount(good), { fullName: "Rima Das", email: "rima@example.com", password: "long enough" });
+  const mistakes = [{ fullName: " " }, { fullName: "a\nb" }, { email: "rima" }, { password: "short" }, { password: "x".repeat(201) }];
+  for (const mistake of mistakes) assert.equal(typeof readAccount({ ...good, ...mistake }), "string", JSON.stringify(mistake));
+});
 
+test("only public roles can be registered", () => {
+  assert.equal(readRole("coach"), "coach");
+  for (const role of ["admin", "district_association", "", undefined, "toString"]) assert.equal(readRole(role), null);
+});
+
+/** Fills in every field of a form with a valid answer. */
+function fillIn(role: (typeof publicRoles)[number]) {
+  const samples = { phone: "9876543210", email: "a@b.com", date: "2000-01-31", year: "2015", pin: "781007", digits4: "12AB" };
+  const answers: Record<string, unknown> = {};
+  for (const field of listFields(role)) {
+    if (field.kind === "checks") answers[field.name] = [field.options?.[0]];
+    else if (field.kind === "select") answers[field.name] = field.options?.[0];
+    else answers[field.name] = samples[field.kind as keyof typeof samples] ?? "Some text";
+  }
+  return answers;
+}
+
+test("every role's form accepts complete answers and names what is missing", () => {
+  for (const role of publicRoles) {
+    const complete = fillIn(role);
+    assert.equal(typeof checkAnswers(role, complete), "object", `${role}: ${checkAnswers(role, complete)}`);
+    for (const field of listFields(role)) {
+      const isNeeded = !field.isOptional && field.kind !== "image" && field.kind !== "document" && isShown(field, complete);
+      if (!isNeeded) continue;
+      const result = checkAnswers(role, { ...complete, [field.name]: "" });
+      assert.ok(typeof result === "string" && result.includes(field.label), `${role}.${field.name}`);
+    }
+  }
+});
+
+test("wrong answers are refused and unknown ones dropped", () => {
+  const good = fillIn("archer");
   const mistakes = [
-    { role: "admin" },
-    { role: "district_association" },
-    { role: undefined },
-    { fullName: " " },
-    { fullName: "a\nb" },
-    { email: "rima" },
-    { password: "short" },
-    { password: "x".repeat(201) },
+    { phone: "12345" }, { dob: "2000-02-31" }, { dob: "2999-01-01" }, { pin: "000000" },
+    { district: "Mumbai" }, { coachSince: "1800" }, { motherName: "x".repeat(151) }, { fatherName: { a: 1 } },
   ];
-  for (const mistake of mistakes) assert.equal(typeof (await read(mistake)), "string", JSON.stringify(mistake));
+  for (const mistake of mistakes) assert.equal(typeof checkAnswers("archer", { ...good, ...mistake }), "string", JSON.stringify(mistake));
+  const clean = checkAnswers("archer", { ...good, isAdmin: true });
+  assert.ok(typeof clean === "object" && !("isAdmin" in clean));
+});
+
+test("people under 18 must name a guardian", () => {
+  const today = new Date("2026-12-23");
+  assert.equal(isMinor("2008-12-24", today), true);
+  assert.equal(isMinor("2008-12-23", today), false);
+  const child = { ...fillIn("archer"), dob: `${new Date().getFullYear() - 10}-01-01` };
+  assert.equal(typeof checkAnswers("archer", child), "object");
+  assert.equal(typeof checkAnswers("archer", { ...child, guardianName: "" }), "string");
+});
+
+test("a file's real type is read from its bytes", () => {
+  const bytes = (text: string) => Uint8Array.from(text, (letter) => letter.charCodeAt(0)).buffer;
+  assert.equal(detectType(bytes("\xFF\xD8\xFF\xE0 photo")), "image/jpeg");
+  assert.equal(detectType(bytes("\x89PNG\r\n\x1A\n....")), "image/png");
+  assert.equal(detectType(bytes("RIFF1234WEBPVP8 ")), "image/webp");
+  assert.equal(detectType(bytes("%PDF-1.7 ...")), "application/pdf");
+  for (const bad of ["<html><script>", "<svg onload=", "GIF89a......", ""]) assert.equal(detectType(bytes(bad)), null, bad);
 });
 
 test("one IPv6 customer counts as one network", () => {
@@ -51,8 +102,14 @@ test("one IPv6 customer counts as one network", () => {
 });
 
 test("the database allows exactly the roles in the code", () => {
-  const schema = readFileSync(new URL("../db/schema.sql", import.meta.url), "utf8");
+  const schema = readFileSync(new URL("../db/001-login.sql", import.meta.url), "utf8");
   const [, list] = schema.match(/check \(role in \(([^)]+)\)/) ?? [];
   const roles = [...list.matchAll(/'(\w+)'/g)].map((match) => match[1]);
   assert.deepEqual(roles.toSorted(), Object.keys(roleLabels).toSorted());
+});
+
+test("the database has exactly the districts in the form", () => {
+  const sql = readFileSync(new URL("../db/002-members.sql", import.meta.url), "utf8");
+  const names = [...sql.matchAll(/\('([^']+)'\)/g)].map((match) => match[1]);
+  assert.deepEqual(names, [...districts]);
 });
