@@ -8,6 +8,8 @@ import { Input } from "@/components/ui/Input";
 
 const CONNECTION_ERROR = "Could not connect. Please check your internet and try again.";
 
+const SERVER_ERROR = "Something went wrong. Please try again.";
+
 /** Returns an error message, or null when the login worked. */
 async function sendLogin(login: string, password: string): Promise<string | null> {
   try {
@@ -17,8 +19,8 @@ async function sendLogin(login: string, password: string): Promise<string | null
       body: JSON.stringify({ login, password }),
     });
     if (response.ok) return null;
-    const { message } = await response.json();
-    return message;
+    const body = await response.json().catch(() => null);
+    return body?.message ?? SERVER_ERROR;
   } catch {
     return CONNECTION_ERROR;
   }
@@ -42,9 +44,9 @@ export function LoginForm() {
       setIsSending(false);
       return;
     }
-    // A full page load, so the server checks the new session before showing anything.
-    // eslint-disable-next-line @next/next/no-location-assign-relative-destination
-    window.location.assign("/account");
+    // A full page load, so the server checks the new session. Replacing the login page
+    // keeps the Back button from returning to it.
+    window.location.replace("/account");
   }
 
   return (

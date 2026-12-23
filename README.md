@@ -63,10 +63,19 @@ Singapore). The `dev` branch holds test accounts; the main branch is the live da
 ```bash
 npm run dev:login     # site with login on http://localhost:8799, using the test database
 npm run check:login   # in a second terminal: tests every role
+npm test              # quick tests of the login code
 ```
 
-`.dev.vars` holds the test `DATABASE_URL`, `.accounts.dev` the test passwords. Git ignores both.
-See the top of `scripts/create-user.mjs` for how to add an account.
+Git ignores the secret files: `.dev.vars` (test `DATABASE_URL` and `TEST_DATABASE=1`), `.prod.vars`
+(live `DATABASE_URL`), and `.accounts.dev` / `.accounts.prod` (passwords made by the script).
+
+When someone emails the office about a forgotten password, confirm who they are, then run:
+
+```bash
+node --env-file=.prod.vars scripts/create-user.mjs --email person@example.com --reset-password
+```
+
+The top of `scripts/create-user.mjs` shows how to add an account.
 
 ## Put it online (Cloudflare)
 
@@ -78,5 +87,7 @@ npm run deploy   # builds with real content only, then uploads
 
 To see the full design with sample content, run `npm run dev` on your own computer.
 
-When the real domain is connected: change `url` in `src/data/site.ts` and remove the
+Login needs the Workers Paid plan and the `DATABASE_URL` secret (`npx wrangler secret put DATABASE_URL`).
+
+When the real domain is connected: turn on "Always Use HTTPS" in Cloudflare, change `url` in `src/data/site.ts` and remove the
 `X-Robots-Tag` line in `public/_headers`, which hides the temporary address from Google.

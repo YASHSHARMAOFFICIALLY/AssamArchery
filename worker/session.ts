@@ -12,6 +12,8 @@ export type SessionUser = {
 
 // The __Host- prefix makes browsers insist on HTTPS and this exact site.
 const COOKIE_NAME = "__Host-session";
+// 32 random bytes in base64url. Anything else is refused without asking the database.
+const TOKEN_FORMAT = /^[\w-]{43}$/;
 const SESSION_DAYS = 7;
 const MAX_AGE_SECONDS = SESSION_DAYS * 24 * 60 * 60;
 const COOKIE_RULES = "Path=/; HttpOnly; Secure; SameSite=Lax";
@@ -24,17 +26,18 @@ function readToken(request: Request) {
   const cookies = request.headers.get("cookie") ?? "";
   for (const cookie of cookies.split(";")) {
     const [name, value] = cookie.trim().split("=");
-    if (name === COOKIE_NAME && value) return value;
+    if (name === COOKIE_NAME && TOKEN_FORMAT.test(value)) return value;
   }
   return null;
 }
 
-/** Saves a new session and returns the cookie to send. */
-export async function createSession(sql: Sql, userId: string) {
+/** Replaces this browser's old session, if any, and returns the cookie to send. */
+export async function createSession(sql: Sql, request: Request, userId: string) {
+  const oldToken = readToken(request) ?? "";
   const token = randomBytes(32).toString("base64url");
   const expiresAt = new Date(Date.now() + MAX_AGE_SECONDS * 1000).toISOString();
   await sql.transaction([
-    sql`delete from sessions where user_id = ${userId} and expires_at < now()`,
+    sql`delete from sessions where expires_at < now() or token_hash = ${hashToken(oldToken)}`,
     sql`insert into sessions (token_hash, user_id, expires_at)
         values (${hashToken(token)}, ${userId}, ${expiresAt})`,
     sql`update users set last_login_at = now() where id = ${userId}`,

@@ -6,11 +6,12 @@
     "dev": "NEXT_PUBLIC_SHOW_SAMPLES=1 next dev",
     "build": "next build",
     "build:preview": "NEXT_PUBLIC_SHOW_SAMPLES=1 next build",
-    "deploy": "STATIC_EXPORT=1 next build && npx wrangler deploy",
+    "deploy": "STATIC_EXPORT=1 next build && npx wrangler@4.175.0 deploy",
     "start": "next start",
     "lint": "eslint",
+    "test": "node --test worker/worker.test.ts",
     "check": "node scripts/check-site.mjs",
-    "dev:login": "STATIC_EXPORT=1 next build && npx wrangler dev --port 8799",
+    "dev:login": "STATIC_EXPORT=1 next build && npx wrangler@4.175.0 dev --port 8799",
     "check:login": "node --env-file=.dev.vars scripts/check-login.mjs"
   },
   "dependencies": {
