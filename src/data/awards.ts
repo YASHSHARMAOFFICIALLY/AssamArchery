@@ -1,7 +1,7 @@
 import type { Award } from "@/lib/types";
+import { showSamples } from "@/lib/constants";
 
-// CLIENT CONTENT: replace the files in public/images/awards and confirm the award list.
-export const awards: Award[] = [
+const sampleAwards: Award[] = [
   {
     name: "Arjuna Award",
     description: "National award for outstanding performance in sports. Assam recipients will be listed here.",
@@ -27,3 +27,8 @@ export const awards: Award[] = [
     href: "/achievements",
   },
 ];
+
+// CLIENT CONTENT: add awards here once the recipients are confirmed.
+const realAwards: Award[] = [];
+
+export const awards = showSamples ? sampleAwards : realAwards;

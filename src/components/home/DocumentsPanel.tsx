@@ -2,7 +2,7 @@
 
 import { Download, FileText, Search } from "lucide-react";
 import { useState } from "react";
-import { documentCategories, documents } from "@/data/documents";
+import { documentCategories } from "@/data/filters";
 import type { DocumentItem } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -24,7 +24,7 @@ function DocumentRow({ document }: { document: DocumentItem }) {
   );
 }
 
-export function DocumentsPanel() {
+export function DocumentsPanel({ documents }: { documents: DocumentItem[] }) {
   const [category, setCategory] = useState(documentCategories[0]);
   const [search, setSearch] = useState("");
   const query = search.trim().toLowerCase();

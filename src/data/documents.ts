@@ -1,18 +1,9 @@
 import type { DocumentItem } from "@/lib/types";
+import { showSamples } from "@/lib/constants";
 
-export const documentCategories = [
-  "Circulars",
-  "Forms",
-  "Elections",
-  "Tenders",
-  "Recruitment",
-  "Others",
-];
-
-// CLIENT CONTENT: put real PDFs in public/files and point "file" to them.
 const samplePdf = "/files/sample-document.pdf";
 
-export const documents: DocumentItem[] = [
+const sampleDocuments: DocumentItem[] = [
   { title: "Sample: Tentative list for state selection trial", category: "Circulars", file: samplePdf },
   { title: "Sample: Entry list for the State Archery Championship", category: "Circulars", file: samplePdf },
   { title: "Sample: Tentative competition schedule", category: "Circulars", file: samplePdf },
@@ -26,3 +17,8 @@ export const documents: DocumentItem[] = [
   { title: "Sample: Tender for archery equipment", category: "Tenders", file: samplePdf },
   { title: "Sample: Vacancy notice for coaches", category: "Recruitment", file: samplePdf },
 ];
+
+// CLIENT CONTENT: put PDFs in public/files and list them here.
+const realDocuments: DocumentItem[] = [];
+
+export const documents = showSamples ? sampleDocuments : realDocuments;

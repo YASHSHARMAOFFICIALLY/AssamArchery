@@ -6,12 +6,14 @@ Phase 1: landing page and design system. No login, database or backend yet.
 
 ```bash
 npm install
-npm run dev     # http://localhost:3000
+npm run dev                       # http://localhost:3000, with sample content
 npm run lint
-npm run build
-npm start       # serve the build
-npm run check   # after a build: tests every page in Chrome (menus, filters, accessibility, speed)
+npm run build && npm run check    # production: real content only
+npm run build:preview && npm run check -- --samples
 ```
+
+`npm run check` opens every page in Chrome and tests menus, filters, accessibility and speed.
+It also fails if a private phone number or sample text reaches the production site.
 
 ## Folders
 
@@ -47,6 +49,17 @@ Save the new photo over the old one with the same name. No code change is needed
 
 Photos are served exactly as saved, so compress them first (under about 300 KB each).
 
-## Replace text
+## Add real content
 
-Look for `CLIENT CONTENT` in `src/data`. Everything marked "Sample" is a placeholder.
+Each file in `src/data` has a sample list and a real list marked `CLIENT CONTENT`. Add to the real list.
+A homepage section stays hidden until its real list has something in it.
+
+## Put it online (Cloudflare)
+
+| Site | Content | Command |
+|---|---|---|
+| https://archery-association-of-assam.storage-site.workers.dev | Production, real content only | `npm run deploy` |
+| https://archery-assam-preview.storage-site.workers.dev | Preview, full design with samples | `npm run deploy:preview` |
+
+When the real domain is connected: change `url` in `src/data/site.ts` and remove the
+`X-Robots-Tag` line in `public/_headers`, which hides the temporary address from Google.

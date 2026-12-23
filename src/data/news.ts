@@ -1,7 +1,7 @@
 import type { NewsItem } from "@/lib/types";
+import { showSamples } from "@/lib/constants";
 
-// CLIENT CONTENT: replace with real news. Images live in public/images/news.
-export const news: NewsItem[] = [
+const sampleNews: NewsItem[] = [
   {
     title: "Sample news: State championship results and team announcement will be published here",
     image: "/images/news/news-1.jpg",
@@ -23,3 +23,8 @@ export const news: NewsItem[] = [
     href: "/news",
   },
 ];
+
+// CLIENT CONTENT: add real news here. Images live in public/images/news.
+const realNews: NewsItem[] = [];
+
+export const news = showSamples ? sampleNews : realNews;

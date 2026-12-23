@@ -1,0 +1,9 @@
+{
+  // Static files only: no Worker code runs, so there is nothing to bill per request.
+  "name": "archery-association-of-assam",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "./out",
+    "not_found_handling": "404-page"
+  }
+}

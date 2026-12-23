@@ -1,4 +1,6 @@
-// Drives the built site like a visitor. Usage: npm run build && npm run check
+// Drives the built site like a visitor.
+// Production: npm run build && npm run check
+// Preview:    npm run build:preview && npm run check -- --samples
 // Needs Google Chrome installed. Add "--shots <folder>" to save screenshots.
 import { spawn } from "node:child_process";
 import { createRequire } from "node:module";
@@ -13,6 +15,7 @@ const PHONE_NUMBER = /(?<!\d)(?:\+?91[\s-]?)?[6-9]\d{9}(?!\d)/;
 
 const require = createRequire(import.meta.url);
 const axePath = require.resolve("axe-core/axe.min.js");
+const hasSamples = process.argv.includes("--samples");
 const shotsFlag = process.argv.indexOf("--shots");
 const shotsFolder = shotsFlag > 0 ? process.argv[shotsFlag + 1] : null;
 
@@ -86,6 +89,10 @@ async function checkRoute(browser, route, width) {
   const text = html.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/g, "");
   const phone = text.match(PHONE_NUMBER);
   check(`${label}: no private phone numbers`, !phone, phone?.[0]);
+  if (!hasSamples) {
+    const sample = text.match(/.{0,30}(?:\bsample\b|placeholder for|example\.org).{0,30}/i);
+    check(`${label}: no sample content`, !sample, sample?.[0]);
+  }
 
   await page.addScriptTag({ path: axePath });
   const { violations } = await page.evaluate(() => window.axe.run());
@@ -153,12 +160,22 @@ async function checkDropdown(page) {
 }
 
 async function checkHero(page) {
-  const currentSlide = page.locator('button[aria-label^="Show slide"][aria-current="true"]');
-  await page.getByRole("button", { name: "Next slide" }).click();
-  check("hero next button", (await currentSlide.getAttribute("aria-label")) === "Show slide 2");
+  const current = page.locator('button[aria-label^="Show slide"][aria-current="true"]');
+  const readSlide = async () => Number((await current.getAttribute("aria-label")).replace(/\D/g, ""));
+  const slideAfter = (slide) => (slide % 3) + 1;
+
+  // Hovering pauses the slideshow, so the slide cannot change between reading and clicking.
+  const nextButton = page.getByRole("button", { name: "Next slide" });
+  await nextButton.hover();
+  const start = await readSlide();
+  await nextButton.click();
+  const clicked = await readSlide();
+  check("hero next button", clicked === slideAfter(start), `${start} to ${clicked}`);
+
   await page.mouse.move(5, 5);
-  await page.waitForTimeout(6800);
-  check("hero advances alone", (await currentSlide.getAttribute("aria-label")) === "Show slide 3");
+  await page.waitForTimeout(7500);
+  const advanced = await readSlide();
+  check("hero advances alone", advanced === slideAfter(clicked), `${clicked} to ${advanced}`);
 }
 
 async function checkFilters(page) {
@@ -197,8 +214,12 @@ async function checkHomepage(browser) {
   const page = await browser.newPage({ viewport: { width: 1920, height: 960 } });
   await page.goto(BASE, { waitUntil: "networkidle" });
   await checkDropdown(page);
-  await checkHero(page);
-  await checkFilters(page);
+  const isSampleShown = (await page.getByText(/^Sample/).count()) > 0;
+  check("build matches the mode being checked", isSampleShown === hasSamples);
+  if (hasSamples) {
+    await checkHero(page);
+    await checkFilters(page);
+  }
   await checkColorTokens(page);
   await page.close();
 }

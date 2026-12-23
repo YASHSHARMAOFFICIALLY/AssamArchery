@@ -1,7 +1,7 @@
 import type { EventItem } from "@/lib/types";
+import { showSamples } from "@/lib/constants";
 
-// CLIENT CONTENT: sample events and dates. Dates use YYYY-MM-DD.
-export const events: EventItem[] = [
+const sampleEvents: EventItem[] = [
   {
     title: "Sample: Assam State Archery Championship",
     image: "/images/events/event-1.jpg",
@@ -35,3 +35,8 @@ export const events: EventItem[] = [
     href: "/events",
   },
 ];
+
+// CLIENT CONTENT: add real events here. Dates use YYYY-MM-DD.
+const realEvents: EventItem[] = [];
+
+export const events = showSamples ? sampleEvents : realEvents;

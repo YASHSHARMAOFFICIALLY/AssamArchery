@@ -5,9 +5,10 @@ import { RankingTable } from "@/components/shared/RankingTable";
 import { Reveal } from "@/components/shared/Reveal";
 import { Container } from "@/components/ui/Container";
 import { Select } from "@/components/ui/Select";
-import { divisions, genders, rankings, seasons } from "@/data/rankings";
+import { divisions, genders, seasons } from "@/data/filters";
+import type { RankingEntry } from "@/lib/types";
 
-export function NationalRankings() {
+export function NationalRankings({ rankings }: { rankings: RankingEntry[] }) {
   const [season, setSeason] = useState(seasons[0]);
   const [division, setDivision] = useState(divisions[0]);
   const [gender, setGender] = useState(genders[0]);

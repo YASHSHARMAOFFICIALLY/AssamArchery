@@ -5,7 +5,8 @@ import { ChevronLeft, ChevronRight, Pause, Play } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { heroSlides } from "@/data/hero";
+import { site } from "@/data/site";
+import type { HeroSlide } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 const SLIDE_MS = 6000;
@@ -35,25 +36,42 @@ function Arrow({ side, onClick }: ArrowProps) {
   );
 }
 
-export function HeroCarousel() {
+function LogoPanel() {
+  return (
+    <div className="absolute inset-0 grid place-items-center bg-radial from-primary to-navy pb-[130px]">
+      <Image
+        src={site.logo}
+        alt=""
+        width={320}
+        height={320}
+        loading="eager"
+        fetchPriority="high"
+        className="size-44 md:size-72"
+      />
+    </div>
+  );
+}
+
+export function HeroCarousel({ slides }: { slides: HeroSlide[] }) {
   const [index, setIndex] = useState(0);
   const [isPaused, setIsPaused] = useState(false);
   const [isHovered, setIsHovered] = useState(false);
   const reduceMotion = useReducedMotion();
-  const isPlaying = !isPaused && !isHovered && !reduceMotion;
-  const slide = heroSlides[index];
+  const hasManySlides = slides.length > 1;
+  const isPlaying = hasManySlides && !isPaused && !isHovered && !reduceMotion;
+  const slide = slides[index];
 
   // Restarts on every slide change, so a manual click always gets a full turn.
   useEffect(() => {
     if (!isPlaying) return;
     const timer = setTimeout(() => {
-      setIndex((index + 1) % heroSlides.length);
+      setIndex((index + 1) % slides.length);
     }, SLIDE_MS);
     return () => clearTimeout(timer);
-  }, [index, isPlaying]);
+  }, [index, isPlaying, slides.length]);
 
   function move(step: number) {
-    setIndex((index + step + heroSlides.length) % heroSlides.length);
+    setIndex((index + step + slides.length) % slides.length);
   }
 
   const PlayIcon = isPaused ? Play : Pause;
@@ -68,21 +86,25 @@ export function HeroCarousel() {
     >
       <AnimatePresence initial={false}>
         <m.div
-          key={slide.image}
+          key={slide.headline}
           initial={{ opacity: 0, x: 60 }}
           animate={{ opacity: 1, x: 0 }}
           exit={{ opacity: 0 }}
           transition={{ duration: 0.7, ease: "easeOut" }}
           className="absolute inset-0"
         >
-          <Image
-            src={slide.image}
-            alt={slide.alt}
-            fill
-            loading="eager"
-            fetchPriority="high"
-            className="object-cover"
-          />
+          {slide.image ? (
+            <Image
+              src={slide.image}
+              alt={slide.alt ?? ""}
+              fill
+              loading="eager"
+              fetchPriority="high"
+              className="object-cover"
+            />
+          ) : (
+            <LogoPanel />
+          )}
           <div className="absolute inset-x-0 bottom-0 flex h-[150px] items-center justify-center bg-linear-to-t from-black/90 via-black/70 to-transparent px-4 pb-5">
             <p className="max-w-[800px] text-center font-heading text-base/[22px] text-white md:text-[30px]/[40px]">
               {slide.headline}
@@ -99,36 +121,40 @@ export function HeroCarousel() {
         </m.div>
       </AnimatePresence>
 
-      <Arrow side="left" onClick={() => move(-1)} />
-      <Arrow side="right" onClick={() => move(1)} />
+      {hasManySlides && (
+        <>
+          <Arrow side="left" onClick={() => move(-1)} />
+          <Arrow side="right" onClick={() => move(1)} />
 
-      <div className="absolute inset-x-0 bottom-1 z-10 flex items-center justify-center">
-        {heroSlides.map((item, itemIndex) => (
-          <button
-            key={item.image}
-            type="button"
-            aria-label={`Show slide ${itemIndex + 1}`}
-            aria-current={itemIndex === index}
-            onClick={() => setIndex(itemIndex)}
-            className="grid h-8 min-w-6 place-items-center"
-          >
-            <span
-              className={cn(
-                "block h-2 rounded-full transition-all duration-300",
-                itemIndex === index ? "w-5 bg-title" : "w-2 bg-white/70",
-              )}
-            />
-          </button>
-        ))}
-        <button
-          type="button"
-          aria-label={isPaused ? "Play slideshow" : "Pause slideshow"}
-          onClick={() => setIsPaused(!isPaused)}
-          className="ml-1 grid size-8 place-items-center text-white motion-reduce:hidden"
-        >
-          <PlayIcon aria-hidden className="size-3.5" />
-        </button>
-      </div>
+          <div className="absolute inset-x-0 bottom-1 z-10 flex items-center justify-center">
+            {slides.map((item, itemIndex) => (
+              <button
+                key={item.headline}
+                type="button"
+                aria-label={`Show slide ${itemIndex + 1}`}
+                aria-current={itemIndex === index}
+                onClick={() => setIndex(itemIndex)}
+                className="grid h-8 min-w-6 place-items-center"
+              >
+                <span
+                  className={cn(
+                    "block h-2 rounded-full transition-all duration-300",
+                    itemIndex === index ? "w-5 bg-title" : "w-2 bg-white/70",
+                  )}
+                />
+              </button>
+            ))}
+            <button
+              type="button"
+              aria-label={isPaused ? "Play slideshow" : "Pause slideshow"}
+              onClick={() => setIsPaused(!isPaused)}
+              className="ml-1 grid size-8 place-items-center text-white motion-reduce:hidden"
+            >
+              <PlayIcon aria-hidden className="size-3.5" />
+            </button>
+          </div>
+        </>
+      )}
     </section>
   );
 }

@@ -4,6 +4,7 @@ import { DocumentsPanel } from "@/components/home/DocumentsPanel";
 import { Reveal } from "@/components/shared/Reveal";
 import { Container } from "@/components/ui/Container";
 import { SectionHeading } from "@/components/ui/SectionHeading";
+import { documents } from "@/data/documents";
 import { quickLinks } from "@/data/navigation";
 
 function QuickLinksPanel() {
@@ -48,7 +49,7 @@ export function DocumentsAndQuickLinks() {
         <Reveal>
           <SectionHeading eyebrow="Assam archery updates" title="Documents & links" />
           <div className="mt-9 grid gap-6 xl:grid-cols-[7fr_3fr]">
-            <DocumentsPanel />
+            <DocumentsPanel documents={documents} />
             <QuickLinksPanel />
           </div>
         </Reveal>

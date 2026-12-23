@@ -60,6 +60,14 @@ export const metadata: Metadata = {
     template: `%s | ${site.name}`,
   },
   description: site.about,
+  metadataBase: new URL(site.url),
+  openGraph: {
+    type: "website",
+    siteName: site.name,
+    title: site.name,
+    description: site.about,
+    images: [{ url: site.logo, width: 320, height: 320, alt: `${site.name} logo` }],
+  },
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {

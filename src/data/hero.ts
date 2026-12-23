@@ -1,7 +1,7 @@
 import type { HeroSlide } from "@/lib/types";
+import { showSamples } from "@/lib/constants";
 
-// CLIENT CONTENT: replace the files in public/images/hero (same names) and edit the headlines.
-export const heroSlides: HeroSlide[] = [
+const sampleHeroSlides: HeroSlide[] = [
   {
     image: "/images/hero/hero-1.jpg",
     alt: "Placeholder for a photo of Assam archers",
@@ -20,3 +20,11 @@ export const heroSlides: HeroSlide[] = [
     href: "/about",
   },
 ];
+
+// CLIENT CONTENT: add slides with photos from public/images/hero.
+// A slide without an image shows the logo on a navy background.
+const realHeroSlides: HeroSlide[] = [
+  { headline: "Every arrow carries the pride of Assam." },
+];
+
+export const heroSlides = showSamples ? sampleHeroSlides : realHeroSlides;

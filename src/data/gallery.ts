@@ -1,7 +1,7 @@
 import type { GalleryImage } from "@/lib/types";
+import { showSamples } from "@/lib/constants";
 
-// CLIENT CONTENT: replace the files in public/images/gallery and describe each photo in "alt".
-export const galleryImages: GalleryImage[] = [
+const sampleGalleryImages: GalleryImage[] = [
   { image: "/images/gallery/gallery-1.jpg", alt: "Gallery placeholder 1" },
   { image: "/images/gallery/gallery-2.jpg", alt: "Gallery placeholder 2" },
   { image: "/images/gallery/gallery-3.jpg", alt: "Gallery placeholder 3" },
@@ -11,3 +11,8 @@ export const galleryImages: GalleryImage[] = [
   { image: "/images/gallery/gallery-7.jpg", alt: "Gallery placeholder 7" },
   { image: "/images/gallery/gallery-8.jpg", alt: "Gallery placeholder 8" },
 ];
+
+// CLIENT CONTENT: add real photos here and describe each one in "alt".
+const realGalleryImages: GalleryImage[] = [];
+
+export const galleryImages = showSamples ? sampleGalleryImages : realGalleryImages;

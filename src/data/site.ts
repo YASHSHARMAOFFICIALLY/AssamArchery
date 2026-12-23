@@ -2,6 +2,8 @@ export const site = {
   name: "Archery Association of Assam",
   // CLIENT CONTENT: official Assamese name. Shown before the English name when filled in.
   localName: "",
+  // Public address of the site. Change it when the real domain is connected.
+  url: "https://archery-association-of-assam.storage-site.workers.dev",
   logo: "/images/logo/logo.png",
   about:
     "Archery Association of Assam promotes and develops the sport of archery across the state. "
@@ -19,10 +21,3 @@ export const socialLinks = {
   instagram: "",
   youtube: "",
 };
-
-// CLIENT CONTENT: lines that scroll in the yellow bar.
-export const tickerItems = [
-  "Sample notice: State Archery Championship entries will open soon",
-  "Sample notice: district associations can submit their athlete lists to the state office",
-  "Sample notice: coaching camp schedule will be published on this website",
-];

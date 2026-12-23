@@ -1,13 +1,13 @@
-import { tickerItems } from "@/data/site";
+import { tickerItems } from "@/data/ticker";
 
 function TickerGroup({ isCopy = false }: { isCopy?: boolean }) {
   return (
     <ul aria-hidden={isCopy} className="flex min-w-[100vw] shrink-0 items-center justify-around">
       {tickerItems.map((item) => (
-        <li key={item} className="flex items-center gap-1.5 pr-8 text-[15px]/[21px] whitespace-nowrap">
+        <li key={item.text} className="flex items-center gap-1.5 pr-8 text-[15px]/[21px] whitespace-nowrap">
           <span aria-hidden>•</span>
-          <strong className="text-xs font-bold text-new-label">New :</strong>
-          {item}
+          {item.isNew && <strong className="text-xs font-bold text-new-label">New :</strong>}
+          {item.text}
         </li>
       ))}
     </ul>

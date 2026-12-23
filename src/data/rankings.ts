@@ -1,13 +1,9 @@
-import type { Division, Gender, RankingEntry, Season } from "@/lib/types";
-
-export const seasons: Season[] = ["Outdoor", "Indoor"];
-export const divisions: Division[] = ["Recurve", "Compound", "Indian Round"];
-export const genders: Gender[] = ["Men", "Women"];
+import type { Division, Gender, RankingEntry } from "@/lib/types";
+import { showSamples } from "@/lib/constants";
 
 type SampleRow = [movement: number, association: string, points: number];
 
-// Builds clearly fake entries. Delete this helper when real rankings arrive
-// and list RankingEntry objects in "rankings" directly.
+// Builds clearly fake entries for the preview.
 function sampleList(division: Division, gender: Gender, rows: SampleRow[]): RankingEntry[] {
   return rows.map(([movement, association, points], index) => {
     const rank = index + 1;
@@ -29,8 +25,7 @@ function sampleList(division: Division, gender: Gender, rows: SampleRow[]): Rank
   });
 }
 
-// CLIENT CONTENT: sample rankings. Indoor is empty on purpose to show the empty state.
-export const rankings: RankingEntry[] = [
+const sampleRankings: RankingEntry[] = [
   ...sampleList("Recurve", "Men", [
     [0, "Kamrup Metropolitan", 185],
     [2, "Sonitpur", 172],
@@ -64,3 +59,8 @@ export const rankings: RankingEntry[] = [
     [3, "Tinsukia", 149],
   ]),
 ];
+
+// CLIENT CONTENT: add real rankings here.
+const realRankings: RankingEntry[] = [];
+
+export const rankings = showSamples ? sampleRankings : realRankings;

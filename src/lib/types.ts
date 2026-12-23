@@ -9,9 +9,14 @@ export type NavItem = {
   children?: NavLink[];
 };
 
+export type TickerItem = {
+  text: string;
+  isNew?: boolean;
+};
+
 export type HeroSlide = {
-  image: string;
-  alt: string;
+  image?: string;
+  alt?: string;
   headline: string;
   href?: string;
 };
