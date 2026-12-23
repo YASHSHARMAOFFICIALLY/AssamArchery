@@ -155,13 +155,17 @@ async function checkMobileMenu(browser) {
   await page.close();
 }
 
+/** Waits for the result itself, because a busy computer draws animations late. */
+function reaches(locator, state) {
+  return locator.waitFor({ state, timeout: 5000 }).then(() => true, () => false);
+}
+
 async function checkDropdown(page) {
   const button = page.getByRole("button", { name: "Organization" });
   const link = page.getByRole("link", { name: "Coaches", exact: true });
 
   await button.hover();
-  await page.waitForTimeout(350);
-  check("dropdown opens on hover", await link.isVisible());
+  check("dropdown opens on hover", await reaches(link, "visible"));
   // Compares paint order: the ticker's moving text once covered the open menu.
   const layers = await page.evaluate(() => {
     const navbar = document.querySelector("header nav").parentElement.parentElement;
@@ -171,22 +175,17 @@ async function checkDropdown(page) {
   check("the menu is painted above the ticker", Number(layers.navbar) > 0 && layers.ticker === "auto", JSON.stringify(layers));
   const ticker = page.getByRole("region", { name: "Latest notices" });
   await page.evaluate(() => window.scrollTo({ top: 300, behavior: "instant" }));
-  await page.waitForTimeout(600);
-  check("the ticker hides while scrolled", !(await ticker.isVisible()));
+  check("the ticker hides while scrolled", await reaches(ticker, "hidden"));
   await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
-  await page.waitForTimeout(600);
-  check("the ticker returns at the top", await ticker.isVisible());
+  check("the ticker returns at the top", await reaches(ticker, "visible"));
   await page.mouse.move(900, 700);
-  await page.waitForTimeout(350);
-  check("dropdown closes on leave", !(await link.isVisible()));
+  check("dropdown closes on leave", await reaches(link, "hidden"));
 
   await button.focus();
   await page.keyboard.press("Enter");
-  await page.waitForTimeout(350);
-  check("dropdown opens by keyboard", await link.isVisible());
+  check("dropdown opens by keyboard", await reaches(link, "visible"));
   await page.keyboard.press("Escape");
-  await page.waitForTimeout(350);
-  check("Escape closes dropdown", !(await link.isVisible()));
+  check("Escape closes dropdown", await reaches(link, "hidden"));
 }
 
 async function checkHero(page) {
