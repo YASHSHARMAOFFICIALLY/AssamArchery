@@ -1,4 +1,4 @@
-// Runs only for /api/*, /account and /login (see wrangler.jsonc). All other pages are plain files.
+// Runs only for /api/*, /account, /login and /register (see wrangler.jsonc). All other pages are plain files.
 import { neon } from "@neondatabase/serverless";
 import { clearAttempts, isOverAttempts } from "./attempts.ts";
 import { verifyPassword } from "./password.ts";
@@ -171,8 +171,8 @@ const worker = {
       url.protocol = "https:";
       return Response.redirect(url.toString(), 301);
     }
-    // The login page is public. It passes through here only for the https check above.
-    if (url.pathname === "/login") return env.ASSETS.fetch(request);
+    // These pages are public. They pass through here only for the https check above.
+    if (url.pathname === "/login" || url.pathname === "/register") return env.ASSETS.fetch(request);
     try {
       if (await isOverLimit(env.REQUEST_LIMIT, readNetwork(request))) return reply(429, { message: TOO_MANY });
       const sql = neon(env.DATABASE_URL);

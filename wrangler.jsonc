@@ -8,7 +8,7 @@
     "directory": "./out",
     "binding": "ASSETS",
     "not_found_handling": "404-page",
-    "run_worker_first": ["/api/*", "/login", "/account", "/account.*", "/account/*"]
+    "run_worker_first": ["/api/*", "/login", "/register", "/account", "/account.*", "/account/*"]
   },
   // Requests allowed per minute, counted roughly. worker/attempts.ts keeps the exact count.
   "ratelimits": [

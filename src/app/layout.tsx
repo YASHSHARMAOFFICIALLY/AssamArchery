@@ -70,9 +70,19 @@ export const metadata: Metadata = {
   },
 };
 
+// Passwords must never be typed on an unencrypted page. This runs before anything is shown.
+// "Always Use HTTPS" in Cloudflare will also do this once the real domain is connected.
+const useHttps = `
+if (location.protocol === "http:" && location.hostname !== "localhost") {
+  location.replace("https:" + location.href.slice(5));
+}`;
+
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="en" className={`${fontVariables} antialiased`} data-scroll-behavior="smooth">
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: useHttps }} />
+      </head>
       <body>
         <MotionProvider>{children}</MotionProvider>
       </body>

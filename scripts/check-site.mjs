@@ -1,13 +1,16 @@
 // Drives the built site like a visitor.
 // Production: npm run build && npm run check
 // Preview:    npm run build:preview && npm run check -- --samples
+// Live site:  npm run check -- --live
 // Needs Google Chrome installed. Add "--shots <folder>" to save screenshots.
 import { spawn } from "node:child_process";
 import { createRequire } from "node:module";
 import { chromium } from "playwright-core";
 
 const PORT = 3199;
-const BASE = `http://localhost:${PORT}`;
+const LIVE = "https://archery-association-of-assam.storage-site.workers.dev";
+const isLive = process.argv.includes("--live");
+const BASE = isLive ? LIVE : `http://localhost:${PORT}`;
 const WIDTHS = [360, 390, 480, 768, 992, 1200, 1280, 1360, 1366, 1440, 1920];
 const MAX_JS_KB = 200;
 const MAX_LCP_MS = 2500;
@@ -225,6 +228,16 @@ async function checkHomepage(browser) {
   await page.close();
 }
 
+async function checkHttps(browser) {
+  // Locally, 127.0.0.1 stands in for a public address. Only "localhost" may stay on http.
+  const address = isLive ? BASE.replace("https:", "http:") : `http://127.0.0.1:${PORT}`;
+  const page = await browser.newPage();
+  const encrypted = page.waitForRequest((request) => request.url().startsWith("https:"), { timeout: 10_000 });
+  await page.goto(address).catch(() => null);
+  check("http visitors are moved to https", await encrypted.then(() => true, () => false));
+  await page.close();
+}
+
 // A mid-range phone on slow 4G: 1.6 Mbps, 150 ms delay, 4x slower processor.
 async function checkSpeed(browser) {
   const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
@@ -268,7 +281,7 @@ async function checkSpeed(browser) {
   await page.close();
 }
 
-const server = await startServer();
+const server = isLive ? null : await startServer();
 const browser = await chromium.launch({ channel: "chrome", headless: true });
 try {
   // Speed runs alone, so other tabs do not distort the numbers.
@@ -279,7 +292,7 @@ try {
   check("unknown address is 404", missing.status === 404, missing.status);
 
   const jobs = routes.flatMap((route) => [390, 1440].map((width) => () => checkRoute(browser, route, width)));
-  jobs.push(() => checkWidths(browser), () => checkMobileMenu(browser), () => checkHomepage(browser));
+  jobs.push(() => checkWidths(browser), () => checkMobileMenu(browser), () => checkHomepage(browser), () => checkHttps(browser));
   async function worker() {
     while (jobs.length > 0) await jobs.pop()();
   }
@@ -288,7 +301,7 @@ try {
   check("script finished", false, error.message);
 } finally {
   await browser.close();
-  server.kill();
+  server?.kill();
 }
 console.log(`${passed} passed, ${failed} failed`);
 process.exitCode = failed > 0 ? 1 : 0;
