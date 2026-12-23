@@ -11,10 +11,12 @@ export function TopBar() {
           {site.name}
         </p>
         <div className="flex gap-2.5 lg:justify-self-end">
-          <ButtonLink href="/login" variant="white">
+          <ButtonLink href="/login" variant="white" prefetch={false}>
             Login
           </ButtonLink>
-          <ButtonLink href="/register">Register</ButtonLink>
+          <ButtonLink href="/register" prefetch={false}>
+            Register
+          </ButtonLink>
         </div>
       </Container>
     </div>

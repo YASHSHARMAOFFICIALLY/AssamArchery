@@ -12,12 +12,15 @@ type ButtonLinkProps = {
   href: string;
   children: ReactNode;
   variant?: keyof typeof variants;
+  /** Set to false for pages most visitors never open, so their code is not loaded early. */
+  prefetch?: false;
 };
 
-export function ButtonLink({ href, children, variant = "red" }: ButtonLinkProps) {
+export function ButtonLink({ href, children, variant = "red", prefetch }: ButtonLinkProps) {
   return (
     <Link
       href={href}
+      prefetch={prefetch}
       className={cn(
         "inline-block rounded-button text-center font-heading font-semibold transition-colors duration-200",
         variants[variant],

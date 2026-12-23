@@ -13,7 +13,7 @@ Every page is built ahead of time (static). Only `/api/*`, `/account` and `/logi
 | `/[slug]` | placeholder pages listed in `comingSoonPages`; other addresses return 404 |
 | `/login` | static page; the worker only moves `http` visitors to `https`. The form calls `/api/login` |
 | `/forgot-password` | static page with the office email |
-| `/account` | blank static page; the worker sends signed-out visitors to `/login` |
-| `/register` | visual only, forms not built yet |
+| `/account` | static page, blank except for admins, who approve registrations here; the worker sends signed-out visitors to `/login` |
+| `/register` | static page; the form calls `/api/register` |
 
 Add a row here for every new route.

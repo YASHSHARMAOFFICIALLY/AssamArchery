@@ -1,7 +1,9 @@
 // Runs only for /api/*, /account and /login (see wrangler.jsonc). All other pages are plain files.
 import { neon } from "@neondatabase/serverless";
+import { clearAttempts, isOverAttempts } from "./attempts.ts";
 import { verifyPassword } from "./password.ts";
-import { readCredentials, readNetwork } from "./request.ts";
+import { decide, listPending, saveRegistration } from "./registrations.ts";
+import { readCredentials, readDecision, readNetwork, readRegistration } from "./request.ts";
 import { createSession, endSession, readSession } from "./session.ts";
 import type { Sql } from "./session.ts";
 
@@ -14,11 +16,15 @@ type Env = {
   ASSETS: { fetch(request: Request): Promise<Response> };
   REQUEST_LIMIT: RateLimiter;
   LOGIN_LIMIT_BY_NETWORK: RateLimiter;
-  LOGIN_LIMIT_BY_ACCOUNT_AND_NETWORK: RateLimiter;
   LOGIN_LIMIT_BY_ACCOUNT: RateLimiter;
 };
 
+// Per network, every 15 minutes.
+const MAX_LOGIN_TRIES = 8;
+const MAX_REGISTRATIONS = 20;
+
 const TOO_MANY = "Too many attempts. Please wait a minute and try again.";
+const LOCKED = "Too many attempts. Please wait 15 minutes and try again.";
 const FAILED = "Something went wrong. Please try again.";
 
 function reply(status: number, body: object, headers: Record<string, string> = {}) {
@@ -54,15 +60,6 @@ async function isOverLimit(limiter: RateLimiter, key: string) {
   return !success;
 }
 
-/**
- * The strict limit counts one network's tries on one account, so a stranger cannot lock
- * the real owner out. The looser account limit slows down guessing from many networks.
- */
-async function isGuessing(env: Env, network: string, account: string) {
-  if (await isOverLimit(env.LOGIN_LIMIT_BY_ACCOUNT_AND_NETWORK, `${account} ${network}`)) return true;
-  return isOverLimit(env.LOGIN_LIMIT_BY_ACCOUNT, account);
-}
-
 async function logIn(request: Request, env: Env, sql: Sql) {
   const network = readNetwork(request);
   if (await isOverLimit(env.LOGIN_LIMIT_BY_NETWORK, network)) return reply(429, { message: TOO_MANY });
@@ -81,32 +78,78 @@ async function logIn(request: Request, env: Env, sql: Sql) {
   `;
   const user = rows[0];
   // The id, so email and username share one count.
-  if (await isGuessing(env, network, user?.id ?? login)) return reply(429, { message: TOO_MANY });
+  const account = user?.id ?? login;
+  // This one slows down guessing from many networks at once.
+  if (await isOverLimit(env.LOGIN_LIMIT_BY_ACCOUNT, account)) return reply(429, { message: TOO_MANY });
+  // The strict count is per network, so a stranger cannot lock the real owner out.
+  const attemptKey = `login ${account} ${network}`;
+  if (await isOverAttempts(sql, attemptKey, MAX_LOGIN_TRIES)) return reply(429, { message: LOCKED });
 
   const isCorrect = await verifyPassword(password, user?.password_hash);
   if (!isCorrect) return reply(401, { message: "Email, username or password is incorrect." });
+  await clearAttempts(sql, attemptKey);
   if (!user.statuses.includes("active")) return reply(403, { message: explainInactive(user.statuses) });
 
   const cookie = await createSession(sql, request, user.id);
   return reply(200, { ok: true }, { "Set-Cookie": cookie });
 }
 
+async function register(request: Request, sql: Sql) {
+  const registration = await readRegistration(request);
+  if (typeof registration === "string") return reply(400, { message: registration });
+
+  const attemptKey = `register ${readNetwork(request)}`;
+  if (await isOverAttempts(sql, attemptKey, MAX_REGISTRATIONS)) return reply(429, { message: LOCKED });
+
+  await saveRegistration(sql, registration);
+  // The same answer for new and known emails, so nobody can find out who has an account.
+  return reply(200, { ok: true });
+}
+
+async function handleRegistrations(request: Request, sql: Sql) {
+  const user = await readSession(sql, request);
+  if (!user) return reply(401, { message: "Please log in." });
+  if (!user.roles.includes("admin")) return reply(403, { message: "Only an admin can do this." });
+  if (request.method === "GET") return reply(200, { registrations: await listPending(sql) });
+
+  const choice = await readDecision(request);
+  if (!choice) return reply(400, { message: "Request not understood." });
+  const isDecided = await decide(sql, choice.id, choice.decision, user.id);
+  if (!isDecided) return reply(409, { message: "Someone has already decided on this one." });
+  return reply(200, { ok: true });
+}
+
+async function logOut(request: Request, sql: Sql) {
+  const cookie = await endSession(sql, request);
+  return reply(200, { ok: true }, { "Set-Cookie": cookie });
+}
+
+async function showUser(request: Request, sql: Sql) {
+  const user = await readSession(sql, request);
+  if (!user) return reply(401, { message: "Please log in." });
+  return reply(200, { fullName: user.fullName, roles: user.roles });
+}
+
 async function handleApi(request: Request, env: Env, sql: Sql) {
   const { pathname } = new URL(request.url);
-  const route = `${request.method} ${pathname}`;
-
-  if (route === "GET /api/me") {
-    const user = await readSession(sql, request);
-    if (!user) return reply(401, { message: "Please log in." });
-    return reply(200, { fullName: user.fullName, roles: user.roles });
+  if (request.method === "POST" && !isFromThisSite(request)) {
+    return reply(403, { message: "Request not allowed." });
   }
-  if (route === "POST /api/login" || route === "POST /api/logout") {
-    if (!isFromThisSite(request)) return reply(403, { message: "Request not allowed." });
-    if (pathname === "/api/login") return logIn(request, env, sql);
-    const cookie = await endSession(sql, request);
-    return reply(200, { ok: true }, { "Set-Cookie": cookie });
+  switch (`${request.method} ${pathname}`) {
+    case "GET /api/me":
+      return showUser(request, sql);
+    case "POST /api/login":
+      return logIn(request, env, sql);
+    case "POST /api/logout":
+      return logOut(request, sql);
+    case "POST /api/register":
+      return register(request, sql);
+    case "GET /api/registrations":
+    case "POST /api/registrations":
+      return handleRegistrations(request, sql);
+    default:
+      return reply(404, { message: "Not found." });
   }
-  return reply(404, { message: "Not found." });
 }
 
 async function servePrivatePage(request: Request, env: Env, sql: Sql) {

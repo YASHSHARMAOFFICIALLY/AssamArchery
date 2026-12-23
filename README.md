@@ -1,7 +1,7 @@
 # Archery Association of Assam website
 
-Phase 1: landing page and design system. Phase 2 has started: login with roles is built,
-registration forms and dashboards are not.
+Phase 1: landing page and design system. Phase 2 has started: login, registration and
+admin approval are built. Dashboards and emails are not.
 
 ## Commands
 

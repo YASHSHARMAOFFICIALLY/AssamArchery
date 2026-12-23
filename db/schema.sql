@@ -58,3 +58,10 @@ create table sessions (
 );
 
 create index sessions_by_user on sessions (user_id);
+
+-- Counts tries per network, exactly. The key is a hash, so no visitor address is stored.
+create table attempts (
+  key_hash text primary key,
+  count integer not null,
+  started_at timestamptz not null default now()
+);

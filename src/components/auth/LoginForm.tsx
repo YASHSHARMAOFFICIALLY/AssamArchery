@@ -1,36 +1,15 @@
 "use client";
 
-import { Eye, EyeOff } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import type { FormEvent } from "react";
+import { PasswordInput } from "@/components/auth/PasswordInput";
 import { Input } from "@/components/ui/Input";
-
-const CONNECTION_ERROR = "Could not connect. Please check your internet and try again.";
-
-const SERVER_ERROR = "Something went wrong. Please try again.";
-
-/** Returns an error message, or null when the login worked. */
-async function sendLogin(login: string, password: string): Promise<string | null> {
-  try {
-    const response = await fetch("/api/login", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ login, password }),
-    });
-    if (response.ok) return null;
-    const body = await response.json().catch(() => null);
-    return body?.message ?? SERVER_ERROR;
-  } catch {
-    return CONNECTION_ERROR;
-  }
-}
+import { postJson } from "@/lib/api";
 
 export function LoginForm() {
   const [error, setError] = useState("");
   const [isSending, setIsSending] = useState(false);
-  const [isPasswordShown, setIsPasswordShown] = useState(false);
-  const EyeIcon = isPasswordShown ? EyeOff : Eye;
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -38,7 +17,7 @@ export function LoginForm() {
     setIsSending(true);
     setError("");
 
-    const message = await sendLogin(String(form.get("login")), String(form.get("password")));
+    const message = await postJson("/api/login", Object.fromEntries(form));
     if (message) {
       setError(message);
       setIsSending(false);
@@ -62,25 +41,14 @@ export function LoginForm() {
           spellCheck={false}
           required
         />
-        <div className="relative">
-          <Input
-            id="password"
-            name="password"
-            label="Password"
-            placeholder="Enter Password"
-            type={isPasswordShown ? "text" : "password"}
-            autoComplete="current-password"
-            required
-          />
-          <button
-            type="button"
-            aria-label={isPasswordShown ? "Hide password" : "Show password"}
-            onClick={() => setIsPasswordShown(!isPasswordShown)}
-            className="absolute right-0 bottom-0 grid size-11 place-items-center text-muted hover:text-ink"
-          >
-            <EyeIcon aria-hidden className="size-4" />
-          </button>
-        </div>
+        <PasswordInput
+          id="password"
+          name="password"
+          label="Password"
+          placeholder="Enter Password"
+          autoComplete="current-password"
+          required
+        />
       </div>
       <Link
         href="/forgot-password"

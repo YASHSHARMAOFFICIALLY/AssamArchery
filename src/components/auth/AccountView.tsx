@@ -1,11 +1,12 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { PendingRegistrations } from "@/components/auth/PendingRegistrations";
 import { roleLabels } from "@/lib/roles";
 import type { Role } from "@/lib/roles";
 
-/** Shows the signed-in role and a log out button. */
-export function AccountBar() {
+/** Shows the signed-in role and a log out button. Admins also see who is waiting for approval. */
+export function AccountView() {
   const [roles, setRoles] = useState<Role[]>([]);
   const [error, setError] = useState("");
 
@@ -29,14 +30,17 @@ export function AccountBar() {
   }
 
   return (
-    <div className="flex items-center justify-end gap-4 text-sm text-body">
-      <p role="alert" className="text-brand-red-dark">
-        {error}
-      </p>
-      <p>{roles.map((role) => roleLabels[role]).join(", ")}</p>
-      <button type="button" onClick={logOut} className="min-h-10 font-semibold text-primary hover:underline">
-        Log out
-      </button>
-    </div>
+    <>
+      <div className="flex items-center justify-end gap-4 text-sm text-body">
+        <p role="alert" className="text-brand-red-dark">
+          {error}
+        </p>
+        <p>{roles.map((role) => roleLabels[role]).join(", ")}</p>
+        <button type="button" onClick={logOut} className="min-h-10 font-semibold text-primary hover:underline">
+          Log out
+        </button>
+      </div>
+      {roles.includes("admin") && <PendingRegistrations />}
+    </>
   );
 }
