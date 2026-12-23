@@ -80,7 +80,7 @@ async function checkRoute(browser, route, width) {
     if (response.status() >= 400) problems.push(`${response.status()} ${response.url()}`);
   });
 
-  await page.goto(BASE + route, { waitUntil: "networkidle" });
+  await page.goto(BASE + route, { waitUntil: "networkidle", timeout: isLive ? 90_000 : 30_000 });
   await scrollThrough(page);
   check(`${label}: no errors`, problems.length === 0, problems.join(" | "));
 
@@ -284,8 +284,9 @@ async function checkSpeed(browser) {
 const server = isLive ? null : await startServer();
 const browser = await chromium.launch({ channel: "chrome", headless: true });
 try {
-  // Speed runs alone, so other tabs do not distort the numbers.
-  await checkSpeed(browser);
+  // Speed runs alone, so other tabs do not distort the numbers. Not measured on the live
+  // site, where it would show the speed of this computer's internet.
+  if (!isLive) await checkSpeed(browser);
   const routes = await findRoutes(browser);
   console.log(`Checking ${routes.length} pages`);
   const missing = await fetch(`${BASE}/no-such-page`);
@@ -296,7 +297,9 @@ try {
   async function worker() {
     while (jobs.length > 0) await jobs.pop()();
   }
-  await Promise.all([1, 2, 3, 4, 5].map(worker));
+  // Fewer tabs on the live site, so a slow connection does not cause timeouts.
+  const tabs = isLive ? [1, 2] : [1, 2, 3, 4, 5];
+  await Promise.all(tabs.map(worker));
 } catch (error) {
   check("script finished", false, error.message);
 } finally {
