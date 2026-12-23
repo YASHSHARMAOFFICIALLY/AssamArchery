@@ -1,6 +1,7 @@
 # Archery Association of Assam website
 
-Phase 1: landing page and design system. No login, database or backend yet.
+Phase 1: landing page and design system. Phase 2 has started: login with roles is built,
+registration forms and dashboards are not.
 
 ## Commands
 
@@ -53,6 +54,19 @@ Photos are served exactly as saved, so compress them first (under about 300 KB e
 
 Each file in `src/data` has a sample list and a real list marked `CLIENT CONTENT`. Add to the real list.
 A homepage section stays hidden until its real list has something in it.
+
+## Login
+
+Eight roles, listed in `src/lib/roles.ts`. The database structure is in `db/schema.sql` (Neon Postgres,
+Singapore). The `dev` branch holds test accounts; the main branch is the live database.
+
+```bash
+npm run dev:login     # site with login on http://localhost:8799, using the test database
+npm run check:login   # in a second terminal: tests every role
+```
+
+`.dev.vars` holds the test `DATABASE_URL`, `.accounts.dev` the test passwords. Git ignores both.
+See the top of `scripts/create-user.mjs` for how to add an account.
 
 ## Put it online (Cloudflare)
 

@@ -1,6 +1,6 @@
 # How each route is built
 
-Every route is built ahead of time (static), because it is the same for every visitor.
+Every page is built ahead of time (static). Only `/api/*` and `/account` run code (`worker/index.ts`).
 
 | Route | Content comes from |
 |---|---|
@@ -10,6 +10,9 @@ Every route is built ahead of time (static), because it is the same for every vi
 | `/news`, `/events`, `/calendar`, `/gallery`, `/achievements`, `/rankings`, `/documents` | the matching file in `src/data` |
 | `/registered-archers` | placeholder until Phase 2 |
 | `/[slug]` | placeholder pages listed in `comingSoonPages`; other addresses return 404 |
-| `/login`, `/register` | visual only in Phase 1 |
+| `/login` | static page; the form calls `/api/login` |
+| `/forgot-password` | static page with the office email |
+| `/account` | blank static page; the worker sends signed-out visitors to `/login` |
+| `/register` | visual only, forms not built yet |
 
 Add a row here for every new route.

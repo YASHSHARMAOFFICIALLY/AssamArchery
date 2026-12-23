@@ -9,9 +9,12 @@
     "deploy": "STATIC_EXPORT=1 next build && npx wrangler deploy",
     "start": "next start",
     "lint": "eslint",
-    "check": "node scripts/check-site.mjs"
+    "check": "node scripts/check-site.mjs",
+    "dev:login": "STATIC_EXPORT=1 next build && npx wrangler dev --port 8799",
+    "check:login": "node --env-file=.dev.vars scripts/check-login.mjs"
   },
   "dependencies": {
+    "@neondatabase/serverless": "^1.2.2",
     "framer-motion": "13.1.1",
     "lucide-react": "1.94.0",
     "next": "16.5.3",

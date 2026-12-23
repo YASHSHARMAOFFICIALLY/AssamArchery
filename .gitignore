@@ -41,3 +41,8 @@ yarn-error.log*
 next-env.d.ts
 !.env.example
 /.wrangler/
+
+# local secrets and test logins
+.dev.vars*
+.prod.vars*
+.accounts*

@@ -61,7 +61,8 @@ async function findRoutes(browser) {
   await page.goto(BASE);
   const hrefs = await page.$$eval('a[href^="/"]', (links) => links.map((a) => a.getAttribute("href")));
   await page.close();
-  return [...new Set(["/", ...hrefs])].filter((href) => !href.includes("."));
+  // The home page does not link to the password page, so it is listed by hand.
+  return [...new Set(["/", "/forgot-password", ...hrefs])].filter((href) => !href.includes("."));
 }
 
 async function checkRoute(browser, route, width) {

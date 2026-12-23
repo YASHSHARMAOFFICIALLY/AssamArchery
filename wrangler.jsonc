@@ -1,9 +1,19 @@
 {
-  // Static files only: no Worker code runs, so there is nothing to bill per request.
+  // Public pages are plain files and never run code. The worker handles login only.
   "name": "archery-association-of-assam",
+  "main": "worker/index.ts",
   "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
   "assets": {
     "directory": "./out",
-    "not_found_handling": "404-page"
-  }
+    "binding": "ASSETS",
+    "not_found_handling": "404-page",
+    "run_worker_first": ["/api/*", "/account*"]
+  },
+  // Slows down password guessing. Counted per minute.
+  "ratelimits": [
+    { "name": "LOGIN_LIMIT_BY_IP", "namespace_id": "71001", "simple": { "limit": 20, "period": 60 } },
+    { "name": "LOGIN_LIMIT_BY_ACCOUNT", "namespace_id": "71002", "simple": { "limit": 5, "period": 60 } }
+  ],
+  "observability": { "enabled": true }
 }

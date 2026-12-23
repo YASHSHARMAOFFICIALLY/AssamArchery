@@ -1,0 +1,68 @@
+import type { NeonQueryFunction } from "@neondatabase/serverless";
+import { createHash, randomBytes } from "node:crypto";
+import type { Role } from "../src/lib/roles.ts";
+
+export type Sql = NeonQueryFunction<false, false>;
+
+export type SessionUser = {
+  id: string;
+  fullName: string;
+  roles: Role[];
+};
+
+// The __Host- prefix makes browsers insist on HTTPS and this exact site.
+const COOKIE_NAME = "__Host-session";
+const SESSION_DAYS = 7;
+const MAX_AGE_SECONDS = SESSION_DAYS * 24 * 60 * 60;
+const COOKIE_RULES = "Path=/; HttpOnly; Secure; SameSite=Lax";
+
+function hashToken(token: string) {
+  return createHash("sha256").update(token).digest("hex");
+}
+
+function readToken(request: Request) {
+  const cookies = request.headers.get("cookie") ?? "";
+  for (const cookie of cookies.split(";")) {
+    const [name, value] = cookie.trim().split("=");
+    if (name === COOKIE_NAME && value) return value;
+  }
+  return null;
+}
+
+/** Saves a new session and returns the cookie to send. */
+export async function createSession(sql: Sql, userId: string) {
+  const token = randomBytes(32).toString("base64url");
+  const expiresAt = new Date(Date.now() + MAX_AGE_SECONDS * 1000).toISOString();
+  await sql.transaction([
+    sql`delete from sessions where user_id = ${userId} and expires_at < now()`,
+    sql`insert into sessions (token_hash, user_id, expires_at)
+        values (${hashToken(token)}, ${userId}, ${expiresAt})`,
+    sql`update users set last_login_at = now() where id = ${userId}`,
+  ]);
+  return `${COOKIE_NAME}=${token}; Max-Age=${MAX_AGE_SECONDS}; ${COOKIE_RULES}`;
+}
+
+/** Finds the signed-in user. Roles are read fresh, so a suspended role stops at once. */
+export async function readSession(sql: Sql, request: Request): Promise<SessionUser | null> {
+  const token = readToken(request);
+  if (!token) return null;
+
+  const rows = await sql`
+    select users.id, users.full_name, array_agg(user_roles.role order by user_roles.created_at) as roles
+    from sessions
+    join users on users.id = sessions.user_id
+    join user_roles on user_roles.user_id = users.id and user_roles.status = 'active'
+    where sessions.token_hash = ${hashToken(token)} and sessions.expires_at > now()
+    group by users.id
+  `;
+  const user = rows[0];
+  if (!user) return null;
+  return { id: user.id, fullName: user.full_name, roles: user.roles };
+}
+
+/** Removes the session and returns a cookie that clears the browser's copy. */
+export async function endSession(sql: Sql, request: Request) {
+  const token = readToken(request);
+  if (token) await sql`delete from sessions where token_hash = ${hashToken(token)}`;
+  return `${COOKIE_NAME}=; Max-Age=0; ${COOKIE_RULES}`;
+}

@@ -6,7 +6,7 @@ import { cn } from "@/lib/utils";
 
 type AuthShellProps = {
   title: string;
-  description: string;
+  description?: string;
   isWide?: boolean;
   children: ReactNode;
 };
@@ -26,8 +26,8 @@ export function AuthShell({ title, description, isWide, children }: AuthShellPro
           <Image src={site.logo} alt="" width={72} height={72} />
         </Link>
         <h1 className="mt-3 text-center font-heading text-xl/[28px] font-bold text-ink">{title}</h1>
-        <p className="mt-1 mb-5 text-center text-sm text-body">{description}</p>
-        {children}
+        {description && <p className="mt-1 text-center text-sm text-body">{description}</p>}
+        <div className="mt-5">{children}</div>
       </div>
     </main>
   );
