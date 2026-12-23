@@ -1,5 +1,6 @@
 // Tests registration for every role, approval, district limits, private files, ID cards and
 // passwords against the test database. Start the site first with: npm run dev:login
+import { readFileSync } from "node:fs";
 import { chromium } from "playwright-core";
 import { isFile, isShown, registrationForms } from "../src/lib/registration.ts";
 import { publicRoles, roleLabels } from "../src/lib/roles.ts";
@@ -199,6 +200,20 @@ check("an officer approves their own district", inside.status === 200, inside.st
 check("an officer cannot create officers", (await post("/api/districts", {}, { cookie: officerCookie })).status === 403);
 check("an officer cannot reset passwords", (await post("/api/member/password", { userId: child.uid }, { cookie: officerCookie })).status === 403);
 
+// Downloading the member list. It must follow the same limits as the list on the page.
+const download = (filter, cookie) => post("/api/members/download", filter, { cookie });
+const officerList = await download({ status: "active" }, officerCookie).then((r) => r.json());
+const hasRenewed = officerList.members.some(({ email }) => email === emailOf("coach"));
+const isOwnDistrict = officerList.members.every(({ district }) => district === "Kamrup");
+check("an officer downloads only their district", hasRenewed && isOwnDistrict, officerList.members.length);
+const childList = await download({ status: "active", search: emailOf("child") }, adminCookie).then((r) => r.json());
+const [childRow] = childList.members;
+check("the admin downloads other districts, with the guardian", childList.members.length === 1 && childRow.guardianPhone === samples.phone);
+check("the download has no identity number", !JSON.stringify(childList).includes(samples.digits4));
+check("members cannot download the list", (await download({}, memberCookie)).status === 403);
+check("visitors cannot download the list", (await download({}, "")).status === 401);
+check("an unknown status is refused", (await download({ status: "x" }, adminCookie)).status === 400);
+
 await adminPage.getByRole("button", { name: "Members", exact: true }).click();
 await adminPage.getByRole("button", { name: "Districts", exact: true }).click();
 await adminPage.getByRole("button", { name: `Suspend Officer ${run}` }).click();
@@ -253,6 +268,14 @@ check("an admin's password cannot be reset here", (await post("/api/member/passw
 await adminPage.getByRole("button", { name: "Members", exact: true }).click();
 await adminPage.getByLabel("Status").selectOption("active");
 await adminPage.getByLabel("Search members").fill(emailOf("archer"));
+await adminPage.getByText("1 found").waitFor();
+const [file] = await Promise.all([
+  adminPage.waitForEvent("download"),
+  adminPage.getByRole("button", { name: "Download list" }).click(),
+]);
+const lines = readFileSync(await file.path(), "utf8").trim().split("\r\n");
+const isArcherSaved = lines.some((line) => line.includes(approved.member_id) && line.includes(samples.phone));
+check("the downloaded file has the people on the list", lines.length === 2 && isArcherSaved, lines.join(" / "));
 await adminPage.getByRole("button", { name: `Open Test archer ${run}` }).first().click();
 await adminPage.getByText("Mother's name").first().waitFor();
 if (process.env.SHOTS) {
@@ -312,6 +335,7 @@ check("deleting the last role deletes the account", (await remove(fanRow.id)) ==
 const { activity } = await get(`${BASE}/api/activity`, adminCookie).then((r) => r.json());
 const isRecorded = (action) => activity.some((entry) => entry.action === action && entry.by === "Test admin");
 check("the activity list records changes and deletions", isRecorded("Changed member details") && isRecorded("Deleted registration"));
+check("the activity list records downloads", isRecorded("Downloaded member list"));
 check("members cannot read the activity list", (await get(`${BASE}/api/activity`, memberCookie)).status === 403);
 
 if (process.env.SHOTS) {

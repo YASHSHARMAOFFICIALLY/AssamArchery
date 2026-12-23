@@ -2,10 +2,13 @@
 
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
+import { ResultsForm } from "@/components/account/ResultsForm";
 import { ActionButton, Message, Panel } from "@/components/account/ui";
 import { FormField } from "@/components/ui/FormField";
 import { getJson, postJson } from "@/lib/api";
 import { downloadCsv } from "@/lib/csv";
+import { describeResult } from "@/lib/results";
+import type { SavedResult } from "@/lib/results";
 import { roleLabels } from "@/lib/roles";
 import { transportFields } from "@/lib/tournaments";
 import type { Candidate, Entry, TournamentDetail, Transport } from "@/lib/tournaments";
@@ -119,10 +122,14 @@ function TransportList({ transport }: { transport: Transport[] }) {
 }
 
 function downloadEntries({ tournament, entries }: TournamentDetail) {
-  const head = ["District", "Role", "Category", "Gender", "Name", "Member ID", "Date of birth", "Phone", "Membership"];
+  const head = [
+    "District", "Role", "Category", "Gender", "Name", "Member ID", "Date of birth", "Phone", "Membership",
+    "Place", "Score",
+  ];
   const rows = entries.map((entry) => {
     const { district, role, category, gender, fullName, memberId, dob, phone, status } = entry;
-    return [district, roleLabels[role], category, gender, fullName, memberId, dob, phone, status].map((cell) => cell ?? "");
+    const cells = [district, roleLabels[role], category, gender, fullName, memberId, dob, phone, status];
+    return [...cells, entry.place, entry.score].map((cell) => String(cell ?? ""));
   });
   downloadCsv(`${tournament.name} entries`, [head, ...rows]);
 }
@@ -166,7 +173,16 @@ export function TournamentView({ id, isAdmin, onClose }: TournamentViewProps) {
     return send("/api/entries/remove", { entryId }, `${fullName} is no longer entered.`);
   };
 
+  const saveResults = (results: SavedResult[]) => {
+    return send("/api/results", { tournamentId: id, results }, "Results saved.");
+  };
+  const publishResults = (isPublic: boolean) => {
+    const success = isPublic ? "The results are on the website." : "The results are no longer on the website.";
+    return send("/api/results/public", { tournamentId: id, isPublic }, success);
+  };
+
   const { tournament, entries = [], transport = [] } = detail ?? {};
+  const archers = entries.filter(({ role }) => role === "archer");
   return (
     <div className="grid gap-6">
       <Panel title={tournament?.name ?? "Tournament"}>
@@ -200,6 +216,7 @@ export function TournamentView({ id, isAdmin, onClose }: TournamentViewProps) {
               <div className="min-w-0">
                 <p className="font-semibold wrap-anywhere text-ink">{entry.fullName}</p>
                 <p className="text-body">{describe(entry)}</p>
+                <p className="font-semibold text-primary">{describeResult(entry)}</p>
                 {entry.status !== "active" && (
                   <p className="font-semibold text-brand-red-dark">Membership is no longer active</p>
                 )}
@@ -218,6 +235,15 @@ export function TournamentView({ id, isAdmin, onClose }: TournamentViewProps) {
           ))}
         </ul>
       </Panel>
+      {isAdmin && tournament?.hasStarted && archers.length > 0 && (
+        <ResultsForm
+          archers={archers}
+          isPublic={tournament.areResultsPublic}
+          isBusy={isBusy}
+          onSave={saveResults}
+          onPublish={publishResults}
+        />
+      )}
       {tournament?.isOpen && <AddEntries tournamentId={id} version={version} isBusy={isBusy} onAdd={addEntry} />}
       {detail && isAdmin && <TransportList transport={transport} />}
       {detail && !isAdmin && (

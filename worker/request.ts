@@ -45,8 +45,8 @@ const EMAIL_FORMAT = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const ID_FORMAT = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 
 /** Returns an empty object for anything that is not a small JSON object. */
-export async function readFields(request: Request): Promise<Record<string, unknown>> {
-  const text = await readLimitedText(request, MAX_BODY_BYTES);
+export async function readFields(request: Request, maxBytes = MAX_BODY_BYTES): Promise<Record<string, unknown>> {
+  const text = await readLimitedText(request, maxBytes);
   try {
     return Object(JSON.parse(text ?? "{}"));
   } catch {

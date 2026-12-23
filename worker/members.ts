@@ -9,7 +9,7 @@ import type { SessionUser, Sql } from "./session.ts";
 export type Account = { fullName: string; email: string; password: string };
 export type Application = { role: PublicRole; answers: Answers; files: StoredFiles };
 export type Decision = "active" | "rejected" | "suspended";
-export type MemberFilter = { status: string; role: string; search: string; page: number };
+export type MemberFilter = { status: string; role: string; search: string };
 
 const PAGE_SIZE = 25;
 const publicRoleList: string[] = [...publicRoles];
@@ -96,13 +96,11 @@ function readScope(user: SessionUser) {
 
 export const canManageMembers = (user: SessionUser) => readScope(user).isAllowed;
 
-export async function listMembers(sql: Sql, user: SessionUser, filter: MemberFilter) {
+/** The people this user may see and who fit the filter. The list and the download both use it. */
+function matchMembers(sql: Sql, user: SessionUser, filter: MemberFilter) {
   const { districtId } = readScope(user);
   const pattern = `%${filter.search.replace(/[\\%_]/g, "\\$&")}%`;
-  const rows = await sql`
-    select user_roles.id, users.full_name as "fullName", users.email, user_roles.role, user_roles.status,
-      user_roles.member_id as "memberId", user_roles.created_at as "createdAt",
-      district_associations.name as district, count(*) over ()::int as total
+  return sql`
     from user_roles
     join users on users.id = user_roles.user_id
     left join district_associations on district_associations.id = user_roles.district_association_id
@@ -111,10 +109,37 @@ export async function listMembers(sql: Sql, user: SessionUser, filter: MemberFil
       and (${filter.role} = '' or user_roles.role = ${filter.role})
       and (${districtId}::uuid is null or user_roles.district_association_id = ${districtId})
       and (users.full_name ilike ${pattern} or users.email ilike ${pattern} or user_roles.member_id ilike ${pattern})
+  `;
+}
+
+export async function listMembers(sql: Sql, user: SessionUser, filter: MemberFilter, page: number) {
+  const rows = await sql`
+    select user_roles.id, users.full_name as "fullName", users.email, user_roles.role, user_roles.status,
+      user_roles.member_id as "memberId", user_roles.created_at as "createdAt",
+      district_associations.name as district, count(*) over ()::int as total
+    ${matchMembers(sql, user, filter)}
     order by user_roles.created_at desc
-    limit ${PAGE_SIZE} offset ${(filter.page - 1) * PAGE_SIZE}
+    limit ${PAGE_SIZE} offset ${(page - 1) * PAGE_SIZE}
   `;
   return { members: rows, total: rows[0]?.total ?? 0, pageSize: PAGE_SIZE };
+}
+
+/** Everyone who fits the filter, with contact details. Identity numbers and files are left out on purpose. */
+export async function exportMembers(sql: Sql, user: SessionUser, filter: MemberFilter) {
+  return sql`
+    select user_roles.member_id as "memberId", users.full_name as "fullName", user_roles.role, user_roles.status,
+      district_associations.name as district, users.email,
+      user_roles.details->>'phone' as phone,
+      user_roles.details->>'dob' as dob,
+      user_roles.details->>'gender' as gender,
+      user_roles.details->>'playingCategory' as "playingCategory",
+      user_roles.details->>'guardianName' as "guardianName",
+      user_roles.details->>'guardianPhone' as "guardianPhone",
+      to_char(user_roles.created_at at time zone 'Asia/Kolkata', 'YYYY-MM-DD') as "registeredOn",
+      to_char(user_roles.member_since at time zone 'Asia/Kolkata', 'YYYY-MM-DD') as "memberSince"
+    ${matchMembers(sql, user, filter)}
+    order by district_associations.name, users.full_name
+  `;
 }
 
 /** One application with its details. People may open their own; managers those in their scope. */

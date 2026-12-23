@@ -16,6 +16,8 @@ export async function listTournaments(sql: Sql, user: SessionUser, id: string | 
     select id, name, level, venue, notes, categories, max_archers as "maxArchers",
       start_date::text as "startDate", end_date::text as "endDate", entry_deadline::text as "entryDeadline",
       entry_deadline >= (now() at time zone 'Asia/Kolkata')::date as "isOpen",
+      start_date <= (now() at time zone 'Asia/Kolkata')::date as "hasStarted",
+      are_results_public as "areResultsPublic",
       (
         select count(*)::int from entries join user_roles on user_roles.id = entries.user_role_id
         where entries.tournament_id = tournaments.id
@@ -66,9 +68,13 @@ export async function listEntries(sql: Sql, user: SessionUser, tournamentId: str
   return sql`
     select entries.id as "entryId", user_roles.id, users.full_name as "fullName",
       user_roles.member_id as "memberId", user_roles.role, district_associations.name as district,
-      user_roles.details->>'playingCategory' as category, user_roles.details->>'gender' as gender,
-      user_roles.details->>'dob' as dob, user_roles.status, user_roles.details->>'phone' as phone
+      coalesce(entries.result_category, user_roles.details->>'playingCategory') as category,
+      coalesce(entries.result_gender, user_roles.details->>'gender') as gender,
+      user_roles.details->>'dob' as dob, user_roles.status, user_roles.details->>'phone' as phone,
+      case when ${districtId}::uuid is null or tournaments.are_results_public then entries.place end as place,
+      case when ${districtId}::uuid is null or tournaments.are_results_public then entries.score end as score
     from entries
+    join tournaments on tournaments.id = entries.tournament_id
     join user_roles on user_roles.id = entries.user_role_id
     join users on users.id = user_roles.user_id
     left join district_associations on district_associations.id = user_roles.district_association_id
@@ -142,7 +148,7 @@ export async function addEntry(sql: Sql, user: SessionUser, tournamentId: string
   return rows.length > 0;
 }
 
-/** Officers may remove their own entries until the deadline, admins at any time. */
+/** Officers may remove their own entries until the deadline or a result, admins at any time. */
 export async function removeEntry(sql: Sql, user: SessionUser, entryId: string) {
   const districtId = readDistrict(user);
   const rows = await sql`
@@ -152,6 +158,7 @@ export async function removeEntry(sql: Sql, user: SessionUser, entryId: string) 
       and (
         ${districtId}::uuid is null
         or (user_roles.district_association_id = ${districtId}
+          and entries.place is null and entries.score is null
           and tournaments.entry_deadline >= (now() at time zone 'Asia/Kolkata')::date)
       )
     returning entries.id
@@ -186,7 +193,9 @@ export async function saveTransport(sql: Sql, districtId: string, tournamentId: 
 /** Tournaments in which this person is entered. */
 export async function listOwnEntries(sql: Sql, userId: string) {
   return sql`
-    select entries.id, tournaments.name, tournaments.venue, tournaments.start_date::text as "startDate"
+    select entries.id, tournaments.name, tournaments.venue, tournaments.start_date::text as "startDate",
+      case when tournaments.are_results_public then entries.place end as place,
+      case when tournaments.are_results_public then entries.score end as score
     from entries
     join user_roles on user_roles.id = entries.user_role_id
     join tournaments on tournaments.id = entries.tournament_id

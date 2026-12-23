@@ -46,6 +46,8 @@ export type Tournament = {
   categories: string[];
   notes: string;
   isOpen: boolean;
+  hasStarted: boolean;
+  areResultsPublic: boolean;
   /** Entries this person may see: their district's, or all for an admin. */
   entryCount: number;
 };
@@ -61,6 +63,15 @@ export type Candidate = {
   gender: string | null;
 };
 
-export type Entry = Candidate & { entryId: string; dob: string | null; phone: string | null; /** "active" unless the membership ended later. */ status: string };
+export type Entry = Candidate & {
+  entryId: string;
+  dob: string | null;
+  phone: string | null;
+  /** "active" unless the membership ended later. */
+  status: string;
+  /** Officers see results only once they are public. */
+  place: number | null;
+  score: number | null;
+};
 export type Transport = { district: string; answers: Answers };
 export type TournamentDetail = { tournament: Tournament; entries: Entry[]; transport: Transport[] };

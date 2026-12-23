@@ -11,7 +11,14 @@ export type Membership = {
   district: string | null;
 };
 
-export type OwnEntry = { id: string; name: string; venue: string; startDate: string };
+export type OwnEntry = {
+  id: string;
+  name: string;
+  venue: string;
+  startDate: string;
+  place: number | null;
+  score: number | null;
+};
 export type Me = { fullName: string; roles: Role[]; memberships: Membership[]; entries: OwnEntry[] };
 
 export type MemberRow = Omit<Membership, "rejectReason"> & {

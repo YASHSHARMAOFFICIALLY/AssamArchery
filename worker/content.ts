@@ -61,7 +61,7 @@ const MAX_PUBLISH_TRIES = 5;
  * Writes what "read" returns. If someone else published while it was reading, it reads again,
  * so older data never replaces newer data.
  */
-async function publish(bucket: Bucket, key: string, read: () => Promise<object>) {
+export async function publish(bucket: Bucket, key: string, read: () => Promise<object>) {
   const httpMetadata = { contentType: "application/json" };
   for (let attempt = 0; attempt < MAX_PUBLISH_TRIES; attempt++) {
     const current = await bucket.head(key) ?? await bucket.put(key, "{}", { httpMetadata });

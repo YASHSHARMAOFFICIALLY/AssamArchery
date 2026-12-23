@@ -1,3 +1,4 @@
+import { readResults } from "../src/lib/results.ts";
 import { tournamentFields, transportFields } from "../src/lib/tournaments.ts";
 import { recordActivity } from "./activity.ts";
 import { checkAnswers } from "./answers.ts";
@@ -6,6 +7,7 @@ import { forUsers, isAdmin, refuse, reply } from "./http.ts";
 import type { Routes } from "./http.ts";
 import { canManageMembers } from "./members.ts";
 import { cleanLine, isId, readFields } from "./request.ts";
+import { publishResults, saveResults, setResultsPublic } from "./results.ts";
 import {
   addEntry, deleteTournament, listCandidates, listEntries, listTournaments, listTransport, removeEntry,
   saveTournament, saveTransport,
@@ -40,7 +42,7 @@ const editTournament = forUsers(isAdmin, async ({ request, env, sql }, user) => 
   const isSaved = await saveTournament(sql, user.id, isId(id) ? id : null, answers);
   if (!isSaved) return refuse(404, "This tournament was deleted.");
   await recordActivity(sql, user, isId(id) ? "Changed" : "Published", `Tournament: ${answers.name}`);
-  await publishContent(sql, env.FILES);
+  await Promise.all([publishContent(sql, env.FILES), publishResults(sql, env.FILES)]);
   return reply(200, { ok: true });
 });
 
@@ -68,9 +70,11 @@ const enterMember = forUsers(canManageMembers, async ({ request, sql }, user) =>
   return refuse(409, "Not entered. Entries may be closed, or this category already has the most archers allowed.");
 });
 
-const withdrawMember = forUsers(canManageMembers, async ({ request, sql }, user) => {
+const withdrawMember = forUsers(canManageMembers, async ({ request, env, sql }, user) => {
   const { entryId } = await readFields(request);
   const isRemoved = isId(entryId) && await removeEntry(sql, user, entryId);
+  // Only admins can remove an entry that has a result.
+  if (isAdmin(user)) await publishResults(sql, env.FILES);
   if (!isRemoved) return refuse(409, "Not removed. Entries may be closed. Please ask the association.");
   return reply(200, { ok: true });
 });
@@ -86,6 +90,33 @@ const editTransport = forUsers((user) => Boolean(user.districtId), async ({ requ
   return reply(200, { ok: true });
 });
 
+// Enough for the most results that readResults accepts.
+const MAX_RESULTS_BYTES = 250_000;
+
+const editResults = forUsers(isAdmin, async ({ request, env, sql }, user) => {
+  const { tournamentId, results: sent } = await readFields(request, MAX_RESULTS_BYTES);
+  const results = readResults(sent);
+  if (!isId(tournamentId) || !results?.every(({ entryId }) => isId(entryId))) {
+    return refuse(400, "Use whole numbers: a place from 1 to 999 and a score from 0 to 9999.");
+  }
+  const isSaved = await saveResults(sql, tournamentId, results);
+  if (!isSaved) return refuse(409, "Not saved. The tournament has not started, or an entry was removed.");
+  const [tournament] = await listTournaments(sql, user, tournamentId);
+  await recordActivity(sql, user, "Saved results", `${tournament.name}, ${results.length} changed`);
+  await publishResults(sql, env.FILES);
+  return reply(200, { ok: true });
+});
+
+const showOrHideResults = forUsers(isAdmin, async ({ request, env, sql }, user) => {
+  const { tournamentId, isPublic } = await readFields(request);
+  if (!isId(tournamentId) || typeof isPublic !== "boolean") return refuse(400, "Request not understood.");
+  const name = await setResultsPublic(sql, tournamentId, isPublic);
+  if (!name) return refuse(409, "Save at least one result first.");
+  await recordActivity(sql, user, isPublic ? "Showed results on website" : "Hid results from website", name);
+  await publishResults(sql, env.FILES);
+  return reply(200, { ok: true });
+});
+
 export const tournamentRoutes: Routes = {
   "GET /api/tournaments": showTournaments,
   "POST /api/tournaments": editTournament,
@@ -95,4 +126,6 @@ export const tournamentRoutes: Routes = {
   "POST /api/entries": enterMember,
   "POST /api/entries/remove": withdrawMember,
   "POST /api/transport": editTransport,
+  "POST /api/results": editResults,
+  "POST /api/results/public": showOrHideResults,
 };

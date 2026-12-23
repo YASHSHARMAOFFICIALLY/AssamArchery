@@ -153,6 +153,90 @@ check("members cannot open entries", (await read(memberCookie)).status === 403);
 check("officers cannot create tournaments", (await post("/api/tournaments", {}, { cookie: officer.cookie })).status === 403);
 check("a tournament with entries cannot be deleted", (await post("/api/tournaments/delete", { id }, { cookie: adminCookie })).status === 409);
 await sql`update tournaments set entry_deadline = current_date - 2 where id = ${id}`;
+
+// Results. The woman is made a child here: her name must never be public.
+const sendResults = (results, cookie = adminCookie) => post("/api/results", { tournamentId: id, results }, { cookie });
+const show = (isPublic, cookie = adminCookie) => post("/api/results/public", { tournamentId: id, isPublic }, { cookie });
+const readPublic = () => fetch(`${BASE}/api/results`).then((r) => r.json());
+const findPublic = async () => (await readPublic()).tournaments?.find((tournament) => tournament.id === id);
+const entered = (await read(adminCookie).then((r) => r.json())).entries;
+const findEntry = (key) => entered.find(({ fullName }) => fullName.includes(` ${key} `));
+const man = findEntry("outsider");
+const child = findEntry("woman");
+const resultOf = (entry, place, score) => ({ entryId: entry.entryId, place, score });
+check("results wait for the first day", (await sendResults([resultOf(man, 1, 650)])).status === 409);
+
+const childDob = `${new Date().getFullYear() - 12}-01-01`;
+await sql`update user_roles set details = details || ${JSON.stringify({ dob: childDob })}::jsonb where id = ${woman}`;
+await sql`update tournaments set start_date = current_date - 1, end_date = current_date where id = ${id}`;
+check("results cannot be shown before there are any", (await show(true)).status === 409);
+check("officers cannot save results", (await sendResults([resultOf(man, 1, 650)], officer.cookie)).status === 403);
+check("officers cannot show results", (await show(true, officer.cookie)).status === 403);
+check("visitors cannot save results", (await sendResults([resultOf(man, 1, 650)], "")).status === 401);
+check("a wrong place is refused", (await sendResults([resultOf(man, 0, 650)])).status === 400);
+const withCoach = await sendResults([resultOf(man, 9, 9), resultOf(findEntry("trainer"), 1, 1)]);
+const afterCoach = await sql`select place from entries where id = ${man.entryId}`;
+check("a coach has no result, and nothing else is saved", withCoach.status === 409 && afterCoach[0].place === null);
+
+await adminPage.getByRole("button", { name: "Back to tournaments" }).click();
+await adminPage.getByRole("button", { name: `Entries of ${name}` }).click();
+const resultsForm = adminPage.getByRole("form", { name: "Results" });
+await resultsForm.getByLabel(`Place of ${man.fullName}`).fill("1");
+await resultsForm.getByLabel(`Score of ${man.fullName}`).fill("650");
+await resultsForm.getByLabel(`Place of ${child.fullName}`).fill("1");
+await resultsForm.getByRole("button", { name: "Save results" }).click();
+await adminPage.getByText("Results saved.").waitFor();
+check("saved results are not public yet", !(await findPublic()));
+const draft = await read(otherOfficer.cookie).then((r) => r.json());
+check("officers do not see them yet", draft.entries[0].place === null && draft.entries[0].score === null);
+
+await resultsForm.getByRole("button", { name: "Show on website" }).click();
+await adminPage.getByText("The results are on the website.").waitFor();
+const shown = await findPublic();
+const shownMan = shown.results.find(({ fullName }) => fullName === man.fullName);
+check("the public file has the result", shownMan?.place === 1 && shownMan.score === 650 && shownMan.district === "Bajali");
+const isChildHidden = shown.results.length === 2 && !JSON.stringify(await readPublic()).includes(child.fullName);
+check("a child's place is shown without the name", isChildHidden, JSON.stringify(shown.results));
+check("the public file has no private details", !/@|9876543210|2000-01-31/.test(JSON.stringify(shown)));
+
+const publicPage = await browser.newPage({ viewport: { width: 390, height: 900 } });
+publicPage.on("pageerror", (error) => problems.push(error.message));
+await publicPage.goto(`${BASE}/results`);
+const publicCard = publicPage.locator("details").filter({ hasText: name });
+if (!(await publicCard.evaluate((card) => card.open))) await publicCard.locator("summary").click();
+await publicCard.getByText(man.fullName).waitFor();
+const cardText = await publicCard.innerText();
+check("visitors see the result, medal and group", cardText.includes("Gold") && cardText.includes("Recurve Men"));
+check("and no child's name", cardText.includes("Archer under 18") && !cardText.includes(child.fullName));
+const publicOverflow = await publicPage.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+check("the results page fits a phone", publicOverflow <= 0, publicOverflow);
+if (process.env.SHOTS) {
+  await publicPage.screenshot({ path: `${process.env.SHOTS}/results-phone.png` });
+  await publicPage.setViewportSize({ width: 1280, height: 900 });
+  await publicPage.screenshot({ path: `${process.env.SHOTS}/results.png` });
+  await adminPage.screenshot({ path: `${process.env.SHOTS}/results-form.png`, fullPage: true });
+}
+const winner = await logIn(emailOf("outsider"), archer.password);
+const winnerMe = await fetch(`${BASE}/api/me`, { headers: { cookie: winner.cookie } }).then((r) => r.json());
+check("the archer sees their own result", winnerMe.entries.find((entry) => entry.name === name)?.place === 1);
+
+await sql`update user_roles set details = details || '{"playingCategory":"Compound"}'::jsonb where id = ${outsider}`;
+await sendResults([resultOf(man, 1, 651)]);
+const moved = (await findPublic()).results.find(({ fullName }) => fullName === man.fullName);
+check("a later change of category does not move old results", moved.category === "Recurve" && moved.score === 651);
+
+await sql`
+  update tournaments set entry_deadline = today.day, start_date = today.day, end_date = today.day
+  from (select (now() at time zone 'Asia/Kolkata')::date as day) today where id = ${id}`;
+const removal = await post("/api/entries/remove", { entryId: man.entryId }, { cookie: otherOfficer.cookie });
+check("officers cannot remove an entry with a result", removal.status === 409, removal.status);
+await sql`update tournaments set entry_deadline = current_date - 2 where id = ${id}`;
+
+await resultsForm.getByRole("button", { name: "Hide from website" }).click();
+await adminPage.getByText("no longer on the website").waitFor();
+check("hidden results leave the public file", !(await findPublic()));
+await show(true);
+
 const mine = own.entries.find((entry) => entry.fullName.includes("woman"));
 check("after the deadline officers cannot remove", (await post("/api/entries/remove", { entryId: mine.entryId }, { cookie: officer.cookie })).status === 409);
 await post("/api/entries/remove", { entryId: mine.entryId }, { cookie: adminCookie });
@@ -161,6 +245,7 @@ check("after the deadline nobody is entered", (await enter(woman)).status === 40
 for (const { entryId } of (await read(adminCookie).then((r) => r.json())).entries) {
   await post("/api/entries/remove", { entryId }, { cookie: adminCookie });
 }
+check("results leave with the entries", !(await findPublic()));
 check("an empty tournament can be deleted", (await post("/api/tournaments/delete", { id }, { cookie: adminCookie })).status === 200);
 check("no page errors", problems.length === 0, problems.join(" | "));
 await browser.close();

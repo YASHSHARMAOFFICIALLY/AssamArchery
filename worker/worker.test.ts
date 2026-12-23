@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { readContentForm } from "../src/lib/content.ts";
 import { toCsv } from "../src/lib/csv.ts";
+import { groupByEvent, readResults } from "../src/lib/results.ts";
 import { districts, isMinor, isShown, listFields } from "../src/lib/registration.ts";
 import { publicRoles, roleLabels } from "../src/lib/roles.ts";
 import { hashPassword, verifyPassword } from "./password.ts";
@@ -131,4 +132,19 @@ test("events may be in the future but birthdays may not", () => {
 
 test("downloaded tables cannot run formulas", () => {
   assert.equal(toCsv([["=1+1", 'Say "hi"', "Rima, Das"]]), `"'=1+1","Say ""hi""","Rima, Das"`);
+});
+
+test("results must be whole numbers in range, once per entry", () => {
+  const good = { entryId: "a", place: 1, score: 0 };
+  assert.deepEqual(readResults([good]), [good]);
+  assert.deepEqual(readResults([{ ...good, place: null, score: null }]), [{ entryId: "a", place: null, score: null }]);
+  const bad = [{ place: 0 }, { place: 1.5 }, { place: "1" }, { score: -1 }, { score: 10000 }, { score: undefined }];
+  for (const part of bad) assert.equal(readResults([{ ...good, ...part }]), null, JSON.stringify(part));
+  for (const list of [null, [], [null], [good, good]]) assert.equal(readResults(list), null);
+});
+
+test("archers are grouped by category and gender", () => {
+  const man = { category: "Recurve", gender: "Male" };
+  const woman = { category: "Recurve", gender: "Female" };
+  assert.deepEqual(groupByEvent([woman, man, man]), [["Recurve Men", [man, man]], ["Recurve Women", [woman]]]);
 });

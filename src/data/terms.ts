@@ -16,7 +16,7 @@ export const terms = [
     title: "How your details are used",
     points: [
       "The association may store and use my details and documents to check my registration and run my membership.",
-      "My name, role, district and member ID may appear in the public lists on this website, unless I am under 18.",
+      "My name, role, district and member ID may appear in the public lists and tournament results on this website, unless I am under 18.",
       "If I am under 18, my parent or guardian is filling in this form and agrees.",
       "The full Aadhaar number is not needed. Upload the masked copy that shows only the last 4 digits.",
     ],

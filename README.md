@@ -61,12 +61,16 @@ A homepage section stays hidden until something is published for it. Office bear
 address and the social links are changed in the same place. `src/data` holds only what is shown while the
 published content loads.
 
+Tournament results are entered in the Tournaments tab, under Entries, from the first day of the tournament. They
+stay private until an admin presses Show on website, and then appear on the Results page. Names of people under
+18 are never published.
+
 ## Who can do what
 
 | Person | Can do |
 |---|---|
-| Admin | approve, reject and suspend anyone who registered, reset passwords, change or delete any registration and its documents, publish content, create district logins and tournaments, see all entries and the activity list |
-| District officer | approve and enter members of their own district, send travel details |
+| Admin | approve, reject and suspend anyone who registered, reset passwords, change or delete any registration and its documents, download member lists, publish content, create district logins and tournaments, enter and publish results, see all entries and the activity list |
+| District officer | approve, download and enter members of their own district, send travel details |
 | Member | see their status, ID card and tournaments, add another role, change their password |
 
 `/register` shows the roles, and each role has its own form, such as `/register/team-official`. The terms

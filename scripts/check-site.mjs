@@ -54,7 +54,7 @@ async function openPage(browser, options) {
   const page = await browser.newPage(options);
   if (!isLive) {
     const answer = { json: {} };
-    await page.route(/\/api\/(content|public-members)$/, (route) => route.fulfill(answer));
+    await page.route(/\/api\/(content|public-members|results)$/, (route) => route.fulfill(answer));
   }
   return page;
 }

@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { DistrictsPage, DocumentsPage, HistoryPage } from "@/components/shared/PublishedPages";
 import { PublicMembersPage } from "@/components/shared/PublicMembersPage";
+import { ResultsPage } from "@/components/shared/ResultsPage";
 import { publishedPages } from "@/data/navigation";
 
 type PageProps = {
@@ -28,5 +29,6 @@ export default async function Page({ params }: PageProps) {
   if (slug === "registered-archers") return <PublicMembersPage title={title} role="archer" />;
   if (slug === "coaches") return <PublicMembersPage title={title} role="coach" />;
   if (slug === "technical-officials") return <PublicMembersPage title={title} role="technical_official" />;
+  if (slug === "results") return <ResultsPage title={title} />;
   return <DocumentsPage title={title} />;
 }

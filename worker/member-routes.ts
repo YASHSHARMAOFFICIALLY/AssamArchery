@@ -5,18 +5,20 @@ import { checkAnswers } from "./answers.ts";
 import { isOverAttempts } from "./attempts.ts";
 import { publishMembers } from "./content.ts";
 import { checkFiles, deleteFiles, sendFile, storeFiles } from "./files.ts";
-import type { StoredFiles } from "./files.ts";
+import type { Bucket, StoredFiles } from "./files.ts";
 import { anyone, forUsers, isAdmin, LOCKED, refuse, reply } from "./http.ts";
 import type { Handler, Routes } from "./http.ts";
 import {
-  addRole, canManageMembers, changeMember, createDistrictAccount, decide, deleteMember, findMember, findRejectedFiles,
-  listDistrictAccounts, listMembers, registerAccount, resetPassword,
+  addRole, canManageMembers, changeMember, createDistrictAccount, decide, deleteMember, exportMembers, findMember,
+  findRejectedFiles, listDistrictAccounts, listMembers, registerAccount, resetPassword,
 } from "./members.ts";
-import type { Application, Decision } from "./members.ts";
+import type { Application, Decision, MemberFilter } from "./members.ts";
 import {
   cleanLine, isId, readAccount, readEmail, readFields, readForm, readName, readNetwork, readRole,
 } from "./request.ts";
+import { publishResults } from "./results.ts";
 import { readSession } from "./session.ts";
+import type { Sql } from "./session.ts";
 import { roleLabels } from "../src/lib/roles.ts";
 import type { Role } from "../src/lib/roles.ts";
 
@@ -68,17 +70,33 @@ const register: Handler = async ({ request, env, sql }) => {
   return reply(200, { ok: true });
 };
 
-const showMembers = forUsers(canManageMembers, async ({ url, sql }, user) => {
-  const query = url.searchParams;
-  const status = query.get("status") ?? "pending";
-  if (!statuses.includes(status)) return refuse(400, "Unknown status.");
-  const list = await listMembers(sql, user, {
+/** Returns null when the status is unknown. */
+function readFilter(fields: Record<string, unknown>): MemberFilter | null {
+  const status = statuses.find((name) => name === (fields.status ?? "pending"));
+  if (!status) return null;
+  return {
     status,
-    role: readRole(query.get("role")) ?? "",
-    search: cleanLine(query.get("search"), 100) ?? "",
-    page: Math.min(Math.max(Math.trunc(Number(query.get("page"))) || 1, 1), 1000),
-  });
-  return reply(200, list);
+    role: readRole(fields.role) ?? "",
+    search: cleanLine(fields.search, 100) ?? "",
+  };
+}
+
+const showMembers = forUsers(canManageMembers, async ({ url, sql }, user) => {
+  const query = Object.fromEntries(url.searchParams);
+  const filter = readFilter(query);
+  if (!filter) return refuse(400, "Unknown status.");
+  const page = Math.min(Math.max(Math.trunc(Number(query.page)) || 1, 1), 1000);
+  return reply(200, await listMembers(sql, user, filter, page));
+});
+
+/** A POST, because each download of personal details is recorded. */
+const downloadMembers = forUsers(canManageMembers, async ({ request, sql }, user) => {
+  const filter = readFilter(await readFields(request));
+  if (!filter) return refuse(400, "Unknown status.");
+  const members = await exportMembers(sql, user, filter);
+  const people = members.length === 1 ? "1 person" : `${members.length} people`;
+  await recordActivity(sql, user, "Downloaded member list", people);
+  return reply(200, { members });
 });
 
 const showMember = forUsers(anyone, async ({ url, sql }, user) => {
@@ -92,6 +110,11 @@ const showMember = forUsers(anyone, async ({ url, sql }, user) => {
 });
 
 const CHANGED_MEANWHILE = "Someone else just changed this person, or they are an admin. Please open them again.";
+
+/** Public lists and results both show names, and both leave out people under 18. */
+async function publishPeople(sql: Sql, bucket: Bucket) {
+  await Promise.all([publishMembers(sql, bucket), publishResults(sql, bucket)]);
+}
 
 type NamedMember = { fullName: string; role: Role; memberId: string | null };
 
@@ -148,7 +171,7 @@ const editMember = forUsers(isAdmin, async ({ request, env, sql }, user) => {
   }
   if (!isSaved) return refuse(409, CHANGED_MEANWHILE);
   await recordActivity(sql, user, "Changed member details", describe({ fullName, role, memberId: member.memberId }));
-  await publishMembers(sql, env.FILES);
+  await publishPeople(sql, env.FILES);
   return reply(200, { ok: true });
 });
 
@@ -189,7 +212,7 @@ const decideMember = forUsers(canManageMembers, async ({ request, env, sql }, us
 
   const isDecided = await decide(sql, user, id, decision as Decision, cleanReason);
   // Also after a refusal: an earlier try may have saved the decision but failed to publish it.
-  await publishMembers(sql, env.FILES);
+  await publishPeople(sql, env.FILES);
   if (!isDecided) return refuse(409, "This was already decided, or it is not yours to decide.");
   const member = await findMember(sql, user, id);
   // District logins are decided here too, but they are not members.
@@ -231,6 +254,7 @@ export const memberRoutes: Routes = {
   "POST /api/register": register,
   "GET /api/members": showMembers,
   "POST /api/members": decideMember,
+  "POST /api/members/download": downloadMembers,
   "GET /api/member": showMember,
   "POST /api/member": editMember,
   "POST /api/member/delete": removeMember,

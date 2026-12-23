@@ -10,6 +10,7 @@ import { checkFiles, deleteFiles, sendFile, storeFiles } from "./files.ts";
 import { forUsers, isAdmin, refuse, reply } from "./http.ts";
 import type { Env, Routes } from "./http.ts";
 import { isId, readFields, readForm } from "./request.ts";
+import { RESULTS_FILE } from "./results.ts";
 
 const MAX_MEGABYTES = 15;
 const FILE_ADDRESS = /^\/api\/files\/([0-9a-f-]{36}\.(jpeg|png|webp|pdf))$/;
@@ -17,6 +18,7 @@ const FILE_ADDRESS = /^\/api\/files\/([0-9a-f-]{36}\.(jpeg|png|webp|pdf))$/;
 const snapshots: Record<string, string> = {
   "/api/content": CONTENT_FILE,
   "/api/public-members": MEMBERS_FILE,
+  "/api/results": RESULTS_FILE,
 };
 
 /** Answers requests for published content. Returns null for every other address. */

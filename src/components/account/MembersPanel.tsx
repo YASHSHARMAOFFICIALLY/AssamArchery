@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { DownloadMembers } from "@/components/account/DownloadMembers";
 import { MemberItem } from "@/components/account/MemberItem";
 import { statusLabels } from "@/components/account/types";
 import type { MemberRow } from "@/components/account/types";
@@ -87,7 +88,10 @@ export function MembersPanel({ isAdmin }: { isAdmin: boolean }) {
       <Message {...message} />
       {list && (
         <>
-          <p className="text-sm text-body">{list.total === 0 ? "Nobody here." : `${list.total} found`}</p>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p className="text-sm text-body">{list.total === 0 ? "Nobody here." : `${list.total} found`}</p>
+            {list.total > 0 && <DownloadMembers filter={filter} onMessage={setMessage} />}
+          </div>
           <ul className="divide-y divide-line">
             {list.members.map((row) => (
               <MemberItem key={row.id} row={row} isAdmin={isAdmin} onDecided={handleDecided} />
