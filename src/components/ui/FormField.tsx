@@ -7,7 +7,10 @@ const inputProps = {
   text: { type: "text", maxLength: 150 },
   phone: { type: "tel", inputMode: "numeric", pattern: "[6-9][0-9]{9}", maxLength: 10, title: "10 digit mobile number" },
   email: { type: "email", maxLength: 150 },
+  number: { type: "text", inputMode: "numeric", pattern: "[0-9]{1,6}", maxLength: 6, title: "A whole number" },
+  link: { type: "text", maxLength: 150 },
   date: { type: "date", min: "1900-01-01" },
+  anyDate: { type: "date", min: "1900-01-01" },
   year: { type: "text", inputMode: "numeric", pattern: "(19|20)[0-9]{2}", maxLength: 4, placeholder: "YYYY", title: "Year, for example 2015" },
   pin: { type: "text", inputMode: "numeric", pattern: "[1-9][0-9]{5}", maxLength: 6, title: "6 digit PIN code" },
   digits4: { type: "text", pattern: "[A-Za-z0-9]{4}", maxLength: 4, title: "Last 4 characters" },
@@ -16,7 +19,7 @@ const inputProps = {
 } as const;
 
 /** One question of a form, drawn to match its kind. */
-export function FormField({ field }: { field: Field }) {
+export function FormField({ field, value = "" }: { field: Field; /** The answer to change, if there is one. */ value?: string }) {
   const { name, kind, options = [], isOptional, hint } = field;
   const label = isOptional ? `${field.label} (optional)` : field.label;
   const isRequired = !isOptional;
@@ -49,7 +52,7 @@ export function FormField({ field }: { field: Field }) {
           {label}
         </label>
         {kind === "select" ? (
-          <select id={name} name={name} required={isRequired} defaultValue="" className={`${boxStyle} h-11`}>
+          <select id={name} name={name} required={isRequired} defaultValue={value} className={`${boxStyle} h-11`}>
             <option value="" disabled>
               Select
             </option>
@@ -58,7 +61,7 @@ export function FormField({ field }: { field: Field }) {
             ))}
           </select>
         ) : (
-          <textarea id={name} name={name} required={isRequired} rows={3} maxLength={1000} className={`${boxStyle} py-2`} />
+          <textarea id={name} name={name} required={isRequired} rows={field.maxLength ? 10 : 3} maxLength={field.maxLength ?? 1000} defaultValue={value} className={`${boxStyle} py-2`} />
         )}
         {hintText}
       </div>
@@ -71,7 +74,9 @@ export function FormField({ field }: { field: Field }) {
         id={name}
         name={name}
         label={label}
-        required={isRequired}
+        // A saved file stays until a new one is chosen.
+        required={isRequired && !(isFileInput && value)}
+        defaultValue={isFileInput ? undefined : value}
         aria-describedby={hintId}
         {...inputProps[kind]}
         {...(isFileInput && { className: `${boxStyle} h-11 py-2 file:mr-3 file:font-semibold file:text-primary` })}

@@ -1,0 +1,86 @@
+import { contentKinds, readContentForm } from "../src/lib/content.ts";
+import { checkAnswers } from "./answers.ts";
+import {
+  addContent, changeContent, CONTENT_FILE, deleteContent, findFiles, listContent, MEMBERS_FILE, publishContent,
+} from "./content.ts";
+import { checkFiles, deleteFiles, sendFile, storeFiles } from "./files.ts";
+import { forUsers, isAdmin, refuse, reply } from "./http.ts";
+import type { Env, Routes } from "./http.ts";
+import { isId, readFields, readForm } from "./request.ts";
+
+const MAX_MEGABYTES = 15;
+const FILE_ADDRESS = /^\/api\/files\/([0-9a-f-]{36}\.(jpeg|png|webp|pdf))$/;
+
+const snapshots: Record<string, string> = {
+  "/api/content": CONTENT_FILE,
+  "/api/public-members": MEMBERS_FILE,
+};
+
+/** Answers requests for published content. Returns null for every other address. */
+export async function servePublic(request: Request, url: URL, env: Env) {
+  if (request.method !== "GET") return null;
+  if (Object.hasOwn(snapshots, url.pathname)) {
+    const file = { key: snapshots[url.pathname], type: "application/json" };
+    // Nothing is published yet on a new site, so an empty answer is normal.
+    return await sendFile(env.FILES, file, "public, max-age=60") ?? reply(200, {});
+  }
+  const [, name, extension] = FILE_ADDRESS.exec(url.pathname) ?? [];
+  if (!name) return null;
+  const type = extension === "pdf" ? "application/pdf" : `image/${extension}`;
+  // A changed file always gets a new name, so a browser may keep this one for good.
+  const cacheControl = "public, max-age=31536000, immutable";
+  return await sendFile(env.FILES, { key: `public/${name}`, type }, cacheControl) ?? refuse(404, "Not found.");
+}
+
+const readKind = (value: unknown) => contentKinds.find((kind) => kind === value);
+
+const showContent = forUsers(isAdmin, async ({ url, sql }) => {
+  const kind = readKind(url.searchParams.get("kind"));
+  if (!kind) return refuse(400, "Unknown kind.");
+  return reply(200, { items: await listContent(sql, kind) });
+});
+
+/** Adds an item, or changes the one whose id is given. */
+const saveContent = forUsers(isAdmin, async ({ request, env, sql }, user) => {
+  const body = await readForm(request);
+  const kind = readKind(body?.data.kind);
+  if (!body || !kind) return refuse(400, "The form could not be read. Files may be up to 15 MB.");
+
+  const { id } = body.data;
+  const existing = isId(id) ? await findFiles(sql, id, kind) : {};
+  if (!existing) return refuse(404, "This item was deleted.");
+
+  const { fields } = readContentForm(kind);
+  const answers = checkAnswers(fields, body.data);
+  if (typeof answers === "string") return refuse(400, answers);
+  const checked = await checkFiles(fields, answers, body.form, { maxMegabytes: MAX_MEGABYTES, existing });
+  if (typeof checked === "string") return refuse(400, checked);
+
+  const added = await storeFiles(env.FILES, "public", checked);
+  try {
+    if (isId(id)) await changeContent(sql, user.id, id, answers, { ...existing, ...added });
+    else await addContent(sql, user.id, kind, answers, added);
+  } catch (error) {
+    await deleteFiles(env.FILES, added);
+    throw error;
+  }
+  await publishContent(sql, env.FILES);
+  const replaced = Object.entries(existing).filter(([name]) => added[name]);
+  await deleteFiles(env.FILES, Object.fromEntries(replaced));
+  return reply(200, { ok: true });
+});
+
+const removeContent = forUsers(isAdmin, async ({ request, env, sql }) => {
+  const { id } = await readFields(request);
+  const files = isId(id) ? await deleteContent(sql, id) : null;
+  if (!files) return refuse(404, "This item was already deleted.");
+  await publishContent(sql, env.FILES);
+  await deleteFiles(env.FILES, files);
+  return reply(200, { ok: true });
+});
+
+export const contentRoutes: Routes = {
+  "GET /api/content/items": showContent,
+  "POST /api/content/items": saveContent,
+  "POST /api/content/delete": removeContent,
+};

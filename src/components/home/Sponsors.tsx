@@ -1,7 +1,12 @@
-import Image from "next/image";
-import { sponsors } from "@/data/sponsors";
+"use client";
 
-function SponsorGroup({ isCopy = false }: { isCopy?: boolean }) {
+import Image from "next/image";
+import { useContent } from "@/lib/site-content";
+import type { Sponsor } from "@/lib/types";
+
+type SponsorGroupProps = { sponsors: Sponsor[]; isCopy?: boolean };
+
+function SponsorGroup({ sponsors, isCopy = false }: SponsorGroupProps) {
   return (
     <ul aria-hidden={isCopy} className="flex min-w-[100vw] shrink-0 justify-around gap-[30px] pr-[30px]">
       {sponsors.map((sponsor) => (
@@ -23,6 +28,8 @@ function SponsorGroup({ isCopy = false }: { isCopy?: boolean }) {
 }
 
 export function Sponsors() {
+  const { sponsors } = useContent();
+  if (sponsors.length === 0) return null;
   return (
     <section
       aria-label="Sponsors"
@@ -30,8 +37,8 @@ export function Sponsors() {
       className="marquee-window overflow-hidden bg-partner-strip py-[30px]"
     >
       <div className="marquee-track py-5 [--marquee-duration:40s]">
-        <SponsorGroup />
-        <SponsorGroup isCopy />
+        <SponsorGroup sponsors={sponsors} />
+        <SponsorGroup sponsors={sponsors} isCopy />
       </div>
     </section>
   );

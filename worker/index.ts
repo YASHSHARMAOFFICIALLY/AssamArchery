@@ -2,13 +2,14 @@
 // All other pages are plain files.
 import { neon } from "@neondatabase/serverless";
 import { authRoutes } from "./auth-routes.ts";
+import { contentRoutes, servePublic } from "./content-routes.ts";
 import { FAILED, isOverLimit, refuse, TOO_MANY } from "./http.ts";
 import type { Context, Env, Routes } from "./http.ts";
 import { memberRoutes } from "./member-routes.ts";
 import { readNetwork } from "./request.ts";
 import { readSession } from "./session.ts";
 
-const routes: Routes = { ...authRoutes, ...memberRoutes };
+const routes: Routes = { ...authRoutes, ...memberRoutes, ...contentRoutes };
 
 /** Browsers always send Origin on POST. A different one means another site is calling. */
 function isFromThisSite({ request, url }: Context) {
@@ -50,6 +51,9 @@ const worker = {
     // These pages are public. They pass through here only for the https check above.
     if (url.pathname === "/login" || url.pathname === "/register") return env.ASSETS.fetch(request);
     try {
+      // Read by every visitor, so it must not touch the database or the limit per network.
+      const published = await servePublic(request, url, env);
+      if (published) return published;
       if (await isOverLimit(env.REQUEST_LIMIT, readNetwork(request))) return refuse(429, TOO_MANY);
       const context = { request, url, env, sql: neon(env.DATABASE_URL) };
       if (isApi) return await handleApi(context);

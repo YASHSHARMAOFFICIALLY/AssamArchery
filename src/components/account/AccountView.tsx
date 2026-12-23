@@ -4,6 +4,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { ChangePassword } from "@/components/account/ChangePassword";
+import { ContentPanel } from "@/components/account/ContentPanel";
 import { DistrictsPanel } from "@/components/account/DistrictsPanel";
 import { MembersPanel } from "@/components/account/MembersPanel";
 import { MyRoles } from "@/components/account/MyRoles";
@@ -20,7 +21,10 @@ function listTabs(me: Me) {
   const isOfficer = isAdmin || me.roles.includes("district_association");
   const tabs = [];
   if (isOfficer) tabs.push({ name: "Members", content: <MembersPanel isAdmin={isAdmin} /> });
-  if (isAdmin) tabs.push({ name: "Districts", content: <DistrictsPanel /> });
+  if (isAdmin) {
+    tabs.push({ name: "Website", content: <ContentPanel /> });
+    tabs.push({ name: "Districts", content: <DistrictsPanel /> });
+  }
   tabs.push({
     name: "My account",
     content: (

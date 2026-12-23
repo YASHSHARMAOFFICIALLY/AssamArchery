@@ -1,7 +1,8 @@
-import { districts } from "../src/lib/registration.ts";
+import { districts, listFields } from "../src/lib/registration.ts";
 import type { PublicRole } from "../src/lib/registration.ts";
 import { checkAnswers } from "./answers.ts";
 import { isOverAttempts } from "./attempts.ts";
+import { publishMembers } from "./content.ts";
 import { checkFiles, deleteFiles, sendFile, storeFiles } from "./files.ts";
 import { anyone, forUsers, isAdmin, LOCKED, refuse, reply } from "./http.ts";
 import type { Handler, Routes } from "./http.ts";
@@ -21,9 +22,9 @@ const statuses = ["pending", "active", "rejected", "suspended"];
 
 async function readApplication(role: PublicRole, data: Record<string, unknown>, form: FormData) {
   if (data.hasConsent !== true) return "Please agree to how your details are used.";
-  const answers = checkAnswers(role, data);
+  const answers = checkAnswers(listFields(role), data);
   if (typeof answers === "string") return answers;
-  const files = await checkFiles(role, answers, form);
+  const files = await checkFiles(listFields(role), answers, form);
   if (typeof files === "string") return files;
   return { answers: { ...answers, consentAt: new Date().toISOString() }, files };
 }
@@ -38,14 +39,17 @@ const register: Handler = async ({ request, env, sql }) => {
   const role = readRole(body.data.role);
   if (!role) return refuse(400, "Choose a role.");
 
-  const user = await readSession(sql, request);
+  // Said openly, so a signed-in parent can still register a child as a new person.
+  const isAddingRole = body.data.isAddingRole === true;
+  const user = isAddingRole ? await readSession(sql, request) : null;
+  if (isAddingRole && !user) return refuse(401, "Please log in again.");
   const account = user ? null : readAccount(body.data);
   if (typeof account === "string") return refuse(400, account);
   const checked = await readApplication(role, body.data, body.form);
   if (typeof checked === "string") return refuse(400, checked);
 
   const replacedFiles = account ? await findRejectedFiles(sql, account.email, role) : {};
-  const files = await storeFiles(env.FILES, checked.files);
+  const files = await storeFiles(env.FILES, "members", checked.files);
   const application: Application = { role, answers: checked.answers, files };
   let isSaved = false;
   try {
@@ -89,7 +93,7 @@ const showMemberFile = forUsers(anyone, async ({ url, env, sql }, user) => {
   return response || refuse(404, "Not found.");
 });
 
-const decideMember = forUsers(canManageMembers, async ({ request, sql }, user) => {
+const decideMember = forUsers(canManageMembers, async ({ request, env, sql }, user) => {
   const { id, decision, reason } = await readFields(request);
   const isDecision = decision === "active" || decision === "rejected" || decision === "suspended";
   if (!isId(id) || !isDecision) return refuse(400, "Request not understood.");
@@ -98,6 +102,7 @@ const decideMember = forUsers(canManageMembers, async ({ request, sql }, user) =
 
   const isDecided = await decide(sql, user, id, decision as Decision, cleanReason);
   if (!isDecided) return refuse(409, "This was already decided, or it is not yours to decide.");
+  await publishMembers(sql, env.FILES);
   return reply(200, { ok: true });
 });
 

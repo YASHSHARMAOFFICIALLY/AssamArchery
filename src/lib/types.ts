@@ -29,10 +29,11 @@ export type NewsItem = {
 
 export type EventItem = {
   title: string;
-  image: string;
+  image?: string;
   level: string;
   location: string;
   startDate: string;
+  endDate?: string;
   href: string;
 };
 
@@ -40,6 +41,7 @@ export type DocumentItem = {
   title: string;
   category: string;
   file: string;
+  date?: string;
 };
 
 export type GalleryImage = {

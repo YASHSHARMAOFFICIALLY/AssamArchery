@@ -5,12 +5,16 @@ export type PublicRole = (typeof publicRoles)[number];
 export type Field = {
   name: string;
   label: string;
-  kind: "text" | "textarea" | "phone" | "email" | "date" | "year" | "pin" | "digits4" | "select" | "checks" | "image" | "document";
+  kind:
+    | "text" | "textarea" | "phone" | "email" | "pin" | "digits4" | "number" | "link"
+    | "date" | "anyDate" | "year" | "select" | "checks" | "image" | "document";
   options?: readonly string[];
   isOptional?: boolean;
   /** Shown and required only when another answer has this value. "minor" means under 18. */
   showIf?: { name: string; value: string } | "minor";
   hint?: string;
+  /** For long texts. The default is 1000 letters. */
+  maxLength?: number;
 };
 
 export type Section = { title: string; fields: Field[] };

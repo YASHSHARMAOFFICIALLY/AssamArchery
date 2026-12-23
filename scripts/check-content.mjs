@@ -1,0 +1,150 @@
+// Publishes one item of every kind as an admin, looks for it on the public pages, changes and
+// deletes it. Start the site first with: npm run dev:login
+import { chromium } from "playwright-core";
+import { contentForms } from "../src/lib/content.ts";
+import { BASE, check, findAccount, finish, logIn, post, sql } from "./test-helpers.mjs";
+
+const run = Date.now();
+await sql`delete from attempts`;
+// Only this script adds content to the test database.
+await sql`delete from content`;
+
+const browser = await chromium.launch({ channel: "chrome", headless: true });
+const problems = [];
+
+async function openPage(width = 1280) {
+  const page = await browser.newPage({ viewport: { width, height: 900 }, reducedMotion: "reduce" });
+  page.setDefaultTimeout(15_000);
+  page.on("pageerror", (error) => problems.push(error.message));
+  page.on("console", (message) => message.type() === "error" && problems.push(message.text()));
+  return page;
+}
+
+const painter = await openPage(800);
+await painter.setContent("<body style='background:linear-gradient(teal,gold)'>");
+const photo = { name: "photo.png", mimeType: "image/png", buffer: await painter.screenshot() };
+const pdf = { name: "file.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4 test document") };
+
+const admin = findAccount("admin");
+const { cookie } = await logIn(admin.login, admin.password);
+const member = findAccount("archer");
+const { cookie: memberCookie } = await logIn(member.login, member.password);
+
+const page = await openPage();
+await page.goto(`${BASE}/login`);
+await page.getByLabel("Email / Username").fill(admin.login);
+await page.getByLabel("Password", { exact: true }).fill(admin.password);
+await page.getByRole("button", { name: "Log in" }).click();
+await page.waitForURL("**/account");
+await page.getByRole("button", { name: "Website", exact: true }).click();
+const kindSelect = page.getByLabel("What do you want to publish?");
+
+const answers = { anyDate: "2027-02-14", number: "7", link: "/events" };
+const nameOf = (kind) => `Test ${kind} ${run}`;
+
+async function publish(kind, special = {}) {
+  await kindSelect.selectOption(kind);
+  for (const [index, field] of contentForms[kind].fields.entries()) {
+    const input = page.locator(`form [name="${field.name}"]`);
+    const value = special[field.name] ?? answers[field.kind] ?? (index === 0 ? nameOf(kind) : `Text of ${kind}`);
+    if (field.kind === "image") await input.setInputFiles(photo);
+    else if (field.kind === "document") await input.setInputFiles(pdf);
+    else if (field.kind === "select") await input.selectOption(special[field.name] ?? field.options[0]);
+    else await input.fill(value);
+  }
+  await page.getByRole("button", { name: "Publish", exact: true }).click();
+  await page.getByText("Published. The website shows it").waitFor();
+}
+for (const kind of Object.keys(contentForms)) await publish(kind, kind === "ranking" ? { name: nameOf(kind) } : {});
+await publish("document", { title: nameOf("rule"), category: "Rules" });
+check("an admin publishes every kind", true);
+
+// What visitors see, on a phone and on a computer.
+const expected = {
+  "/": [nameOf("notice"), nameOf("slide"), nameOf("news"), nameOf("event"), nameOf("document"), nameOf("achievement"), nameOf("ranking")],
+  "/news": [nameOf("news")],
+  "/events": [nameOf("event")],
+  "/calendar": [nameOf("event")],
+  "/achievements": [nameOf("achievement")],
+  "/rankings": [nameOf("ranking")],
+  "/documents": [nameOf("document")],
+  "/rules": [nameOf("rule")],
+  "/district-associations": ["Bajali"],
+  "/history": [nameOf("history")],
+};
+async function checkVisitor(route, width) {
+  const visitor = await openPage(width);
+  await visitor.goto(BASE + route, { waitUntil: "networkidle" });
+  for (const text of expected[route]) {
+    const count = await visitor.getByText(text).count();
+    check(`${route} at ${width} shows ${text.replace(` ${run}`, "")}`, count > 0);
+  }
+  const overflow = await visitor.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  check(`${route} at ${width} fits the screen`, overflow <= 0, overflow);
+  if (process.env.SHOTS) {
+    await visitor.evaluate(async () => {
+      for (let y = 0; y < document.body.scrollHeight; y += 400) {
+        window.scrollTo({ top: y, behavior: "instant" });
+        await new Promise((resolve) => setTimeout(resolve, 40));
+      }
+    });
+    await visitor.waitForTimeout(600);
+    await visitor.screenshot({ path: `${process.env.SHOTS}/c${route.replace("/", "-")}${width}.png`, fullPage: true });
+  }
+  await visitor.close();
+}
+const visits = Object.keys(expected).flatMap((route) => [390, 1440].map((width) => [route, width]));
+await Promise.all([1, 2, 3, 4].map(async () => {
+  while (visits.length > 0) await checkVisitor(...visits.pop());
+}));
+
+const visitor = await openPage(390);
+await visitor.goto(`${BASE}/gallery`);
+const galleryImage = visitor.getByAltText(nameOf("photo"));
+await galleryImage.waitFor();
+await galleryImage.scrollIntoViewIfNeeded();
+check("the gallery photo loads", await galleryImage.evaluate((image) => image.decode().then(() => image.naturalWidth > 0)));
+await visitor.goto(`${BASE}/news`);
+await visitor.getByText(nameOf("news")).click();
+await visitor.getByText("Text of news").waitFor();
+check("a news item opens its full text", (await visitor.title()).startsWith(nameOf("news")), await visitor.title());
+
+// Changing and deleting.
+await kindSelect.selectOption("news");
+const [before] = await sql`select id, files from content where kind = 'news'`;
+await page.getByRole("button", { name: `Change ${nameOf("news")}` }).click();
+await page.locator('form [name="title"]').fill(`Changed ${run}`);
+await page.getByRole("button", { name: "Publish", exact: true }).click();
+await page.getByText("Published. The website shows it").waitFor();
+const [after] = await sql`select id, files, answers from content where kind = 'news'`;
+check("changing keeps the photo", after.id === before.id && after.files.image.key === before.files.image.key);
+check("changing keeps the other answers", after.answers.title === `Changed ${run}` && after.answers.body === "Text of news");
+
+const imageUrl = `${BASE}${before.files.image.key.replace("public/", "/api/files/")}`;
+check("published photos are cached", (await fetch(imageUrl)).headers.get("cache-control").includes("immutable"));
+await page.getByRole("button", { name: `Delete Changed ${run}` }).click();
+await page.getByRole("button", { name: "Yes, delete" }).click();
+await page.getByText("Deleted. It leaves the website").waitFor();
+const published = await fetch(`${BASE}/api/content`).then((response) => response.json());
+check("a deleted item leaves the website", !published.news);
+check("and its photo is deleted too", (await fetch(imageUrl)).status === 404);
+
+// People who may not publish.
+const items = "/api/content/items";
+check("members cannot read the editor", (await fetch(`${BASE}${items}?kind=news`, { headers: { cookie: memberCookie } })).status === 403);
+const form = new FormData();
+form.set("data", JSON.stringify({ kind: "notice", text: "Hacked", isNew: "Yes" }));
+const attempt = (cookieText) => fetch(BASE + items, { method: "POST", headers: { Origin: BASE, cookie: cookieText }, body: form });
+check("members cannot publish", (await attempt(memberCookie)).status === 403);
+check("visitors cannot publish", (await attempt("")).status === 401);
+check("members cannot delete", (await post("/api/content/delete", { id: before.id }, { cookie: memberCookie })).status === 403);
+const privatePaths = ["/api/files/../members/x.pdf", "/api/files/content.json", "/api/files/%2e%2e%2fmembers"];
+for (const path of privatePaths) check(`${path} is refused`, (await fetch(BASE + path)).status >= 400);
+
+// Tidy up the way an admin would, so no files are left behind.
+for (const { id } of await sql`select id from content`) await post("/api/content/delete", { id }, { cookie });
+const empty = await fetch(`${BASE}/api/content`).then((response) => response.text());
+check("everything can be deleted again", empty === "{}", empty);
+check("no page errors", problems.length === 0, problems.join(" | "));
+await browser.close();
+finish();

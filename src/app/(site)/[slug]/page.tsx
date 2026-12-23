@@ -1,24 +1,32 @@
 import type { Metadata } from "next";
-import { ComingSoon } from "@/components/shared/ComingSoon";
-import { comingSoonPages } from "@/data/navigation";
+import { DistrictsPage, DocumentsPage, HistoryPage } from "@/components/shared/PublishedPages";
+import { PublicMembersPage } from "@/components/shared/PublicMembersPage";
+import { publishedPages } from "@/data/navigation";
 
 type PageProps = {
   params: Promise<{ slug: string }>;
 };
 
-// Any address not listed in comingSoonPages is a normal 404.
+// Any address not listed in publishedPages is a normal 404.
 export const dynamicParams = false;
 
 export function generateStaticParams() {
-  return Object.keys(comingSoonPages).map((slug) => ({ slug }));
+  return Object.keys(publishedPages).map((slug) => ({ slug }));
 }
 
 export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
   const { slug } = await params;
-  return { title: comingSoonPages[slug] };
+  return { title: publishedPages[slug] };
 }
 
+// Each page says "Coming soon" until the association publishes something for it.
 export default async function Page({ params }: PageProps) {
   const { slug } = await params;
-  return <ComingSoon title={comingSoonPages[slug]} />;
+  const title = publishedPages[slug];
+  if (slug === "history") return <HistoryPage />;
+  if (slug === "district-associations") return <DistrictsPage />;
+  if (slug === "registered-archers") return <PublicMembersPage title={title} role="archer" />;
+  if (slug === "coaches") return <PublicMembersPage title={title} role="coach" />;
+  if (slug === "technical-officials") return <PublicMembersPage title={title} role="technical_official" />;
+  return <DocumentsPage title={title} />;
 }

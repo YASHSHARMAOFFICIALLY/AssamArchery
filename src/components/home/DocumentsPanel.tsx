@@ -2,30 +2,34 @@
 
 import { Download, FileText, Search } from "lucide-react";
 import { useState } from "react";
-import { documentCategories } from "@/data/filters";
+import { documentTabs } from "@/lib/content";
+import { useContent } from "@/lib/site-content";
 import type { DocumentItem } from "@/lib/types";
-import { cn } from "@/lib/utils";
+import { cn, formatDate } from "@/lib/utils";
 
-function DocumentRow({ document }: { document: DocumentItem }) {
+export function DocumentRow({ document }: { document: DocumentItem }) {
   return (
     <li>
       <a
         href={document.file}
-        download
+        target="_blank"
+        rel="noreferrer"
         className="group flex min-h-12 items-center gap-4 rounded-card border border-l-4 border-line border-l-primary bg-card px-4 py-3 transition-shadow hover:shadow-soft"
       >
         <FileText aria-hidden className="size-[22px] shrink-0 text-brand-red" />
         <span className="flex-1 font-heading text-sm/[22px] font-medium text-body group-hover:text-brand-red">
           {document.title}
+          {document.date && <span className="block text-xs text-body">{formatDate(document.date)}</span>}
         </span>
-        <Download aria-label="Download PDF" className="size-5 shrink-0 text-muted" />
+        <Download aria-label="Open file" className="size-5 shrink-0 text-muted" />
       </a>
     </li>
   );
 }
 
-export function DocumentsPanel({ documents }: { documents: DocumentItem[] }) {
-  const [category, setCategory] = useState(documentCategories[0]);
+export function DocumentsPanel() {
+  const { documents } = useContent();
+  const [category, setCategory] = useState<string>(documentTabs[0]);
   const [search, setSearch] = useState("");
   const query = search.trim().toLowerCase();
   const visible = documents.filter((document) => {
@@ -38,7 +42,7 @@ export function DocumentsPanel({ documents }: { documents: DocumentItem[] }) {
       className="flex h-[501px] min-w-0 flex-col rounded-[10px] border border-line bg-card shadow-soft"
     >
       <div className="flex gap-2.5 overflow-x-auto border-b border-line p-2.5">
-        {documentCategories.map((name) => (
+        {documentTabs.map((name) => (
           <button
             key={name}
             type="button"
@@ -69,7 +73,7 @@ export function DocumentsPanel({ documents }: { documents: DocumentItem[] }) {
       </div>
       <ul className="flex-1 space-y-3 overflow-y-auto p-4">
         {visible.map((document) => (
-          <DocumentRow key={document.title} document={document} />
+          <DocumentRow key={document.file + document.title} document={document} />
         ))}
         {visible.length === 0 && (
           <li className="py-10 text-center font-heading text-[13px] text-muted">

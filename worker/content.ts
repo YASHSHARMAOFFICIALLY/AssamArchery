@@ -1,0 +1,85 @@
+import type { ContentKind, PublicContent } from "../src/lib/content.ts";
+import type { Answers } from "../src/lib/registration.ts";
+import type { Bucket, StoredFiles } from "./files.ts";
+import type { Sql } from "./session.ts";
+
+export const CONTENT_FILE = "public/content.json";
+export const MEMBERS_FILE = "public/members.json";
+
+type Row = { id: string; kind: ContentKind; answers: Answers; files: StoredFiles };
+
+/** Gives a stored item the shape that pages and forms use, with files as addresses. */
+function toItem({ id, answers, files }: Row) {
+  const addresses = Object.entries(files).map(([name, { key }]) => {
+    return [name, key.replace("public/", "/api/files/")];
+  });
+  return { id, ...answers, ...Object.fromEntries(addresses) };
+}
+
+export async function listContent(sql: Sql, kind: ContentKind) {
+  const rows = await sql`
+    select id, kind, answers, files from content where kind = ${kind} order by created_at desc, id
+  `;
+  return (rows as Row[]).map(toItem);
+}
+
+export async function findFiles(sql: Sql, id: string, kind: ContentKind): Promise<StoredFiles | null> {
+  const rows = await sql`select files from content where id = ${id} and kind = ${kind}`;
+  return rows[0]?.files ?? null;
+}
+
+export async function addContent(sql: Sql, userId: string, kind: ContentKind, answers: Answers, files: StoredFiles) {
+  await sql`
+    insert into content (kind, answers, files, updated_by)
+    values (${kind}, ${JSON.stringify(answers)}, ${JSON.stringify(files)}, ${userId})
+  `;
+}
+
+export async function changeContent(sql: Sql, userId: string, id: string, answers: Answers, files: StoredFiles) {
+  await sql`
+    update content
+    set answers = ${JSON.stringify(answers)}, files = ${JSON.stringify(files)},
+      updated_by = ${userId}, updated_at = now()
+    where id = ${id}
+  `;
+}
+
+/** Returns the files of the deleted item, or null if there was none. */
+export async function deleteContent(sql: Sql, id: string): Promise<StoredFiles | null> {
+  const rows = await sql`delete from content where id = ${id} returning files`;
+  return rows[0]?.files ?? null;
+}
+
+const saveJson = (bucket: Bucket, key: string, value: object) => {
+  return bucket.put(key, JSON.stringify(value), { httpMetadata: { contentType: "application/json" } });
+};
+
+/**
+ * Writes everything public into one file, which visitors read instead of the database.
+ * ponytail: rewrites the whole file on each save. Split it by kind if it grows past about 1 MB.
+ */
+export async function publishContent(sql: Sql, bucket: Bucket) {
+  const rows = await sql`select id, kind, answers, files from content order by created_at desc, id`;
+  const content: PublicContent = {};
+  for (const row of rows as Row[]) (content[row.kind] ??= []).push(toItem(row) as never);
+  await saveJson(bucket, CONTENT_FILE, content);
+}
+
+/** Publishes approved archers, coaches and officials. People under 18 are left out. */
+export async function publishMembers(sql: Sql, bucket: Bucket) {
+  const rows = await sql`
+    select user_roles.role, user_roles.member_id as "memberId", users.full_name as "fullName",
+      district_associations.name as district,
+      coalesce(user_roles.details->>'playingCategory', user_roles.details->>'level') as category
+    from user_roles
+    join users on users.id = user_roles.user_id
+    left join district_associations on district_associations.id = user_roles.district_association_id
+    where user_roles.status = 'active' and user_roles.member_id is not null
+      and user_roles.role in ('archer', 'coach', 'technical_official')
+      and (user_roles.details->>'dob')::date <= current_date - interval '18 years'
+    order by users.full_name
+  `;
+  const members: Record<string, object[]> = {};
+  for (const { role, ...member } of rows) (members[role] ??= []).push(member);
+  await saveJson(bucket, MEMBERS_FILE, members);
+}

@@ -47,14 +47,14 @@ export function RankingTable({ entries }: { entries: RankingEntry[] }) {
             const isOpen = openRank === entry.rank;
             const DetailIcon = isOpen ? Minus : Plus;
             return (
-              <Fragment key={entry.rank}>
+              <Fragment key={`${entry.rank} ${entry.name}`}>
                 <tr className="border-b border-line transition-colors hover:bg-card-gray/60">
                   <td className="p-2.5">
                     <div className="flex items-center gap-3">
                       <span className="grid size-8 place-items-center rounded-full bg-navy font-semibold text-white">
                         {entry.rank}
                       </span>
-                      <Movement places={entry.movement} />
+                      {entry.results.length > 0 && <Movement places={entry.movement} />}
                     </div>
                   </td>
                   <td className="p-2.5 font-medium text-ink">{entry.name}</td>
@@ -64,7 +64,7 @@ export function RankingTable({ entries }: { entries: RankingEntry[] }) {
                   <td className="p-2.5">{entry.association}</td>
                   <td className="p-2.5 font-semibold text-ink tabular-nums">{entry.points}</td>
                   <td className="p-2.5">
-                    <button
+                    {entry.results.length > 0 && <button
                       type="button"
                       aria-expanded={isOpen}
                       aria-label={`Points details for ${entry.name}`}
@@ -72,7 +72,7 @@ export function RankingTable({ entries }: { entries: RankingEntry[] }) {
                       className="grid size-10 place-items-center rounded-full text-primary transition-colors hover:bg-brand-red hover:text-white"
                     >
                       <DetailIcon aria-hidden className="size-4" />
-                    </button>
+                    </button>}
                   </td>
                 </tr>
                 {isOpen && (

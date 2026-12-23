@@ -32,9 +32,10 @@ export const mainNav: NavItem[] = [
   { label: "Registered Archers", href: "/registered-archers" },
 ];
 
-/** Pages that only show a "coming soon" banner until their content arrives. */
-export const comingSoonPages: Record<string, string> = {
+/** Pages filled by what admins publish. The titles are also document categories. */
+export const publishedPages: Record<string, string> = {
   history: "History",
+  "registered-archers": "Registered Archers",
   "district-associations": "District Associations",
   coaches: "Coaches",
   "technical-officials": "Technical Officials",

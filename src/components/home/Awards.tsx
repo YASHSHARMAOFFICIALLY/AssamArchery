@@ -1,10 +1,13 @@
+"use client";
+
+import type { ReactNode } from "react";
 import { ArrowRight } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 import { Reveal } from "@/components/shared/Reveal";
 import { Container } from "@/components/ui/Container";
 import { SectionHeading } from "@/components/ui/SectionHeading";
-import { awards } from "@/data/awards";
+import { useContent } from "@/lib/site-content";
 import type { Award } from "@/lib/types";
 
 function AwardCard({ award }: { award: Award }) {
@@ -26,7 +29,7 @@ function AwardCard({ award }: { award: Award }) {
         <p aria-hidden className="border-b border-white/25 pb-2 font-heading text-lg/[27px] font-bold">
           {award.name}
         </p>
-        <p className="mt-4 text-[13px]/[20px] text-white/85">{award.description}</p>
+        <p className="mt-4 line-clamp-5 text-[13px]/[20px] text-white/85">{award.description}</p>
         <p className="mt-auto flex items-center gap-6 font-heading text-sm font-semibold">
           <span className="grid size-10 place-items-center rounded-full bg-brand-red">
             <ArrowRight aria-hidden className="size-4" />
@@ -38,7 +41,14 @@ function AwardCard({ award }: { award: Award }) {
   );
 }
 
-export function Awards() {
+type AwardsProps = {
+  /** Shown while there is nothing to list. */
+  fallback?: ReactNode;
+};
+
+export function Awards({ fallback = null }: AwardsProps) {
+  const { awards } = useContent();
+  if (awards.length === 0) return fallback;
   return (
     <section className="py-(--section-y)">
       <Container>
@@ -46,7 +56,7 @@ export function Awards() {
           <SectionHeading eyebrow="Latest gallery" title="Award gallery" />
           <ul className="mt-10 grid gap-6 sm:grid-cols-2 xl:grid-cols-4">
             {awards.map((award) => (
-              <li key={award.name}>
+              <li key={award.href + award.name}>
                 <AwardCard award={award} />
               </li>
             ))}

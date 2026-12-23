@@ -32,7 +32,7 @@ export function MyRoles({ me }: { me: Me }) {
         ))}
       </ul>
       {canAddRole && (
-        <Link href="/register" prefetch={false} className={linkStyle}>
+        <Link href="/register?add-role" prefetch={false} className={linkStyle}>
           Add another role, or correct a rejected one
         </Link>
       )}

@@ -49,6 +49,16 @@ async function startServer() {
   throw new Error("Server did not start. Run npm run build first.");
 }
 
+/** Opens a tab. Locally there is no worker, so its public answers are given here, still empty. */
+async function openPage(browser, options) {
+  const page = await browser.newPage(options);
+  if (!isLive) {
+    const answer = { json: {} };
+    await page.route(/\/api\/(content|public-members)$/, (route) => route.fulfill(answer));
+  }
+  return page;
+}
+
 async function scrollThrough(page) {
   const height = await page.evaluate(() => document.documentElement.scrollHeight);
   for (let top = 0; top < height; top += 450) {
@@ -60,7 +70,7 @@ async function scrollThrough(page) {
 }
 
 async function findRoutes(browser) {
-  const page = await browser.newPage();
+  const page = await openPage(browser);
   await page.goto(BASE);
   const hrefs = await page.$$eval('a[href^="/"]', (links) => links.map((a) => a.getAttribute("href")));
   await page.close();
@@ -70,7 +80,7 @@ async function findRoutes(browser) {
 
 async function checkRoute(browser, route, width) {
   const label = `${route} at ${width}`;
-  const page = await browser.newPage({ viewport: { width, height: 900 }, reducedMotion: "reduce" });
+  const page = await openPage(browser, { viewport: { width, height: 900 }, reducedMotion: "reduce" });
   const problems = [];
   page.on("pageerror", (error) => problems.push(error.message));
   page.on("console", (message) => {
@@ -115,7 +125,7 @@ async function checkRoute(browser, route, width) {
 
 async function checkWidths(browser) {
   for (const width of WIDTHS) {
-    const page = await browser.newPage({ viewport: { width, height: 844 } });
+    const page = await openPage(browser, { viewport: { width, height: 844 } });
     await page.goto(BASE);
     const layout = await page.evaluate(() => {
       const logo = document.querySelector('header a[aria-label$="home"]').getBoundingClientRect();
@@ -133,7 +143,7 @@ async function checkWidths(browser) {
 }
 
 async function checkMobileMenu(browser) {
-  const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  const page = await openPage(browser, { viewport: { width: 390, height: 844 } });
   await page.goto(BASE);
   await page.getByRole("button", { name: "Open menu" }).click();
   await page.locator("summary", { hasText: "Organization" }).click();
@@ -215,7 +225,7 @@ async function checkColorTokens(page) {
 }
 
 async function checkHomepage(browser) {
-  const page = await browser.newPage({ viewport: { width: 1920, height: 960 } });
+  const page = await openPage(browser, { viewport: { width: 1920, height: 960 } });
   await page.goto(BASE, { waitUntil: "networkidle" });
   await checkDropdown(page);
   const isSampleShown = (await page.getByText(/^Sample/).count()) > 0;
@@ -231,7 +241,7 @@ async function checkHomepage(browser) {
 async function checkHttps(browser) {
   // Locally, 127.0.0.1 stands in for a public address. Only "localhost" may stay on http.
   const address = isLive ? BASE.replace("https:", "http:") : `http://127.0.0.1:${PORT}`;
-  const page = await browser.newPage();
+  const page = await openPage(browser);
   const encrypted = page.waitForRequest((request) => request.url().startsWith("https:"), { timeout: 10_000 });
   await page.goto(address).catch(() => null);
   check("http visitors are moved to https", await encrypted.then(() => true, () => false));
@@ -240,7 +250,7 @@ async function checkHttps(browser) {
 
 // A mid-range phone on slow 4G: 1.6 Mbps, 150 ms delay, 4x slower processor.
 async function checkSpeed(browser) {
-  const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  const page = await openPage(browser, { viewport: { width: 390, height: 844 } });
   const devtools = await page.context().newCDPSession(page);
   let jsBytes = 0;
   const scripts = new Set();

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import { readContentForm } from "../src/lib/content.ts";
 import { districts, isMinor, isShown, listFields } from "../src/lib/registration.ts";
 import { publicRoles, roleLabels } from "../src/lib/roles.ts";
 import { hashPassword, verifyPassword } from "./password.ts";
@@ -55,11 +56,11 @@ function fillIn(role: (typeof publicRoles)[number]) {
 test("every role's form accepts complete answers and names what is missing", () => {
   for (const role of publicRoles) {
     const complete = fillIn(role);
-    assert.equal(typeof checkAnswers(role, complete), "object", `${role}: ${checkAnswers(role, complete)}`);
+    assert.equal(typeof checkAnswers(listFields(role), complete), "object", `${role}: ${checkAnswers(listFields(role), complete)}`);
     for (const field of listFields(role)) {
       const isNeeded = !field.isOptional && field.kind !== "image" && field.kind !== "document" && isShown(field, complete);
       if (!isNeeded) continue;
-      const result = checkAnswers(role, { ...complete, [field.name]: "" });
+      const result = checkAnswers(listFields(role), { ...complete, [field.name]: "" });
       assert.ok(typeof result === "string" && result.includes(field.label), `${role}.${field.name}`);
     }
   }
@@ -71,8 +72,8 @@ test("wrong answers are refused and unknown ones dropped", () => {
     { phone: "12345" }, { dob: "2000-02-31" }, { dob: "2999-01-01" }, { pin: "000000" },
     { district: "Mumbai" }, { coachSince: "1800" }, { motherName: "x".repeat(151) }, { fatherName: { a: 1 } },
   ];
-  for (const mistake of mistakes) assert.equal(typeof checkAnswers("archer", { ...good, ...mistake }), "string", JSON.stringify(mistake));
-  const clean = checkAnswers("archer", { ...good, isAdmin: true });
+  for (const mistake of mistakes) assert.equal(typeof checkAnswers(listFields("archer"), { ...good, ...mistake }), "string", JSON.stringify(mistake));
+  const clean = checkAnswers(listFields("archer"), { ...good, isAdmin: true });
   assert.ok(typeof clean === "object" && !("isAdmin" in clean));
 });
 
@@ -81,8 +82,8 @@ test("people under 18 must name a guardian", () => {
   assert.equal(isMinor("2008-12-24", today), true);
   assert.equal(isMinor("2008-12-23", today), false);
   const child = { ...fillIn("archer"), dob: `${new Date().getFullYear() - 10}-01-01` };
-  assert.equal(typeof checkAnswers("archer", child), "object");
-  assert.equal(typeof checkAnswers("archer", { ...child, guardianName: "" }), "string");
+  assert.equal(typeof checkAnswers(listFields("archer"), child), "object");
+  assert.equal(typeof checkAnswers(listFields("archer"), { ...child, guardianName: "" }), "string");
 });
 
 test("a file's real type is read from its bytes", () => {
@@ -112,4 +113,17 @@ test("the database has exactly the districts in the form", () => {
   const sql = readFileSync(new URL("../db/002-members.sql", import.meta.url), "utf8");
   const names = [...sql.matchAll(/\('([^']+)'\)/g)].map((match) => match[1]);
   assert.deepEqual(names, [...districts]);
+});
+
+test("published links cannot run code or leave through a trick", () => {
+  const { fields } = readContentForm("slide");
+  const isAccepted = (link: string) => typeof checkAnswers(fields, { headline: "Hello", link }) === "object";
+  for (const good of ["/events", "https://example.com/a?b=c", ""]) assert.ok(isAccepted(good), good);
+  const tricks = ["javascript:alert(1)", "//evil.com", "/\\evil.com", "http://example.com", "data:text/html,x", "https://a b"];
+  for (const bad of tricks) assert.ok(!isAccepted(bad), bad);
+});
+
+test("events may be in the future but birthdays may not", () => {
+  const event = { title: "Camp", level: "State", startDate: "2099-01-01", location: "Guwahati" };
+  assert.equal(typeof checkAnswers(readContentForm("event").fields, event), "object");
 });

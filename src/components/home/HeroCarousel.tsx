@@ -6,7 +6,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { site } from "@/data/site";
-import type { HeroSlide } from "@/lib/types";
+import { useContent } from "@/lib/site-content";
 import { cn } from "@/lib/utils";
 
 const SLIDE_MS = 6000;
@@ -52,14 +52,16 @@ function LogoPanel() {
   );
 }
 
-export function HeroCarousel({ slides }: { slides: HeroSlide[] }) {
+export function HeroCarousel() {
+  const { slides } = useContent();
   const [index, setIndex] = useState(0);
   const [isPaused, setIsPaused] = useState(false);
   const [isHovered, setIsHovered] = useState(false);
   const reduceMotion = useReducedMotion();
   const hasManySlides = slides.length > 1;
   const isPlaying = hasManySlides && !isPaused && !isHovered && !reduceMotion;
-  const slide = slides[index];
+  // Published slides can be fewer than the built-in ones they replace.
+  const slide = slides[index] ?? slides[0];
 
   // Restarts on every slide change, so a manual click always gets a full turn.
   useEffect(() => {
@@ -86,7 +88,7 @@ export function HeroCarousel({ slides }: { slides: HeroSlide[] }) {
     >
       <AnimatePresence initial={false}>
         <m.div
-          key={slide.headline}
+          key={slide.image ?? slide.headline}
           initial={{ opacity: 0, x: 60 }}
           animate={{ opacity: 1, x: 0 }}
           exit={{ opacity: 0 }}
@@ -129,7 +131,7 @@ export function HeroCarousel({ slides }: { slides: HeroSlide[] }) {
           <div className="absolute inset-x-0 bottom-1 z-10 flex items-center justify-center">
             {slides.map((item, itemIndex) => (
               <button
-                key={item.headline}
+                key={item.image ?? item.headline}
                 type="button"
                 aria-label={`Show slide ${itemIndex + 1}`}
                 aria-current={itemIndex === index}

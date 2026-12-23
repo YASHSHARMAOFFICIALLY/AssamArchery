@@ -1,5 +1,5 @@
-import { isFile, isShown, listFields } from "../src/lib/registration.ts";
-import type { Answers, Field, PublicRole } from "../src/lib/registration.ts";
+import { isFile, isShown } from "../src/lib/registration.ts";
+import type { Answers, Field } from "../src/lib/registration.ts";
 
 const CONTROL_CHARACTERS = /\p{Cc}/u;
 const PATTERNS: Partial<Record<Field["kind"], RegExp>> = {
@@ -7,28 +7,32 @@ const PATTERNS: Partial<Record<Field["kind"], RegExp>> = {
   email: /^[^\s@]+@[^\s@]+\.[^\s@]+$/,
   pin: /^[1-9]\d{5}$/,
   digits4: /^[A-Za-z0-9]{4}$/,
+  number: /^\d{1,6}$/,
+  // A page of this site, or a secure address. Never "javascript:" or "//other-site".
+  link: /^(\/(?!\/)|https:\/\/)[^\s\\]*$/,
 };
 
 function isRealDate(value: string) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
   const date = new Date(value);
   if (Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== value) return false;
-  return date.getUTCFullYear() >= 1900 && date <= new Date();
+  return date.getUTCFullYear() >= 1900;
 }
 
 function isValid(field: Field, value: string) {
-  if (field.kind === "textarea") return value.length <= 1000;
+  if (field.kind === "textarea") return value.length <= (field.maxLength ?? 1000);
   if (value.length > 150 || CONTROL_CHARACTERS.test(value)) return false;
-  if (field.kind === "date") return isRealDate(value);
+  if (field.kind === "anyDate") return isRealDate(value);
+  if (field.kind === "date") return isRealDate(value) && new Date(value) <= new Date();
   if (field.kind === "year") return /^\d{4}$/.test(value) && +value >= 1900 && +value <= new Date().getFullYear();
   if (field.kind === "select") return field.options?.includes(value) ?? false;
   return PATTERNS[field.kind]?.test(value) ?? true;
 }
 
-/** Keeps only the known answers for this role. Returns a message when one is missing or wrong. */
-export function checkAnswers(role: PublicRole, input: Record<string, unknown>): Answers | string {
+/** Keeps only the known answers. Returns a message when one is missing or wrong. */
+export function checkAnswers(fields: Field[], input: Record<string, unknown>): Answers | string {
   const answers: Answers = {};
-  for (const field of listFields(role)) {
+  for (const field of fields) {
     if (isFile(field) || !isShown(field, input)) continue;
     const value = input[field.name];
 

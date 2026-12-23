@@ -5,21 +5,22 @@ import { useSyncExternalStore } from "react";
 const DAY_MS = 24 * 60 * 60 * 1000;
 const noSubscription = () => () => {};
 
-function getLabel(isoDate: string) {
+function getLabel(isoDate: string, lastDay: string) {
   const now = new Date();
   const today = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
   const days = Math.round((Date.parse(isoDate) - today) / DAY_MS);
-  if (days < 0) return "Concluded";
+  if (Date.parse(lastDay) < today) return "Concluded";
+  if (days < 0) return "Going on";
   if (days === 0) return "Today";
   if (days === 1) return "1 day left";
   return `${days} days left`;
 }
 
 /** Counts in the browser, because the page itself is built once and cached. */
-export function DaysLeft({ date }: { date: string }) {
+export function DaysLeft({ date, lastDay = date }: { date: string; lastDay?: string }) {
   const label = useSyncExternalStore(
     noSubscription,
-    () => getLabel(date),
+    () => getLabel(date, lastDay),
     () => "",
   );
   if (!label) return null;

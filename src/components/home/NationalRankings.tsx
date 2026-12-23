@@ -1,18 +1,21 @@
 "use client";
 
 import { useState } from "react";
+import type { ReactNode } from "react";
 import { RankingTable } from "@/components/shared/RankingTable";
 import { Reveal } from "@/components/shared/Reveal";
 import { Container } from "@/components/ui/Container";
 import { Select } from "@/components/ui/Select";
 import { divisions, genders, seasons } from "@/data/filters";
-import type { RankingEntry } from "@/lib/types";
+import { useContent } from "@/lib/site-content";
 
-export function NationalRankings({ rankings }: { rankings: RankingEntry[] }) {
+export function NationalRankings({ fallback = null }: { fallback?: ReactNode }) {
+  const { rankings } = useContent();
   const [season, setSeason] = useState(seasons[0]);
   const [division, setDivision] = useState(divisions[0]);
   const [gender, setGender] = useState(genders[0]);
 
+  if (rankings.length === 0) return fallback;
   const visible = rankings.filter((entry) => {
     return entry.season === season && entry.division === division && entry.gender === gender;
   });

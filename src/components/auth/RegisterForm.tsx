@@ -22,6 +22,9 @@ const roleIcons = {
   escort_attendant: HeartHandshake,
 };
 
+/** The account page adds this to the address. */
+const ADD_ROLE = "?add-role";
+
 function RoleChoice({ onChoose }: { onChoose: (role: PublicRole) => void }) {
   return (
     <fieldset>
@@ -80,12 +83,13 @@ function FormSection({ title, children }: { title: string; children: ReactNode }
 }
 
 /** Sorts what was typed into plain answers and files. Phone photos are made smaller first. */
-async function readForm(form: HTMLFormElement, role: PublicRole) {
+async function readForm(form: HTMLFormElement, role: PublicRole, isAddingRole: boolean) {
   const entries = new FormData(form);
   const answers: Record<string, unknown> = Object.fromEntries(
     [...entries].filter(([, value]) => typeof value === "string"),
   );
   answers.hasConsent = entries.has("hasConsent");
+  answers.isAddingRole = isAddingRole;
   const files: Record<string, File> = {};
   for (const field of listFields(role)) {
     if (field.kind === "checks") answers[field.name] = entries.getAll(field.name);
@@ -106,6 +110,7 @@ export function RegisterForm() {
   const doneMessage = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
+    if (window.location.search !== ADD_ROLE) return;
     getJson<{ fullName: string }>("/api/me").then(({ data }) => setMemberName(data?.fullName ?? ""));
   }, []);
 
@@ -119,7 +124,7 @@ export function RegisterForm() {
     const form = event.currentTarget;
     setIsSending(true);
     setError("");
-    const { answers, files } = await readForm(form, role);
+    const { answers, files } = await readForm(form, role, Boolean(memberName));
     const result = await postForm("/api/register", answers, files);
     setIsSending(false);
     if (result.error) setError(result.error);
@@ -168,7 +173,8 @@ export function RegisterForm() {
             <input type="checkbox" name="hasConsent" required className="mt-1 size-4 shrink-0 accent-primary" />
             <span>
               The details are true, and the association may store and use them to check my registration and
-              run my membership. If I am under 18, my parent or guardian is filling in this form and agrees.
+              run my membership. My name, role, district and member ID may appear in the public lists on this
+              website, unless I am under 18. If I am under 18, my parent or guardian is filling in this form and agrees.
             </span>
           </label>
           <p role="alert" className="mt-2 min-h-6 text-sm text-brand-red-dark">

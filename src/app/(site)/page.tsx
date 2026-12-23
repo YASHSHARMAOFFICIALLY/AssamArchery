@@ -7,30 +7,22 @@ import { NationalRankings } from "@/components/home/NationalRankings";
 import { PhotoGallery } from "@/components/home/PhotoGallery";
 import { Sponsors } from "@/components/home/Sponsors";
 import { UpcomingEvents } from "@/components/home/UpcomingEvents";
-import { awards } from "@/data/awards";
-import { events } from "@/data/events";
-import { galleryImages } from "@/data/gallery";
-import { heroSlides } from "@/data/hero";
-import { news } from "@/data/news";
-import { rankings } from "@/data/rankings";
 import { site } from "@/data/site";
-import { sponsors } from "@/data/sponsors";
 
+// A section without published content is left out.
 export default function HomePage() {
-  const hasNews = news.length > 0;
-
   return (
     <>
       <h1 className="sr-only">{site.name}</h1>
-      <HeroCarousel slides={heroSlides} />
+      <HeroCarousel />
       {/* Introduces the association until there is news to lead with. */}
-      {hasNews ? <LatestNews /> : <AboutAssociation />}
-      {events.length > 0 && <UpcomingEvents />}
+      <LatestNews fallback={<AboutAssociation />} />
+      <UpcomingEvents />
       <DocumentsAndQuickLinks />
-      {galleryImages.length > 0 && <PhotoGallery />}
-      {awards.length > 0 && <Awards />}
-      {rankings.length > 0 && <NationalRankings rankings={rankings} />}
-      {sponsors.length > 0 && <Sponsors />}
+      <PhotoGallery />
+      <Awards />
+      <NationalRankings />
+      <Sponsors />
     </>
   );
 }

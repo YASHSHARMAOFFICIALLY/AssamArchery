@@ -1,5 +1,5 @@
-import { isFile, isShown, listFields } from "../src/lib/registration.ts";
-import type { Answers, PublicRole } from "../src/lib/registration.ts";
+import { isFile, isShown } from "../src/lib/registration.ts";
+import type { Answers, Field } from "../src/lib/registration.ts";
 
 type StoredObject = { body: ReadableStream };
 
@@ -14,7 +14,7 @@ export type StoredFile = { key: string; type: string };
 export type StoredFiles = Record<string, StoredFile>;
 type CheckedFile = { name: string; type: string; bytes: ArrayBuffer };
 
-const MAX_FILE_BYTES = 3_000_000;
+const MAX_MEGABYTES = 3;
 
 /** Reads the real type from the first bytes. The name and type sent by a browser can be faked. */
 export function detectType(bytes: ArrayBuffer) {
@@ -27,9 +27,9 @@ export function detectType(bytes: ArrayBuffer) {
 }
 
 /** Returns the file's bytes and type, or a message that says what is wrong with it. */
-export async function checkFile(value: unknown, label: string, allowPdf: boolean) {
+export async function checkFile(value: unknown, label: string, allowPdf: boolean, maxMegabytes: number) {
   if (!(value instanceof File) || value.size === 0) return `Please add: ${label}.`;
-  if (value.size > MAX_FILE_BYTES) return `${label} is larger than 3 MB.`;
+  if (value.size > maxMegabytes * 1_000_000) return `${label} is larger than ${maxMegabytes} MB.`;
   const bytes = await value.arrayBuffer();
   const type = detectType(bytes);
   if (!type || (type === "application/pdf" && !allowPdf)) {
@@ -38,25 +38,30 @@ export async function checkFile(value: unknown, label: string, allowPdf: boolean
   return { type, bytes };
 }
 
-/** Returns the checked files for this role, or a message. */
-export async function checkFiles(role: PublicRole, answers: Answers, form: FormData) {
+type FileRules = { maxMegabytes?: number; /** Files kept when no new one is sent. */ existing?: StoredFiles };
+
+/** Returns the checked files, or a message. */
+export async function checkFiles(fields: Field[], answers: Answers, form: FormData, rules: FileRules = {}) {
+  const { maxMegabytes = MAX_MEGABYTES, existing = {} } = rules;
   const files: CheckedFile[] = [];
-  for (const field of listFields(role)) {
+  for (const field of fields) {
     if (!isFile(field) || !isShown(field, answers)) continue;
     const value = form.get(field.name);
     const isEmpty = !(value instanceof File) || value.size === 0;
-    if (isEmpty && field.isOptional) continue;
-    const file = await checkFile(value, field.label, field.kind === "document");
+    if (isEmpty && (field.isOptional || existing[field.name])) continue;
+    const file = await checkFile(value, field.label, field.kind === "document", maxMegabytes);
     if (typeof file === "string") return file;
     files.push({ name: field.name, ...file });
   }
   return files;
 }
 
-export async function storeFiles(bucket: Bucket, files: CheckedFile[]) {
-  const folder = `members/${crypto.randomUUID()}`;
+/** Saves files under new random names. Only those in "public/" can be opened by everyone. */
+export async function storeFiles(bucket: Bucket, folder: "members" | "public", files: CheckedFile[]) {
   const stored: StoredFiles = {};
-  for (const { name, type } of files) stored[name] = { key: `${folder}/${name}`, type };
+  for (const { name, type } of files) {
+    stored[name] = { key: `${folder}/${crypto.randomUUID()}.${type.split("/")[1]}`, type };
+  }
   await Promise.all(files.map(({ name, type, bytes }) => {
     return bucket.put(stored[name].key, bytes, { httpMetadata: { contentType: type } });
   }));
@@ -76,8 +81,8 @@ export async function sendFile(bucket: Bucket, file: StoredFile, cacheControl: s
     "Content-Type": file.type,
     "Cache-Control": cacheControl,
     "X-Content-Type-Options": "nosniff",
-    "X-Robots-Tag": "noindex",
   });
+  if (!file.key.startsWith("public/")) headers.set("X-Robots-Tag", "noindex");
   // Chrome cannot show a PDF under this policy, and its PDF viewer is already isolated.
   if (file.type !== "application/pdf") headers.set("Content-Security-Policy", "default-src 'none'; sandbox");
   return new Response(object.body, { headers });

@@ -13,7 +13,8 @@
     "check": "node scripts/check-site.mjs",
     "dev:login": "STATIC_EXPORT=1 next build && npx wrangler@4.175.0 dev --port 8799",
     "check:login": "node --env-file=.dev.vars scripts/check-login.mjs",
-    "check:members": "node --env-file=.dev.vars scripts/check-members.mjs"
+    "check:members": "node --env-file=.dev.vars scripts/check-members.mjs",
+    "check:content": "node --env-file=.dev.vars scripts/check-content.mjs"
   },
   "dependencies": {
     "@neondatabase/serverless": "^1.2.2",

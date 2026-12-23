@@ -68,13 +68,17 @@ async function register(role, special = {}) {
   return overflow;
 }
 
-for (const role of publicRoles) {
+const childDob = `${new Date().getFullYear() - 12}-01-01`;
+const registrations = publicRoles.map(async (role) => {
   const overflow = await register(role, role === "archer" ? { viewport: { width: 360, height: 740 } } : {});
   check(`${role} registers in the browser`, overflow <= 0, `overflow ${overflow}`);
-}
-const childDob = `${new Date().getFullYear() - 12}-01-01`;
-await register("archer", { key: "child", dob: childDob, district: "Jorhat" });
-check("a child registers with a guardian, in another district", true);
+});
+registrations.push(
+  register("archer", { key: "child", dob: childDob, district: "Jorhat" }).then(() => {
+    check("a child registers with a guardian, in another district", true);
+  }),
+);
+await Promise.all(registrations);
 
 const findRow = async (key, role) => {
   const [row] = await sql`
@@ -152,6 +156,14 @@ const approved = await findRow("archer", "archer");
 check("the admin approves in the browser", approved.status === "active");
 check("approval gives a member ID", /^AAA-\d{5}$/.test(approved.member_id), approved.member_id);
 
+const listed = JSON.stringify(await get(`${BASE}/api/public-members`).then((r) => r.json()));
+check("approved archers are in the public list", listed.includes(approved.member_id));
+check("the public list has no private details", !/@|9876543210|2000-01-31/.test(listed));
+await post("/api/members", { id: child.id, decision: "active" }, { cookie: adminCookie });
+const relisted = await get(`${BASE}/api/public-members`).then((r) => r.json());
+const [{ member_id: childId }] = await sql`select member_id from user_roles where id = ${child.id}`;
+check("children are not in the public list", Boolean(childId) && !JSON.stringify(relisted).includes(childId));
+
 await decideInBrowser(adminPage, "coach", "Reject", "Certificate is not readable");
 const refused = await logIn(emailOf("coach"), PASSWORD);
 check("a rejected person sees the reason", refused.status === 403 && refused.message.includes("not readable"), refused.message);
@@ -200,9 +212,9 @@ await memberPage.getByText("Your password is changed").waitFor();
 check("the old password stops working", (await logIn(emailOf("archer"), PASSWORD)).status === 401);
 check("the new password works", (await logIn(emailOf("archer"), "second password")).status === 200);
 
-await memberPage.goto(`${BASE}/register`);
+await memberPage.goto(`${BASE}/register?add-role`);
 await memberPage.getByText("You are adding a role").waitFor();
-const second = await sendForm({ ...fan }, {}, (await memberPage.context().cookies()).map(({ name, value }) => `${name}=${value}`).join("; "));
+const second = await sendForm({ ...fan, isAddingRole: true }, {}, (await memberPage.context().cookies()).map(({ name, value }) => `${name}=${value}`).join("; "));
 check("a member can add a second role", second.status === 200 && Boolean(await findRow("archer", "fan")), second.status);
 
 const reset = await post("/api/member/password", { userId: archer.user_id }, { cookie: adminCookie }).then((r) => r.json());

@@ -1,9 +1,14 @@
-import { tickerItems } from "@/data/ticker";
+"use client";
 
-function TickerGroup({ isCopy = false }: { isCopy?: boolean }) {
+import { useContent } from "@/lib/site-content";
+import type { TickerItem } from "@/lib/types";
+
+type TickerGroupProps = { items: TickerItem[]; isCopy?: boolean };
+
+function TickerGroup({ items, isCopy = false }: TickerGroupProps) {
   return (
     <ul aria-hidden={isCopy} className="flex min-w-[100vw] shrink-0 items-center justify-around">
-      {tickerItems.map((item) => (
+      {items.map((item) => (
         <li key={item.text} className="flex items-center gap-1.5 pr-8 text-[15px]/[21px] whitespace-nowrap">
           <span aria-hidden>•</span>
           {item.isNew && <strong className="text-xs font-bold text-new-label">New :</strong>}
@@ -15,6 +20,7 @@ function TickerGroup({ isCopy = false }: { isCopy?: boolean }) {
 }
 
 export function NewsTicker() {
+  const { ticker } = useContent();
   return (
     <section
       aria-label="Latest notices"
@@ -22,8 +28,8 @@ export function NewsTicker() {
       className="marquee-window overflow-hidden bg-ticker py-2 text-ink"
     >
       <div className="marquee-track [--marquee-duration:45s]">
-        <TickerGroup />
-        <TickerGroup isCopy />
+        <TickerGroup items={ticker} />
+        <TickerGroup items={ticker} isCopy />
       </div>
     </section>
   );
