@@ -1,7 +1,25 @@
 import { site } from "@/data/site";
+import type { LegalSection } from "@/lib/types";
 
-/** Shown before every registration form. The association should check this wording. */
-export const terms = [
+/** Shown before every registration form and on /terms. The association should check this wording. */
+export const terms: LegalSection[] = [
+  {
+    title: "Who may register",
+    points: [
+      "Archers, coaches, team officials, technical officials, escorts and fans of archery in Assam may register.",
+      "A parent or guardian must fill in the form for anyone under 18.",
+      "Each person may have one account and one registration for each role. To add a role, log in and choose it there.",
+      "Never register as someone else, and do not share your password.",
+    ],
+  },
+  {
+    title: "Documents to have ready",
+    points: [
+      "A passport size photo and a photo of your signature.",
+      "An identity document, such as a masked Aadhaar card.",
+      "Proof of age and residence, and certificates, when the form of your role asks for them.",
+    ],
+  },
   {
     title: "Declaration from the applicant before filling in the form",
     points: [
@@ -27,6 +45,22 @@ export const terms = [
       "The association or your district association checks every registration. You can log in once it is approved.",
       "If something needs correction, the reason is shown when you log in, and you can register again.",
       "Approved members get a member ID and an ID card.",
+      "The association may refuse, suspend or end a registration that breaks its rules.",
+    ],
+  },
+  {
+    title: "Use of this website",
+    points: [
+      "Use the website only for its purpose. Do not try to open other people's details or disturb the service.",
+      "The website may sometimes be unavailable, and published lists and results may be corrected later.",
+      "As far as the law allows, the association is not responsible for loss caused by a fault of the website or by false information from a member.",
+    ],
+  },
+  {
+    title: "Changes and law",
+    points: [
+      "The association may change these terms. The current terms are always on this website.",
+      "The laws of India apply to these terms.",
     ],
   },
 ];

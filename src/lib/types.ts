@@ -106,3 +106,6 @@ export type CommitteeGroup = {
   post: string;
   members: { name: string; role?: string; image?: string }[];
 };
+
+/** One part of the terms or the privacy policy. */
+export type LegalSection = { title: string; points: string[] };
