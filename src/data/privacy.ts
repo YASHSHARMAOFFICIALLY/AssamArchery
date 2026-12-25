@@ -45,7 +45,7 @@ export const privacy: LegalSection[] = [
     points: [
       "Your registration and files are kept until the association deletes them. They are not deleted automatically.",
       "When a registration is deleted, its answers and files are removed at once. The database can be recovered for a few hours after that.",
-      "A list of what admins and officers did, with the name or member ID concerned, is kept to answer later questions.",
+      "A list of what admins and officers did is kept to answer later questions. After a deletion it no longer shows the name.",
     ],
   },
   {
