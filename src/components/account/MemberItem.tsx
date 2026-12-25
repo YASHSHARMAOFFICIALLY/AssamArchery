@@ -1,18 +1,23 @@
 "use client";
 
+import { User } from "lucide-react";
 import { useState } from "react";
 import { ConfirmButton } from "@/components/account/ConfirmButton";
-import { MemberEditForm } from "@/components/account/MemberEditForm";
+import { MemberDecisions } from "@/components/account/MemberDecisions";
 import { MemberDetails } from "@/components/account/MemberDetails";
-import type { Member, MemberRow, Status } from "@/components/account/types";
+import { MemberEditForm } from "@/components/account/MemberEditForm";
+import { useMember } from "@/components/account/queries";
+import { fileUrl, statusLabels } from "@/components/account/types";
+import type { MemberRow, Status } from "@/components/account/types";
 import { ActionButton, Message } from "@/components/account/ui";
-import { getJson, postJson } from "@/lib/api";
+import { postJson } from "@/lib/api";
 import { roleLabels } from "@/lib/roles";
 import { formatDate } from "@/lib/utils";
 
 type MemberItemProps = {
   row: MemberRow;
   isAdmin: boolean;
+  /** Called after every change, with what happened. */
   onDecided: (text: string) => void;
 };
 
@@ -22,150 +27,132 @@ const doneWords: Partial<Record<Status, string>> = {
   suspended: "suspended",
 };
 
-/** One person in the member list. Opens to show the full application and the decisions. */
-export function MemberItem({ row, isAdmin, onDecided }: MemberItemProps) {
-  const [member, setMember] = useState<Member | null>(null);
-  const [isOpen, setIsOpen] = useState(false);
-  const [reason, setReason] = useState("");
+function RowPhoto({ row }: { row: MemberRow }) {
+  const box = "size-14 shrink-0 rounded-[7px] border border-line";
+  if (!row.hasPhoto) return <User aria-hidden strokeWidth={1.25} className={`${box} p-2 text-muted`} />;
+  // eslint-disable-next-line @next/next/no-img-element -- a private file, not a site image
+  return <img src={fileUrl(row, "photo")} alt="" loading="lazy" className={`${box} object-cover`} />;
+}
+
+type ApplicationProps = MemberItemProps & { onClose: () => void };
+
+/** The whole registration, and what an officer or admin can do with it. */
+function Application({ row, isAdmin, onDecided, onClose }: ApplicationProps) {
+  const { data: member, error: loadError } = useMember(row.id);
   const [error, setError] = useState("");
   const [isEditing, setIsEditing] = useState(false);
   const [newPassword, setNewPassword] = useState("");
   const [isSaving, setIsSaving] = useState(false);
 
-  async function toggle() {
-    setIsOpen(!isOpen);
-    setIsEditing(false);
-    setError("");
-    // Loaded each time, because someone else may have changed this person meanwhile.
-    if (!isOpen) await loadMember();
-  }
-
-  async function loadMember() {
-    const { data, error: loadError } = await getJson<Member>(`/api/member?id=${row.id}`);
-    if (data) setMember(data);
-    else setError(loadError ?? "");
-  }
-
-  async function decide(decision: Status) {
+  async function send(path: string, body: object, success: string) {
     setIsSaving(true);
-    const result = await postJson("/api/members", { id: row.id, decision, reason });
+    const result = await postJson(path, body);
     setIsSaving(false);
-    if (result.error) setError(result.error);
-    else onDecided(`${row.fullName} was ${doneWords[decision]}.`);
+    if (result.error) {
+      setError(result.error);
+      return;
+    }
+    onDecided(success);
+    onClose();
   }
+
+  const decide = (decision: Status, reason: string) => {
+    return send("/api/members", { id: row.id, decision, reason }, `${row.fullName} was ${doneWords[decision]}.`);
+  };
+  const deleteMember = () => {
+    return send("/api/member/delete", { id: row.id }, `${row.fullName} was deleted.`);
+  };
 
   function handleSaved() {
     setIsEditing(false);
-    // Loaded again, so new documents are shown.
-    setMember(null);
-    loadMember();
     onDecided(`The details of ${row.fullName} were changed.`);
-  }
-
-  async function deleteMember() {
-    setIsSaving(true);
-    const result = await postJson("/api/member/delete", { id: row.id });
-    setIsSaving(false);
-    if (result.error) setError(result.error);
-    else onDecided(`${row.fullName} was deleted.`);
   }
 
   async function resetPassword() {
     if (!member) return;
-    const { data, error: resetError } = await postJson<{ password: string }>("/api/member/password", {
-      userId: member.userId,
-    });
-    setNewPassword(data?.password ?? "");
-    setError(resetError ?? "");
+    const result = await postJson<{ password: string }>("/api/member/password", { userId: member.userId });
+    setNewPassword(result.data?.password ?? "");
+    setError(result.error ?? "");
   }
 
   return (
+    <div className="mt-4 rounded-card bg-card-gray p-4">
+      {member && isEditing && (
+        <MemberEditForm member={member} onSaved={handleSaved} onCancel={() => setIsEditing(false)} />
+      )}
+      {member && !isEditing && (
+        <>
+          <MemberDetails member={member} />
+          {member.rejectReason && <p className="mt-3 text-sm text-body">Reason given: {member.rejectReason}</p>}
+          <div className="mt-4 flex flex-wrap gap-2">
+            <MemberDecisions key={row.status} row={row} isSaving={isSaving} onDecide={decide} />
+            {isAdmin && (
+              <>
+                <ActionButton
+                  look="plain"
+                  aria-label={`Change details of ${row.fullName}`}
+                  onClick={() => setIsEditing(true)}
+                >
+                  Change details
+                </ActionButton>
+                <ConfirmButton
+                  label="Reset password"
+                  confirmLabel="Yes, reset"
+                  subject={`of ${row.fullName}`}
+                  onConfirm={resetPassword}
+                />
+                <ConfirmButton
+                  label="Delete"
+                  confirmLabel="Yes, delete for good"
+                  subject={row.fullName}
+                  onConfirm={deleteMember}
+                />
+              </>
+            )}
+          </div>
+          {newPassword && (
+            <p className="mt-3 text-sm text-ink">
+              New password: <code className="font-semibold select-all">{newPassword}</code>. It is shown only
+              once. Give it to {row.fullName} yourself and ask them to change it.
+            </p>
+          )}
+        </>
+      )}
+      <Message text={error || loadError} isError />
+    </div>
+  );
+}
+
+/** One person in the member list. Opens to show the full application and the decisions. */
+export function MemberItem({ row, isAdmin, onDecided }: MemberItemProps) {
+  const [isOpen, setIsOpen] = useState(false);
+  const { fullName, email, role, status, memberId, category, district, dob, createdAt } = row;
+  const facts = [roleLabels[role], category, memberId, district && `${district} district`];
+  const dates = [dob && `Born ${formatDate(dob)}`, `Registered ${formatDate(createdAt)}`];
+
+  return (
     <li className="py-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="min-w-0 text-sm/[22px] text-body">
-          <p className="font-semibold wrap-anywhere text-ink">{row.fullName}</p>
-          <p className="wrap-anywhere">{row.email}</p>
-          <p>
-            {[roleLabels[row.role], row.district, row.memberId, formatDate(row.createdAt)].filter(Boolean).join(", ")}
+      <div className="flex flex-wrap items-center gap-3">
+        <RowPhoto row={row} />
+        <div className="min-w-0 flex-1 basis-52 text-sm/[21px] text-body">
+          <p className="font-semibold wrap-anywhere text-ink">
+            {fullName} <span className="font-normal text-body">({statusLabels[status]})</span>
           </p>
+          <p>{facts.filter(Boolean).join(", ")}</p>
+          <p>{dates.filter(Boolean).join(", ")}</p>
+          <p className="wrap-anywhere">{email}</p>
         </div>
         <ActionButton
           look="plain"
           aria-expanded={isOpen}
-          aria-label={`${isOpen ? "Close" : "Open"} ${row.fullName}`}
-          onClick={toggle}
+          aria-label={`${isOpen ? "Close" : "Open"} ${fullName}`}
+          onClick={() => setIsOpen(!isOpen)}
         >
           {isOpen ? "Close" : "Open"}
         </ActionButton>
       </div>
       {isOpen && (
-        <div className="mt-4 rounded-card bg-card-gray p-4">
-          {member && isEditing && (
-            <MemberEditForm member={member} onSaved={handleSaved} onCancel={() => setIsEditing(false)} />
-          )}
-          {member && !isEditing && (
-            <>
-              <MemberDetails member={member} />
-              {member.rejectReason && <p className="mt-3 text-sm text-body">Reason given: {member.rejectReason}</p>}
-              {row.status !== "rejected" && (
-                <label className="mt-4 block text-sm font-medium text-ink">
-                  Reason (needed to send back; the person will see it)
-                  <input
-                    value={reason}
-                    maxLength={300}
-                    onChange={(event) => setReason(event.target.value)}
-                    className="mt-1.5 block h-11 w-full rounded-lg border border-line bg-card px-3 text-base md:text-sm"
-                  />
-                </label>
-              )}
-              <div className="mt-4 flex flex-wrap gap-2">
-                {(row.status === "pending" || row.status === "suspended") && (
-                  <ActionButton disabled={isSaving} onClick={() => decide("active")}>
-                    {row.status === "pending" ? "Approve" : "Activate again"}
-                  </ActionButton>
-                )}
-                {row.status !== "rejected" && (
-                  <ActionButton look="danger" disabled={isSaving} onClick={() => decide("rejected")}>
-                    {row.status === "pending" ? "Reject" : "Send back for correction"}
-                  </ActionButton>
-                )}
-                {row.status === "active" && (
-                  <ActionButton look="danger" disabled={isSaving} onClick={() => decide("suspended")}>
-                    Suspend
-                  </ActionButton>
-                )}
-                {isAdmin && (
-                  <ActionButton look="plain" aria-label={`Change details of ${row.fullName}`} onClick={() => setIsEditing(true)}>
-                    Change details
-                  </ActionButton>
-                )}
-                {isAdmin && (
-                  <ConfirmButton
-                    label="Reset password"
-                    confirmLabel="Yes, reset"
-                    subject={`of ${row.fullName}`}
-                    onConfirm={resetPassword}
-                  />
-                )}
-                {isAdmin && (
-                  <ConfirmButton
-                    label="Delete"
-                    confirmLabel="Yes, delete for good"
-                    subject={row.fullName}
-                    onConfirm={deleteMember}
-                  />
-                )}
-              </div>
-              {newPassword && (
-                <p className="mt-3 text-sm text-ink">
-                  New password: <code className="font-semibold select-all">{newPassword}</code>. It is shown only
-                  once. Give it to {row.fullName} yourself and ask them to change it.
-                </p>
-              )}
-            </>
-          )}
-          <Message text={error} isError />
-        </div>
+        <Application row={row} isAdmin={isAdmin} onDecided={onDecided} onClose={() => setIsOpen(false)} />
       )}
     </li>
   );

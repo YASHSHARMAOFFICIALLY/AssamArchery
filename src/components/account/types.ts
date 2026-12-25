@@ -33,11 +33,14 @@ export type MemberRow = Omit<Membership, "rejectReason"> & {
   fullName: string;
   email: string;
   createdAt: string;
+  dob: string | null;
+  category: string | null;
+  hasPhoto: boolean;
   /** Changes with the files, so the browser never shows a photo that was replaced. */
   filesVersion: string;
 };
 
-export type Member = MemberRow & {
+export type Member = Omit<MemberRow, "dob" | "category" | "hasPhoto"> & {
   userId: string;
   details: Record<string, string | string[]>;
   files: string[];

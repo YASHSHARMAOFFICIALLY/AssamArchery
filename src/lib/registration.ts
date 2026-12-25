@@ -285,6 +285,14 @@ export const registrationForms: Record<PublicRole, Section[]> = {
   ],
 };
 
+/** The question that sorts the people of a role, for lists and filters. */
+const categoryNames = ["playingCategory", "events", "function", "level"];
+
+export function listCategories(role: PublicRole) {
+  const field = listFields(role).find(({ name }) => categoryNames.includes(name));
+  return field?.options ?? [];
+}
+
 /** What archers may change themselves, without a new approval. */
 const ownEditableNames = ["playingCategory", "photo"];
 

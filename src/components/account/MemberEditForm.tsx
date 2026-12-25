@@ -14,7 +14,10 @@ import type { Field, PublicRole } from "@/lib/registration";
 type MemberEditFormProps = { member: Member; onSaved: () => void; onCancel: () => void };
 
 /** Lets an admin correct every answer and replace every document of one registration. */
-export function MemberEditForm({ member, onSaved, onCancel }: MemberEditFormProps) {
+export function MemberEditForm({ member: latest, onSaved, onCancel }: MemberEditFormProps) {
+  // As it was when the form opened. A newer copy may arrive while someone types, and the server must
+  // still be told what the typed answers were based on.
+  const [member] = useState(latest);
   const role = member.role as PublicRole;
   const idPrefix = `${member.id}-`;
   // Only used to decide which follow-up questions to show.

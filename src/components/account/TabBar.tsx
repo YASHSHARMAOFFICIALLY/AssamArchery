@@ -8,7 +8,12 @@ export type Tab = {
   content: ReactNode;
 };
 
-type TabBarProps = { label: string; tabs: Tab[]; currentName: string; onChoose: (name: string) => void };
+type TabBarProps = {
+  label: string;
+  tabs: Omit<Tab, "content">[];
+  currentName: string;
+  onChoose: (name: string) => void;
+};
 
 export function TabBar({ label, tabs, currentName, onChoose }: TabBarProps) {
   return (

@@ -9,7 +9,14 @@ import type { SessionUser, Sql } from "./session.ts";
 export type Account = { fullName: string; email: string; password: string };
 export type Application = { role: PublicRole; answers: Answers; files: StoredFiles };
 export type Decision = "active" | "rejected" | "suspended";
-export type MemberFilter = { status: string; role: string; search: string };
+export type MemberFilter = {
+  /** Empty for every status. The same goes for the others. */
+  status: string;
+  role: string;
+  search: string;
+  gender: string;
+  category: string;
+};
 
 const PAGE_SIZE = 25;
 const publicRoleList: string[] = [...publicRoles];
@@ -105,7 +112,11 @@ function matchMembers(sql: Sql, user: SessionUser, filter: MemberFilter) {
     join users on users.id = user_roles.user_id
     left join district_associations on district_associations.id = user_roles.district_association_id
     where user_roles.role = any(${publicRoleList}::text[])
-      and user_roles.status = ${filter.status}
+      and (${filter.status} = '' or user_roles.status = ${filter.status})
+      and (${filter.gender} = '' or user_roles.details->>'gender' = ${filter.gender})
+      and (${filter.category} = '' or ${filter.category} in (
+        user_roles.details->>'playingCategory', user_roles.details->>'level', user_roles.details->>'function'
+      ) or user_roles.details->'events' @> to_jsonb(${filter.category}::text))
       and (${filter.role} = '' or user_roles.role = ${filter.role})
       and (${districtId}::uuid is null or user_roles.district_association_id = ${districtId})
       and (users.full_name ilike ${pattern} or users.email ilike ${pattern} or user_roles.member_id ilike ${pattern})
@@ -116,12 +127,42 @@ export async function listMembers(sql: Sql, user: SessionUser, filter: MemberFil
   const rows = await sql`
     select user_roles.id, users.full_name as "fullName", users.email, user_roles.role, user_roles.status,
       user_roles.member_id as "memberId", user_roles.created_at as "createdAt",
-      district_associations.name as district, count(*) over ()::int as total
+      district_associations.name as district, user_roles.details->>'dob' as dob,
+      coalesce(
+        user_roles.details->>'playingCategory', user_roles.details->>'level', user_roles.details->>'function',
+        (
+          select string_agg(event, ', ')
+          from jsonb_array_elements_text(user_roles.details->'events') as event
+        )
+      ) as category,
+      user_roles.files ? 'photo' as "hasPhoto", left(md5(user_roles.files::text), 8) as "filesVersion",
+      count(*) over ()::int as total
     ${matchMembers(sql, user, filter)}
     order by user_roles.created_at desc
     limit ${PAGE_SIZE} offset ${(page - 1) * PAGE_SIZE}
   `;
   return { members: rows, total: rows[0]?.total ?? 0, pageSize: PAGE_SIZE };
+}
+
+/** How many people each role has, and how many wait for approval. */
+export async function countMembers(sql: Sql, user: SessionUser) {
+  const { districtId } = readScope(user);
+  const [roles, [tournaments]] = await Promise.all([
+    sql`
+      select role, count(*) filter (where status = 'active')::int as approved,
+        count(*) filter (where status = 'pending')::int as pending
+      from user_roles
+      where role = any(${publicRoleList}::text[])
+        and (${districtId}::uuid is null or district_association_id = ${districtId})
+      group by role
+    `,
+    sql`
+      select count(*)::int as total,
+        count(*) filter (where entry_deadline >= (now() at time zone 'Asia/Kolkata')::date)::int as open
+      from tournaments
+    `,
+  ]);
+  return { roles, tournaments };
 }
 
 /** Everyone who fits the filter, with contact details. Identity numbers and files are left out on purpose. */

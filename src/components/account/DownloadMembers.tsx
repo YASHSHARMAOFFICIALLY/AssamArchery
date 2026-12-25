@@ -37,7 +37,7 @@ function toRow(member: MemberDetail) {
 }
 
 type DownloadMembersProps = {
-  filter: { status: string; role: string; search: string };
+  filter: { status: string; role: string; search: string; gender: string; category: string };
   onMessage: (message: { text: string; isError: boolean }) => void;
 };
 

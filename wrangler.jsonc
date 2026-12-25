@@ -14,9 +14,9 @@
   "triggers": { "crons": ["30 20 * * *"] },
   // Private storage for registration documents. Only the worker can read it.
   "r2_buckets": [{ "binding": "FILES", "bucket_name": "archery-assam-files" }],
-  // Requests allowed per minute, counted roughly. worker/attempts.ts keeps the exact count.
+  // Requests allowed per minute, counted roughly. A page of the member list has 25 photos. worker/attempts.ts keeps the exact count.
   "ratelimits": [
-    { "name": "REQUEST_LIMIT", "namespace_id": "71001", "simple": { "limit": 200, "period": 60 } },
+    { "name": "REQUEST_LIMIT", "namespace_id": "71001", "simple": { "limit": 400, "period": 60 } },
     { "name": "LOGIN_LIMIT_BY_NETWORK", "namespace_id": "71002", "simple": { "limit": 30, "period": 60 } },
     { "name": "LOGIN_LIMIT_BY_ACCOUNT", "namespace_id": "71004", "simple": { "limit": 30, "period": 60 } }
   ],

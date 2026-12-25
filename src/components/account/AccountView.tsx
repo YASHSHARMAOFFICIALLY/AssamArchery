@@ -11,6 +11,7 @@ import { MembersPanel } from "@/components/account/MembersPanel";
 import { MemberHome } from "@/components/account/MemberHome";
 import { MyEntries } from "@/components/account/MyEntries";
 import { MyRoles } from "@/components/account/MyRoles";
+import { OfficeOverview } from "@/components/account/OfficeOverview";
 import { useMe } from "@/components/account/queries";
 import { TabBar } from "@/components/account/TabBar";
 import type { Tab } from "@/components/account/TabBar";
@@ -19,13 +20,28 @@ import { TournamentsPanel } from "@/components/account/TournamentsPanel";
 import { ActionButton, Message } from "@/components/account/ui";
 import { site } from "@/data/site";
 import { postJson } from "@/lib/api";
+import type { PublicRole } from "@/lib/registration";
 import { roleLabels } from "@/lib/roles";
 
+const HOME = "Home";
+const MEMBERS = "Members";
+
+type OfficeActions = {
+  /** The role whose list is open, or empty for all. */
+  role: PublicRole | "";
+  openRole: (role: PublicRole) => void;
+  openTab: (name: string) => void;
+};
+
 /** The tabs of an admin or a district officer. The server checks every action again. */
-function listOfficeTabs(me: Me) {
+function listOfficeTabs(me: Me, { role, openRole, openTab }: OfficeActions) {
   const isAdmin = me.roles.includes("admin");
   const tabs: Tab[] = [
-    { name: "Members", content: <MembersPanel isAdmin={isAdmin} /> },
+    {
+      name: HOME,
+      content: <OfficeOverview onOpenRole={openRole} onOpenTournaments={() => openTab("Tournaments")} />,
+    },
+    { name: MEMBERS, content: <MembersPanel key={role} isAdmin={isAdmin} firstRole={role} /> },
     { name: "Tournaments", content: <TournamentsPanel isAdmin={isAdmin} /> },
   ];
   if (isAdmin) {
@@ -47,11 +63,23 @@ function listOfficeTabs(me: Me) {
 }
 
 function OfficeHome({ me }: { me: Me }) {
-  const [tabName, setTabName] = useState("Members");
-  const tabs = listOfficeTabs(me);
+  const [tabName, setTabName] = useState(HOME);
+  const [role, setRole] = useState<PublicRole | "">("");
+
+  function openTab(name: string) {
+    setTabName(name);
+    // The tab itself shows everyone. Only a tile chooses a role.
+    setRole("");
+  }
+  function openRole(chosen: PublicRole) {
+    setTabName(MEMBERS);
+    setRole(chosen);
+  }
+
+  const tabs = listOfficeTabs(me, { role, openRole, openTab });
   return (
     <>
-      <TabBar label="Account" tabs={tabs} currentName={tabName} onChoose={setTabName} />
+      <TabBar label="Account" tabs={tabs} currentName={tabName} onChoose={openTab} />
       {tabs.find(({ name }) => name === tabName)?.content}
     </>
   );
