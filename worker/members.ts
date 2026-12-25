@@ -138,7 +138,7 @@ export async function listMembers(sql: Sql, user: SessionUser, filter: MemberFil
       user_roles.files ? 'photo' as "hasPhoto", left(md5(user_roles.files::text), 8) as "filesVersion",
       count(*) over ()::int as total
     ${matchMembers(sql, user, filter)}
-    order by user_roles.created_at desc
+    order by user_roles.created_at desc, user_roles.id
     limit ${PAGE_SIZE} offset ${(page - 1) * PAGE_SIZE}
   `;
   return { members: rows, total: rows[0]?.total ?? 0, pageSize: PAGE_SIZE };
