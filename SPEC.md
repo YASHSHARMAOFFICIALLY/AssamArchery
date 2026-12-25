@@ -1,3 +1,6 @@
+> **Finished history.** This was the order for the first landing page. The site has changed since. For how it works
+> now, read `README.md` and `docs/rendering.md`; for open work, `docs/build-plan.md`.
+
 # Assam Archery - Claude build spec, Phase 1 landing page
 
 How to use: save/copy this file into your new archery-website folder as SPEC.md, then tell Claude: "Read SPEC.md and build it. Do not ask questions."

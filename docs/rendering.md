@@ -20,6 +20,11 @@ arrives, and where nothing is published, pages show what is in `src/data`.
 | `/forgot-password` | static page with the office email |
 | `/register` | static page, moved to `https` like `/login`; the form calls `/api/register` |
 | `/account` | static page; the worker sends signed-out visitors to `/login`. Data is loaded in the browser |
-| `/account/card?id=...` | the same, for a printable ID card |
+| `/privacy-policy`, `/terms` | `src/data/privacy.ts`, `src/data/terms.ts` |
+| `/sitemap.xml`, `/robots.txt` | written during the build from `navigation.ts` and `site.ts` |
+
+Inside `/account` everything is one page with tabs. TanStack Query keeps what was loaded, so going back to a tab
+shows it at once. The ID card and the full profile open in a window and are printed or saved as a PDF by the
+browser. They have no address of their own.
 
 Add a row here for every new route.

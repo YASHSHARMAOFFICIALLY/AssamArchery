@@ -71,13 +71,20 @@ stay private until an admin presses Show on website, and then appear on the Resu
 |---|---|
 | Admin | approve, reject and suspend anyone who registered, reset passwords, change or delete any registration and its documents, download member lists, publish content, create district logins and tournaments, enter and publish results, see all entries and the activity list |
 | District officer | approve, suspend, download and enter members of their own district, send travel details |
-| Member | see events, news and their next tournament, open their ID card, see their tournaments, results and details, add another role, change their password |
+| Member | see their details, registration form, tournaments, results, events and news, download their ID card and full profile, add another role or switch between roles, change their password. An approved archer can also change their own photo and playing category |
 
 Only an admin can end a suspension that an admin made. An entry in a tournament stays with the district that
 made it, even if the archer moves to another district later.
 
+The first screen of an admin or officer counts the members of each role and those who wait. Each number opens
+its list. Approving, rejecting and suspending always ask once more.
+
 `/register` shows the roles, and each role has its own form, such as `/register/team-official`. The terms
-shown before a form are in `src/data/terms.ts`.
+shown before a form, and on `/terms`, are in `src/data/terms.ts`. The privacy policy is in `src/data/privacy.ts`.
+Both say "Draft" until the association approves them: then remove that line in `src/components/shared/LegalPage.tsx`.
+
+The form of a further role starts with the answers and files the person already gave. Each role gets its own copy
+of the files, so deleting one role never takes a file from another.
 
 The questions of each registration form are in `src/lib/registration.ts`. The form and the server both use
 that list. Uploaded documents are in the private R2 bucket `archery-assam-files` under `members/`; only the
@@ -119,6 +126,49 @@ node --env-file=.prod.vars scripts/create-user.mjs --email person@example.com --
 ```
 
 The top of `scripts/create-user.mjs` shows how to add an account.
+
+The logged-in area loads its data through TanStack Query (`src/components/account/queries.ts`). After a change,
+call `useRefresh` so every open list shows it. Public pages do not use it: they read one shared file.
+
+## Checks on GitHub
+
+`.github/workflows/checks.yml` runs types, lint, unit tests and the build on every push. It has no passwords, so
+the checks with accounts run only on your own computer and in `npm run release`.
+
+## Backups
+
+The database is Neon project `archery-assam`. On the current free plan Neon keeps **6 hours** of history and one
+manual snapshot. There was no snapshot on 26 December 2026. A mistake found the next day cannot be undone.
+
+Take a snapshot before every release: Neon Console, the live branch, Backup & Restore, Create snapshot. The free
+plan holds one, so delete the older one first.
+
+To go back to an earlier time:
+
+1. Open the Neon Console, choose the live branch, then Backup & Restore.
+2. Choose a time in the last 6 hours, or the snapshot. Press Preview data and look at `users` and `user_roles`.
+3. Press Restore. This replaces **everything** in that branch, so later registrations are lost. Neon keeps the
+   state from before as a branch named `..._old_...`.
+4. The address of the database stays the same, so nothing must be deployed. Log in and check a member.
+5. Save any member or content once as an admin, so the public lists are written again. They are also written
+   every night.
+
+Uploaded files are in the R2 bucket `archery-assam-files`. They have **no second copy**, and restoring the
+database does not bring back a deleted file.
+
+Proposed, not built:
+
+- Neon's paid plan, for longer history and automatic daily snapshots.
+- A second private bucket. The nightly job copies files that are missing there. File names are never used twice,
+  so nothing is overwritten. When a member is deleted, their copy must be deleted too, for example after 30 days.
+
+## Finding out about failures
+
+Errors are in the Cloudflare dashboard: Workers, `archery-association-of-assam`, Logs. Nobody is told about them.
+
+Proposed, not built: a GitHub workflow that opens the home page, `/login` and `/api/content` of the live site
+every hour. GitHub sends an email when it fails. It needs no new account and no password. It notices a site that is
+down, not a single failed request.
 
 ## Put it online (Cloudflare)
 
