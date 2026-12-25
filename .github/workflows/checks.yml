@@ -1,0 +1,22 @@
+# Runs on every push. It needs no passwords and no database.
+name: Checks
+on: push
+permissions:
+  contents: read
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      # Next writes next-env.d.ts and the types of the pages, which Git ignores.
+      - run: npx next typegen
+      - run: npx tsc --noEmit
+      - run: npm run lint
+      - run: npm test
+      - run: STATIC_EXPORT=1 npm run build
