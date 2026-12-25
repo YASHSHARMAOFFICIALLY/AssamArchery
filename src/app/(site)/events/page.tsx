@@ -3,7 +3,10 @@ import { UpcomingEvents } from "@/components/home/UpcomingEvents";
 import { PageBanner } from "@/components/layout/PageBanner";
 import { EmptyMessage } from "@/components/shared/EmptyMessage";
 
-export const metadata: Metadata = { title: "Events" };
+export const metadata: Metadata = {
+  title: "Events",
+  description: "Coming and past archery events in Assam.",
+};
 
 export default function Page() {
   return (

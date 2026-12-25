@@ -64,9 +64,8 @@ export const metadata: Metadata = {
   openGraph: {
     type: "website",
     siteName: site.name,
-    title: site.name,
-    description: site.about,
-    images: [{ url: site.logo, width: 320, height: 320, alt: `${site.name} logo` }],
+    // The title and description of each page are used here too.
+    images: [{ url: "/images/logo/preview.png", width: 1200, height: 630, alt: site.name }],
   },
 };
 

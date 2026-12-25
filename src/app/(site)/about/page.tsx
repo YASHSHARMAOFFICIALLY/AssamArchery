@@ -5,7 +5,10 @@ import { Container } from "@/components/ui/Container";
 import { OfficeAddress, OfficeEmail } from "@/components/shared/OfficeContact";
 import { site } from "@/data/site";
 
-export const metadata: Metadata = { title: "About Us" };
+export const metadata: Metadata = {
+  title: "About Us",
+  description: "Affiliations, registration number, office address and email of the association.",
+};
 
 const details = [
   { label: "Affiliated to", value: site.affiliations.join(", ") },

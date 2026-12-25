@@ -3,7 +3,10 @@ import { LatestNews } from "@/components/home/LatestNews";
 import { PageBanner } from "@/components/layout/PageBanner";
 import { EmptyMessage } from "@/components/shared/EmptyMessage";
 
-export const metadata: Metadata = { title: "News" };
+export const metadata: Metadata = {
+  title: "News",
+  description: "News from the association.",
+};
 
 export default function Page() {
   return (

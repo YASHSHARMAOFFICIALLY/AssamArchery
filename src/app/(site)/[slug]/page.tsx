@@ -4,6 +4,7 @@ import { PublicMembersPage } from "@/components/shared/PublicMembersPage";
 import { ResultsPage } from "@/components/shared/ResultsPage";
 import { TeamPage } from "@/components/shared/TeamPage";
 import { complianceLinks, publishedPages } from "@/data/navigation";
+import { site } from "@/data/site";
 
 type PageProps = {
   params: Promise<{ slug: string }>;
@@ -18,7 +19,8 @@ export function generateStaticParams() {
 
 export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
   const { slug } = await params;
-  return { title: publishedPages[slug] };
+  const title = publishedPages[slug];
+  return { title, description: `${title} of the ${site.name}.` };
 }
 
 // Each page says "Coming soon" until the association publishes something for it.

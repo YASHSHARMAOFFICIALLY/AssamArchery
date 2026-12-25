@@ -2,7 +2,10 @@ import type { Metadata } from "next";
 import { PageBanner } from "@/components/layout/PageBanner";
 import { AchievementsPage } from "@/components/shared/AchievementsPage";
 
-export const metadata: Metadata = { title: "Achievements" };
+export const metadata: Metadata = {
+  title: "Achievements",
+  description: "Medals and awards won by archers of Assam.",
+};
 
 export default function Page() {
   return (

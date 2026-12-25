@@ -144,6 +144,21 @@ async function checkWidths(browser) {
   }
 }
 
+/** Search engines read these two files. Every address in the sitemap must open. */
+async function checkSitemap() {
+  const robots = await fetch(`${BASE}/robots.txt`).then((r) => r.text());
+  check("robots.txt keeps accounts out and names the sitemap", /Disallow: \/account[^]*Sitemap: .*\/sitemap\.xml/.test(robots), robots);
+  const sitemap = await fetch(`${BASE}/sitemap.xml`).then((r) => r.text());
+  const paths = [...sitemap.matchAll(/<loc>(.*?)<\/loc>/g)].map(([, address]) => new URL(address).pathname);
+  check("the sitemap lists the public pages", paths.length > 25 && paths.includes("/privacy-policy"), paths.length);
+  for (const path of paths) {
+    const { status } = await fetch(BASE + path);
+    check(`${path} in the sitemap opens`, status === 200, status);
+  }
+  const page = await fetch(`${BASE}/terms`).then((r) => r.text());
+  check("a shared page shows its own title", /og:title" content="Terms/.test(page));
+}
+
 async function checkMobileMenu(browser) {
   const page = await openPage(browser, { viewport: { width: 390, height: 844 } });
   await page.goto(BASE);
@@ -318,7 +333,7 @@ try {
   check("unknown address is 404", missing.status === 404, missing.status);
 
   const jobs = routes.flatMap((route) => [390, 1440].map((width) => () => checkRoute(browser, route, width)));
-  jobs.push(() => checkWidths(browser), () => checkMobileMenu(browser), () => checkHomepage(browser), () => checkHttps(browser));
+  jobs.push(checkSitemap, () => checkWidths(browser), () => checkMobileMenu(browser), () => checkHomepage(browser), () => checkHttps(browser));
   async function worker() {
     while (jobs.length > 0) await jobs.pop()();
   }
