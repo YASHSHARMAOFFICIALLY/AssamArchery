@@ -6,9 +6,11 @@ import type { FormEvent } from "react";
 import { PasswordInput } from "@/components/auth/PasswordInput";
 import { Input } from "@/components/ui/Input";
 import { postJson } from "@/lib/api";
+import { roleSlug } from "@/lib/roles";
 
 export function LoginForm() {
   const [error, setError] = useState("");
+  const [rejectedRole, setRejectedRole] = useState("");
   const [isSending, setIsSending] = useState(false);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -18,8 +20,9 @@ export function LoginForm() {
     setError("");
 
     const result = await postJson("/api/login", Object.fromEntries(form));
-    if (result.error) {
+    if (result.error !== undefined) {
       setError(result.error);
+      setRejectedRole(result.rejectedRole ?? "");
       setIsSending(false);
       return;
     }
@@ -59,6 +62,14 @@ export function LoginForm() {
       <p role="alert" className="min-h-6 text-sm text-brand-red-dark">
         {error}
       </p>
+      {rejectedRole && (
+        <Link
+          href={`/register/${roleSlug(rejectedRole)}`}
+          className="inline-flex min-h-11 items-center text-sm font-semibold text-brand-red-dark underline"
+        >
+          Register again
+        </Link>
+      )}
       <button
         type="submit"
         disabled={isSending}

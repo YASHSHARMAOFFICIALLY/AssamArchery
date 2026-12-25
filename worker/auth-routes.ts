@@ -10,17 +10,22 @@ import { listOwnEntries } from "./tournaments.ts";
 // Per network, every 15 minutes.
 const MAX_LOGIN_TRIES = 8;
 
-type RoleStatus = { status: string; reason: string | null };
+type RoleStatus = { role: string; status: string; reason: string | null };
 
 /** Shown only after a correct password, so it reveals nothing to strangers. */
 function explainInactive(roles: RoleStatus[]) {
-  if (roles.some(({ status }) => status === "pending")) return "Your account is waiting for approval.";
+  if (roles.some(({ status }) => status === "pending")) {
+    return { message: "Your account is waiting for approval. You can log in once the association has checked it." };
+  }
   // registerAccount in members.ts accepts a new form only if every role was sent back.
   const isAllRejected = roles.length > 0 && roles.every(({ status }) => status === "rejected");
   const shown = isAllRejected ? roles[0] : roles.find(({ status }) => status === "suspended");
   const reason = shown?.reason ? ` Reason: ${shown.reason}` : "";
-  if (!isAllRejected) return `Your account is not active.${reason} Please contact the association.`;
-  return `Your registration needs a correction.${reason} You can register again with the same email and password.`;
+  if (!isAllRejected) return { message: `Your account is not active.${reason} Please contact the association.` };
+  return {
+    message: `Your registration needs a correction.${reason} You can register again with the same email and password.`,
+    rejectedRole: roles[0].role,
+  };
 }
 
 const logIn: Handler = async ({ request, env, sql }) => {
@@ -34,7 +39,7 @@ const logIn: Handler = async ({ request, env, sql }) => {
   const rows = await sql`
     select users.id, users.password_hash,
       coalesce(
-        json_agg(json_build_object('status', user_roles.status, 'reason', user_roles.reject_reason))
+        json_agg(json_build_object('role', user_roles.role, 'status', user_roles.status, 'reason', user_roles.reject_reason))
           filter (where user_roles.id is not null),
         '[]'
       ) as roles
@@ -56,7 +61,7 @@ const logIn: Handler = async ({ request, env, sql }) => {
   if (!isCorrect) return refuse(401, "Email, username or password is incorrect.");
   await clearAttempts(sql, attemptKey);
   const roles: RoleStatus[] = user.roles;
-  if (!roles.some(({ status }) => status === "active")) return refuse(403, explainInactive(roles));
+  if (!roles.some(({ status }) => status === "active")) return reply(403, explainInactive(roles));
 
   const cookie = await createSession(sql, request, user.id);
   return reply(200, { ok: true }, { "Set-Cookie": cookie });

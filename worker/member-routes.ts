@@ -4,12 +4,13 @@ import { listActivity, recordActivity } from "./activity.ts";
 import { checkAnswers } from "./answers.ts";
 import { isOverAttempts } from "./attempts.ts";
 import { publishMembers } from "./content.ts";
-import { checkFiles, deleteFiles, keepFiles, listDropped, sendFile, storeFiles } from "./files.ts";
+import { checkFiles, deleteFiles, keepFiles, listDropped, readStored, sendFile, storeFiles } from "./files.ts";
 import type { Bucket, StoredFiles } from "./files.ts";
 import { anyone, forUsers, isAdmin, LOCKED, refuse, reply } from "./http.ts";
 import type { Handler, Routes } from "./http.ts";
+import { listOwnRecords, mergeKnown, pickReused } from "./known.ts";
 import {
-  addRole, canManageMembers, changeMember, changeOwnArcher, createDistrictAccount, decide, deleteMember, exportMembers, findMember,
+  addRole, canManageMembers, changeMember, changeOwnArcher, countMembers, createDistrictAccount, decide, deleteMember, exportMembers, findMember,
   findRejectedFiles, listDistrictAccounts, listMembers, registerAccount, resetPassword,
 } from "./members.ts";
 import type { Application, Decision, MemberFilter } from "./members.ts";
@@ -24,16 +25,47 @@ import type { Role } from "../src/lib/roles.ts";
 
 // Per network, every 15 minutes. A club may register many people from one place.
 const MAX_REGISTRATIONS = 20;
-const statuses = ["pending", "active", "rejected", "suspended"];
+const statuses = ["latest", "pending", "active", "rejected", "suspended"];
 
-async function readApplication(role: PublicRole, data: Record<string, unknown>, form: FormData) {
+type ApplicationForm = { role: PublicRole; data: Record<string, unknown>; form: FormData };
+
+/** Returns the checked answers and files, or a message. "reused" are the person's own older files. */
+async function readApplication(bucket: Bucket, { role, data, form }: ApplicationForm, reused: StoredFiles) {
   if (data.hasConsent !== true) return "Please agree to how your details are used.";
-  const answers = checkAnswers(listFields(role), data);
+  const fields = listFields(role);
+  const answers = checkAnswers(fields, data);
   if (typeof answers === "string") return answers;
-  const files = await checkFiles(listFields(role), answers, form);
+  const files = await checkFiles(fields, answers, form, { existing: reused });
   if (typeof files === "string") return files;
-  return { answers: { ...answers, consentAt: new Date().toISOString() }, files };
+
+  const isNeeded = ({ name }: { name: string }) => {
+    return Object.hasOwn(reused, name) && !files.some((file) => file.name === name);
+  };
+  const needed = fields.filter((field) => isShown(field, answers)).filter(isNeeded);
+  // Each role gets its own copy, so deleting one role never takes a file from another.
+  const copies = await readStored(bucket, Object.fromEntries(needed.map(({ name }) => [name, reused[name]])));
+  if (!copies) return "A saved file is no longer there. Please choose your files again.";
+  return { answers: { ...answers, consentAt: new Date().toISOString() }, files: [...files, ...copies] };
 }
+
+/** What a signed-in person already told us, to fill in the form of another role. */
+const showKnown = forUsers(anyone, async ({ url, sql }, user) => {
+  const role = readRole(url.searchParams.get("role"));
+  if (!role) return refuse(400, "Choose a role.");
+  const records = await listOwnRecords(sql, user.id, role);
+  const same = records.find((record) => record.role === role);
+  const { answers, files } = mergeKnown(listFields(role), records);
+  const shownFiles = Object.entries(files).map(([name, { recordId, filesVersion }]) => {
+    return [name, { id: recordId, filesVersion }];
+  });
+  return reply(200, {
+    fullName: user.fullName,
+    status: same?.status ?? null,
+    rejectReason: same?.rejectReason ?? null,
+    answers,
+    files: Object.fromEntries(shownFiles),
+  });
+});
 
 /** Registers a new person, or adds a role to the person who is signed in. */
 const register: Handler = async ({ request, env, sql }) => {
@@ -51,7 +83,9 @@ const register: Handler = async ({ request, env, sql }) => {
   if (isAddingRole && !user) return refuse(401, "Please log in again.");
   const account = user ? null : readAccount(body.data);
   if (typeof account === "string") return refuse(400, account);
-  const checked = await readApplication(role, body.data, body.form);
+  const known = user ? mergeKnown(listFields(role), await listOwnRecords(sql, user.id, role)).files : {};
+  const reused = pickReused(known, body.data.reusedFiles);
+  const checked = await readApplication(env.FILES, { role, ...body }, reused);
   if (typeof checked === "string") return refuse(400, checked);
 
   const applicant = { userId: user?.id ?? null, email: account?.email ?? null };
@@ -75,9 +109,11 @@ function readFilter(fields: Record<string, unknown>): MemberFilter | null {
   const status = statuses.find((name) => name === (fields.status ?? "pending"));
   if (!status) return null;
   return {
-    status,
+    status: status === "latest" ? "" : status,
     role: readRole(fields.role) ?? "",
     search: cleanLine(fields.search, 100) ?? "",
+    gender: cleanLine(fields.gender, 100) ?? "",
+    category: cleanLine(fields.category, 100) ?? "",
   };
 }
 
@@ -87,6 +123,10 @@ const showMembers = forUsers(canManageMembers, async ({ url, sql }, user) => {
   if (!filter) return refuse(400, "Unknown status.");
   const page = Math.min(Math.max(Math.trunc(Number(query.page)) || 1, 1), 1000);
   return reply(200, await listMembers(sql, user, filter, page));
+});
+
+const showSummary = forUsers(canManageMembers, async ({ sql }, user) => {
+  return reply(200, await countMembers(sql, user));
 });
 
 /** A POST, because each download of personal details is recorded. */
@@ -305,7 +345,9 @@ const showActivity = forUsers(isAdmin, async ({ sql }) => {
 
 export const memberRoutes: Routes = {
   "POST /api/register": register,
+  "GET /api/known": showKnown,
   "GET /api/members": showMembers,
+  "GET /api/members/summary": showSummary,
   "POST /api/members": decideMember,
   "POST /api/members/download": downloadMembers,
   "GET /api/member": showMember,

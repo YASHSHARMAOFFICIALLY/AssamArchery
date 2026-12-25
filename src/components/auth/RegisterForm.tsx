@@ -4,17 +4,30 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
+import { fileUrl } from "@/components/account/types";
+import type { Member, Status } from "@/components/account/types";
 import { PasswordInput } from "@/components/auth/PasswordInput";
 import { TermsDialog } from "@/components/auth/TermsDialog";
 import { readRegistration } from "@/components/auth/read-registration";
 import { useAddRoleSuffix } from "@/components/auth/use-adding-role";
-import { FormField } from "@/components/ui/FormField";
+import { FormField, REMOVED_FILES } from "@/components/ui/FormField";
 import { Input } from "@/components/ui/Input";
 import { getJson, postForm } from "@/lib/api";
-import { isFile, isShown, registrationForms } from "@/lib/registration";
-import type { Field, PublicRole, Section } from "@/lib/registration";
+import { isFile, isShown, listFields, registrationForms } from "@/lib/registration";
+import type { Answers, Field, PublicRole, Section } from "@/lib/registration";
 import { MIN_PASSWORD_LENGTH } from "@/lib/roles";
 import { cn } from "@/lib/utils";
+
+type SavedFile = Pick<Member, "id" | "filesVersion">;
+
+/** What the member already told us in another role, or in a registration that was sent back. */
+type Known = {
+  fullName: string;
+  status: Status | null;
+  rejectReason: string | null;
+  answers: Answers;
+  files: Record<string, SavedFile>;
+};
 
 /** Shares of a row after its 16px gaps. The tenth of a pixel keeps rounding from breaking the row. */
 const widths = {
@@ -77,9 +90,42 @@ type FormSectionProps = {
   typed: Record<string, unknown>;
   /** Asks for the name, email and password too. */
   hasLogin: boolean;
+  known?: Known;
 };
 
-function FormSection({ section, role, typed, hasLogin }: FormSectionProps) {
+/** A saved document fits only while its kind stays the same. */
+const kindOfDocument: Record<string, string> = {
+  identityFront: "identityType",
+  identityBack: "identityType",
+  ageProof: "ageProofType",
+  residenceProof: "residenceProofType",
+};
+
+/** The saved file for this question, if it can be used again. */
+function findSavedFile(known: Known | undefined, name: string, typed: Record<string, unknown>) {
+  const kind = kindOfDocument[name];
+  if (kind && typed[kind] !== known?.answers[kind]) return undefined;
+  return known?.files[name];
+}
+
+function UploadCell({ field, savedFile }: { field: Field; savedFile?: SavedFile }) {
+  return (
+    <div>
+      <FormField field={field} value={savedFile && "saved"} />
+      {savedFile && (
+        <p className="mt-1 text-xs/[18px] text-body">
+          Your{" "}
+          <a href={fileUrl(savedFile, field.name)} target="_blank" rel="noreferrer" className="text-primary underline">
+            saved file<span className="sr-only"> for {field.label}</span>
+          </a>{" "}
+          is used unless you choose a new one.
+        </p>
+      )}
+    </div>
+  );
+}
+
+function FormSection({ section, role, typed, hasLogin, known }: FormSectionProps) {
   const shown = section.fields.filter((field) => isShown(field, typed));
   const questions = shown.filter((field) => !isFile(field));
   const uploads = shown.filter(isFile);
@@ -87,7 +133,7 @@ function FormSection({ section, role, typed, hasLogin }: FormSectionProps) {
 
   const drawQuestion = (field: Field) => (
     <Cell key={field.name} width={widthOf(field)}>
-      <FormField field={field} />
+      <FormField field={field} value={known?.answers[field.name]} />
     </Cell>
   );
 
@@ -117,7 +163,7 @@ function FormSection({ section, role, typed, hasLogin }: FormSectionProps) {
         {uploads.length > 0 && (
           <div className="grid items-start gap-4 md:grid-cols-2 lg:grid-cols-4">
             {uploads.map((field) => (
-              <FormField key={field.name} field={field} />
+              <UploadCell key={field.name} field={field} savedFile={findSavedFile(known, field.name, typed)} />
             ))}
           </div>
         )}
@@ -158,20 +204,29 @@ function DoneMessage({ isMember }: { isMember: boolean }) {
   );
 }
 
-export function RegisterForm({ role }: { role: PublicRole }) {
+type ApplicationFormProps = {
+  role: PublicRole;
+  /** Set for a member who adds a role. New people also choose an email and a password. */
+  known?: Known;
+};
+
+function ApplicationForm({ role, known }: ApplicationFormProps) {
   const router = useRouter();
   const suffix = useAddRoleSuffix();
-  const [memberName, setMemberName] = useState("");
-  const [typed, setTyped] = useState<Record<string, unknown>>({});
+  const [typed, setTyped] = useState<Record<string, unknown>>(known?.answers ?? {});
   const [hasConsent, setHasConsent] = useState(false);
   const [error, setError] = useState("");
   const [isSending, setIsSending] = useState(false);
   const [isDone, setIsDone] = useState(false);
+  const isAddingRole = Boolean(known);
 
-  useEffect(() => {
-    if (!suffix) return;
-    getJson<{ fullName: string }>("/api/me").then(({ data }) => setMemberName(data?.fullName ?? ""));
-  }, [suffix]);
+  /** The saved files that are neither replaced nor removed. */
+  function listReusedFiles(form: HTMLFormElement, files: Record<string, File>) {
+    const removed = new FormData(form).getAll(REMOVED_FILES);
+    return listFields(role)
+      .map(({ name }) => name)
+      .filter((name) => !files[name] && !removed.includes(name) && findSavedFile(known, name, typed));
+  }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -184,21 +239,22 @@ export function RegisterForm({ role }: { role: PublicRole }) {
       setError(problem);
       return;
     }
-    const isAddingRole = Boolean(memberName);
-    const result = await postForm("/api/register", { ...answers, role, hasConsent, isAddingRole }, files);
+    const reusedFiles = listReusedFiles(form, files);
+    const data = { ...answers, role, hasConsent, isAddingRole, reusedFiles };
+    const result = await postForm("/api/register", data, files);
     setIsSending(false);
     if (result.error) setError(result.error);
     else setIsDone(true);
   }
 
-  if (isDone) return <DoneMessage isMember={Boolean(memberName)} />;
+  if (isDone) return <DoneMessage isMember={isAddingRole} />;
 
   return (
     <>
       {!hasConsent && (
         <TermsDialog
           onAccept={() => setHasConsent(true)}
-          onLeave={() => router.push(`/register${suffix}`)}
+          onLeave={() => router.push(isAddingRole ? "/account" : `/register${suffix}`)}
         />
       )}
       <form
@@ -206,14 +262,25 @@ export function RegisterForm({ role }: { role: PublicRole }) {
         onSubmit={handleSubmit}
         onChange={(event) => setTyped(Object.fromEntries(new FormData(event.currentTarget)))}
       >
-        {memberName && <p className="mt-4 text-sm text-body">You are adding a role to the account of {memberName}.</p>}
+        {known && (
+          <div className="mt-4 text-sm/[22px] text-body">
+            <p>
+              You are adding a role to the account of {known.fullName}. What we already know is filled in. Please
+              check it.
+            </p>
+            {known.rejectReason && (
+              <p className="font-semibold text-brand-red-dark">Please correct: {known.rejectReason}</p>
+            )}
+          </div>
+        )}
         {registrationForms[role].map((section, index) => (
           <FormSection
             key={section.title}
             section={section}
             role={role}
             typed={typed}
-            hasLogin={index === 0 && !memberName}
+            hasLogin={index === 0 && !known}
+            known={known}
           />
         ))}
         <div className="mt-4 flex flex-wrap items-center justify-end gap-4">
@@ -231,4 +298,41 @@ export function RegisterForm({ role }: { role: PublicRole }) {
       </form>
     </>
   );
+}
+
+const closedMessages: Record<string, string> = {
+  pending: "You already registered for this role. The association is checking it, and you do not need to do anything.",
+  active: "You already have this role.",
+  suspended: "This role is suspended. Please contact the association office.",
+};
+
+/** Loads what the member already told us, then opens the form with it. */
+function AddRoleForm({ role }: { role: PublicRole }) {
+  const [known, setKnown] = useState<Known | null>(null);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    getJson<Known>(`/api/known?role=${role}`).then((result) => {
+      if (result.data) setKnown(result.data);
+      else setError(result.error);
+    });
+  }, [role]);
+
+  const closedMessage = known?.status && closedMessages[known.status];
+  if (known && !closedMessage) return <ApplicationForm role={role} known={known} />;
+  return (
+    <div role="status" className="mt-5 text-sm/[24px] text-body">
+      <p>{error || closedMessage || "Loading your details..."}</p>
+      {(error || closedMessage) && (
+        <Link href="/account" prefetch={false} className="font-semibold text-primary underline">
+          Open my account
+        </Link>
+      )}
+    </div>
+  );
+}
+
+export function RegisterForm({ role }: { role: PublicRole }) {
+  const isAddingRole = Boolean(useAddRoleSuffix());
+  return isAddingRole ? <AddRoleForm role={role} /> : <ApplicationForm role={role} />;
 }

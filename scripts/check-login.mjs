@@ -90,7 +90,7 @@ check("eye button shows the password", (await page.locator("#password").getAttri
 await page.getByRole("button", { name: "Hide password" }).click();
 await page.getByRole("button", { name: "Log in" }).click();
 await page.waitForURL("**/account");
-await page.getByText("Coach", { exact: true }).waitFor();
+await page.getByRole("button", { name: "Registration Form - Coach" }).waitFor();
 check("browser login opens the account page", true);
 const visibleToScripts = await page.evaluate(() => document.cookie);
 check("page scripts cannot read the cookie", !visibleToScripts.includes("session"));

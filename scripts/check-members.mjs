@@ -152,11 +152,30 @@ const adminPage = await signIn(admin.login, admin.password);
 async function decideInBrowser(page, role, button, reason) {
   const name = `Test ${role} ${run}`;
   await page.getByLabel("Search members").fill(emailOf(role));
+  await page.getByText("1 found").waitFor();
   await page.getByRole("button", { name: `Open ${name}` }).click();
-  if (reason) await page.getByLabel(/^Reason/).fill(reason);
   await page.getByRole("button", { name: button, exact: true }).click();
+  if (reason) await page.getByLabel(/^Reason/).fill(reason);
+  await page.getByRole("button", { name: `Yes, ${button.toLowerCase()}` }).click();
   await page.getByText(new RegExp(`${name} was`)).waitFor();
 }
+// The first screen counts what waits, and a tile opens the list of its role.
+const fanTile = adminPage.getByRole("button", { name: /^Archery Fan/ });
+await fanTile.getByText(/new request/).waitFor();
+if (process.env.SHOTS) await adminPage.screenshot({ path: `${process.env.SHOTS}/admin-home.png`, fullPage: true });
+check("the first screen passes the accessibility rules", (await findAxeProblems(adminPage)).length === 0, await findAxeProblems(adminPage));
+await fanTile.click();
+await adminPage.getByRole("heading", { name: "Archery Fan registrations" }).waitFor();
+check("a tile opens the list of its role", (await adminPage.getByLabel("Role").inputValue()) === "fan");
+await adminPage.getByRole("button", { name: "Members", exact: true }).click();
+const readList = (query) => get(`${BASE}/api/members?${query}`, adminCookie).then((r) => r.json());
+const recurve = await readList("status=latest&role=archer&category=Recurve&gender=Male");
+const isFiltered = recurve.members.every(({ category, role }) => category === "Recurve" && role === "archer");
+check("the list is filtered by gender and category", recurve.members.length > 0 && isFiltered);
+check("a coach is found by an event", (await readList("status=latest&role=coach&category=Recurve")).total > 0);
+check("the wrong gender finds nobody", (await readList(`status=latest&gender=Female&search=${emailOf("archer")}`)).total === 0);
+check("members cannot see the counts", (await get(`${BASE}/api/members/summary`, memberCookie)).status === 403);
+
 for (const role of ["archer", "team_official", "technical_official", "escort_attendant", "fan"]) {
   await decideInBrowser(adminPage, role, "Approve");
 }
@@ -195,6 +214,12 @@ await adminPage.getByLabel("District", { exact: true }).selectOption("Kamrup");
 await adminPage.getByRole("button", { name: "Create login" }).click();
 const officerPassword = await adminPage.locator("code").innerText();
 const { cookie: officerCookie } = await logIn(emailOf("officer"), officerPassword);
+const officerCounts = await get(`${BASE}/api/members/summary`, officerCookie).then((r) => r.json());
+const [{ count: ownArchers }] = await sql`
+  select count(*)::int from user_roles join district_associations on district_associations.id = district_association_id
+  where role = 'archer' and status = 'active' and name = 'Kamrup'`;
+const countedArchers = officerCounts.roles.find(({ role }) => role === "archer").approved;
+check("an officer counts only their district", countedArchers === ownArchers, `${countedArchers} and ${ownArchers}`);
 const seen = await get(`${BASE}/api/members?status=pending`, officerCookie).then((r) => r.json());
 check("an officer sees only their district", seen.members.length > 0 && seen.members.every(({ district }) => district === "Kamrup"));
 check("an officer cannot open another district's person", (await get(`${BASE}/api/member?id=${child.id}`, officerCookie)).status === 404);
@@ -236,37 +261,148 @@ check("an unknown status is refused", (await download({ status: "x" }, adminCook
 await adminPage.getByRole("button", { name: "Members", exact: true }).click();
 await adminPage.getByRole("button", { name: "Districts", exact: true }).click();
 await adminPage.getByRole("button", { name: `Suspend Officer ${run}` }).click();
-await adminPage.getByRole("button", { name: `Activate Officer ${run}` }).waitFor();
+await adminPage.getByRole("button", { name: `Activate again Officer ${run}` }).waitFor();
 check("a suspended officer is locked out at once", (await get(`${BASE}/api/members`, officerCookie)).status === 401);
+
+// The escort's card names the archer, but only once the association approved the escort.
+const escort = await findRow("escort_attendant", "escort_attendant");
+await sql`
+  update user_roles set status = 'pending', details = details || ${JSON.stringify({ archerMemberId: approved.member_id })}::jsonb
+  where id = ${escort.id}`;
+const readArcherName = () => get(`${BASE}/api/member?id=${escort.id}`, adminCookie).then((r) => r.json()).then((r) => r.archerName);
+check("an escort's archer is not named before approval", (await readArcherName()) === null);
+await post("/api/members", { id: escort.id, decision: "active" }, { cookie: adminCookie });
+check("and is named after it", (await readArcherName()) === `Test archer ${run}`);
 
 // The member's own page, ID card and password.
 const memberPage = await signIn(emailOf("archer"), PASSWORD);
-await memberPage.getByText(`Member ID: ${approved.member_id}`).waitFor();
-await memberPage.getByText("No events are announced yet.").or(memberPage.getByText("days left")).first().waitFor();
-check("the overview passes the accessibility rules", (await findAxeProblems(memberPage)).length === 0, await findAxeProblems(memberPage));
-if (process.env.SHOTS) await memberPage.screenshot({ path: `${process.env.SHOTS}/overview.png`, fullPage: true });
-const ownPhoto = memberPage.getByRole("region", { name: "Membership" }).locator("img");
-await memberPage.getByRole("button", { name: "Details", exact: true }).click();
-await ownPhoto.waitFor();
-const isOwnPhotoShown = await ownPhoto.evaluate((image) => image.decode().then(() => image.naturalWidth > 0));
-check("a member sees their photo and details after login", isOwnPhotoShown && (await memberPage.getByText("Mother's name").isVisible()));
-check("the details pass the accessibility rules", (await findAxeProblems(memberPage)).length === 0, await findAxeProblems(memberPage));
-await memberPage.setViewportSize({ width: 360, height: 740 });
-const memberOverflow = await memberPage.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
-check("the member area fits a phone", memberOverflow <= 0, memberOverflow);
-await memberPage.setViewportSize({ width: 1280, height: 900 });
-if (process.env.SHOTS) {
-  await memberPage.screenshot({ path: `${process.env.SHOTS}/account.png`, fullPage: true });
+const shoot = (name) => process.env.SHOTS && memberPage.screenshot({ path: `${process.env.SHOTS}/${name}.png`, fullPage: true });
+const card = memberPage.getByRole("article", { name: "ID card" });
+await card.getByText(approved.member_id).waitFor();
+const isPhotoShown = await card.getByAltText(`Test archer ${run}`).evaluate((image) => image.decode().then(() => image.naturalWidth > 0));
+check("the ID card shows the number and photo after login", isPhotoShown);
+check("the ID card has no phone, email or address of the member", !/9876543210|@example|781007$/m.test((await card.innerText()).replace("781007", "")));
+check("a member sees their details", await memberPage.getByText("Mother's name").isVisible());
+for (const tab of ["Personal Details", "Registration Form - Archer", "Tournaments", "Overview", "Settings"]) {
+  await memberPage.getByRole("button", { name: tab, exact: true }).click();
+  await memberPage.waitForLoadState("networkidle");
+  const found = await findAxeProblems(memberPage);
+  check(`${tab} passes the accessibility rules`, found.length === 0, found);
+  await memberPage.setViewportSize({ width: 360, height: 740 });
+  const memberOverflow = await memberPage.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  check(`${tab} fits a phone`, memberOverflow <= 0, memberOverflow);
+  await memberPage.setViewportSize({ width: 1280, height: 900 });
+  await shoot(tab);
 }
-await memberPage.getByRole("link", { name: "Open ID card" }).click();
-await memberPage.getByText(approved.member_id).waitFor();
-const isPhotoShown = await memberPage.locator("article img").last().evaluate((image) => image.decode().then(() => image.naturalWidth > 0));
-check("the ID card shows the number and photo", isPhotoShown);
-if (process.env.SHOTS) await memberPage.screenshot({ path: `${process.env.SHOTS}/card.png` });
+await memberPage.getByRole("button", { name: "Registration Form - Archer" }).click();
+const record = await memberPage.locator("body").innerText();
+check("the registration form names documents without their address", record.includes("Uploaded") && !record.includes("/api/"));
+await memberPage.getByRole("button", { name: "Personal Details" }).click();
+
+const countPages = async () => (await memberPage.pdf({ format: "A4" })).toString("latin1").match(/\/Type \/Page\b/g).length;
+await memberPage.getByRole("button", { name: "Download ID Card" }).click();
+await memberPage.getByRole("button", { name: "Download", exact: true }).waitFor();
+check("the ID card prints on two pages", (await countPages()) === 2);
+await memberPage.keyboard.press("Escape");
+await memberPage.getByRole("button", { name: "Download", exact: true }).waitFor({ state: "hidden" });
+const focused = await memberPage.evaluate(() => document.activeElement.textContent);
+check("closing the preview gives the focus back", focused === "Download ID Card", focused);
+
+// Archers change their own photo and category at once. Their entries keep the old category.
+const [open] = await sql`
+  insert into tournaments (name, level, venue, start_date, end_date, entry_deadline, categories, max_archers)
+  values (${`Open ${run}`}, 'State', 'X', '2099-01-02', '2099-01-02', '2099-01-01', array['Recurve'], 9) returning id`;
+await post("/api/entries", { tournamentId: open.id, memberId: archer.id }, { cookie: adminCookie });
+await memberPage.getByRole("button", { name: "Edit Photo & Category" }).click();
+await shoot("edit-own");
+await memberPage.getByLabel("Playing category").selectOption("Compound");
+await memberPage.locator('[name="photo"]').setInputFiles({ ...photo, name: "new.png" });
+await memberPage.getByRole("button", { name: "Save changes" }).click();
+await memberPage.getByText("Your changes are saved.").waitFor();
+await card.getByText("Compound").waitFor();
+const changedOwn = await findRow("archer", "archer");
+check("an archer changes their own category at once", changedOwn.details.playingCategory === "Compound" && changedOwn.status === "active");
+check("only the photo is replaced", changedOwn.files.photo.key !== approved.files.photo.key && changedOwn.files.signature.key === approved.files.signature.key);
+const [entry] = await sql`select category from entries where tournament_id = ${open.id}`;
+check("an entry keeps the category it was made for", entry?.category === "Recurve", entry?.category);
+await sql`delete from entries where tournament_id = ${open.id}`;
+await sql`delete from tournaments where id = ${open.id}`;
+/** A file is gone when a record that still points to it cannot be opened. */
+async function isFileGone(file) {
+  await sql`update user_roles set files = files || ${JSON.stringify({ resume: file })}::jsonb where id = ${child.id}`;
+  const { status } = await get(fileOf(child, "resume"), adminCookie);
+  await sql`update user_roles set files = files - 'resume' where id = ${child.id}`;
+  return status === 404;
+}
+check("the replaced photo is deleted from storage", await isFileGone(approved.files.photo));
+check("the kept signature is not", !(await isFileGone(approved.files.signature)));
+
+const archerCookie = (await logIn(emailOf("archer"), PASSWORD)).cookie;
+async function editOwn(data, cookie, files = {}) {
+  const form = new FormData();
+  form.set("data", JSON.stringify(data));
+  for (const [name, file] of Object.entries(files)) form.set(name, new File([file.buffer], file.name));
+  return (await fetch(`${BASE}/api/member/own`, { method: "POST", headers: { Origin: BASE, cookie }, body: form })).status;
+}
+const ownChange = { id: archer.id, playingCategory: "Recurve" };
+check("a member cannot change someone else's photo", (await editOwn(ownChange, memberCookie, { photo })) === 404);
+check("an admin cannot use this way either", (await editOwn(ownChange, adminCookie, { photo })) === 404);
+check("visitors cannot change a photo", (await editOwn(ownChange, "", { photo })) === 401);
+check("a PDF is not a photo", (await editOwn(ownChange, archerCookie, { photo: pdf })) === 400);
+check("an unknown category is refused", (await editOwn({ ...ownChange, playingCategory: "Golf" }, archerCookie)) === 400);
+await sql`update user_roles set status = 'suspended' where id = ${archer.id}`;
+await sql`insert into user_roles (user_id, role, status) values (${archer.user_id}, 'escort_attendant', 'active')`;
+check("a suspended archer cannot change the photo", (await editOwn(ownChange, archerCookie, { photo })) === 404);
+await sql`delete from user_roles where user_id = ${archer.user_id} and role = 'escort_attendant'`;
+await sql`update user_roles set status = 'active' where id = ${archer.id}`;
+check("refused changes save nothing", (await findRow("archer", "archer")).files.photo.key === changedOwn.files.photo.key);
+const publicNow = await get(`${BASE}/api/public-members`).then((r) => r.json());
+const publicArcher = publicNow.archer.find(({ memberId }) => memberId === approved.member_id);
+check("the public list shows the new category", publicArcher.category === "Compound");
+
+// Another role starts with what is known, and gets its own copies of the files.
+check("visitors cannot read what is known", (await get(`${BASE}/api/known?role=coach`)).status === 401);
+await memberPage.locator("summary", { hasText: "Select New Role" }).click();
+const newRoles = await memberPage.locator("details").getByRole("link").allInnerTexts();
+check("the menu lists only new roles", newRoles.length === publicRoles.length - 1 && !newRoles.includes("Archer"), newRoles.join());
+await memberPage.locator("details").getByRole("link", { name: "Coach" }).click();
+await memberPage.getByLabel("You agree to Accept").check();
+await memberPage.getByRole("button", { name: "Accept", exact: true }).click();
+const readBox = (name) => memberPage.locator(`[name="${name}"]`).inputValue();
+const filledIn = [await readBox("dob"), await readBox("phone"), await readBox("district"), await readBox("identityLast4")];
+check("the form is filled in with what is known", filledIn.join() === "2000-01-31,9876543210,Kamrup,12AB", filledIn.join());
+await shoot("add-coach");
+const coachFields = registrationForms.coach.flatMap(({ fields }) => fields);
+const coachAnswers = { ...archer.details };
+for (const field of coachFields) {
+  const isKnown = archer.details[field.name] !== undefined;
+  if (isFile(field) || field.isOptional || isKnown || !isShown(field, coachAnswers)) continue;
+  coachAnswers[field.name] = field.options?.[0] ?? samples[field.kind];
+  await fillField(memberPage, field, coachAnswers);
+}
+await memberPage.getByRole("button", { name: "Submit", exact: true }).click();
+await memberPage.getByText("Thank you. The association will check").waitFor();
+const addedCoach = await findRow("archer", "coach");
+const sameNames = ["photo", "signature", "identityFront", "identityBack"];
+check("saved files are used again", sameNames.every((name) => addedCoach.files[name]), Object.keys(addedCoach.files).join());
+const isCopied = sameNames.every((name) => addedCoach.files[name].key !== changedOwn.files[name].key);
+check("the new role has its own copies", isCopied);
+await memberPage.goto(`${BASE}/register/coach?add-role`);
+await memberPage.getByText("You already registered for this role.").waitFor();
+check("a waiting member is told so instead of seeing the form", (await memberPage.locator("form").count()) === 0);
+await sql`update user_roles set status = 'rejected', reject_reason = 'Old certificate' where id = ${addedCoach.id}`;
+await memberPage.reload();
+await memberPage.getByText("Please correct: Old certificate").waitFor();
+check("a rejected role opens with its own answers", (await readBox("certificateType")) === addedCoach.details.certificateType);
+await post("/api/member/delete", { id: addedCoach.id }, { cookie: adminCookie });
+const isDeleted = !(await findRow("archer", "coach")) && (await isFileGone(addedCoach.files.photo));
+const stillThere = await Promise.all(sameNames.map((name) => get(fileOf(archer, name), adminCookie)));
+check("deleting one role leaves the files of the other", isDeleted && stillThere.every(({ status }) => status === 200));
+
 const other = await get(`${BASE}/api/member?id=${renewed.id}`, (await logIn(emailOf("archer"), PASSWORD)).cookie);
 check("a member cannot open someone else's card", other.status === 404, other.status);
 
-await memberPage.getByRole("link", { name: "Back to my account" }).click();
+await memberPage.goto(`${BASE}/account`);
 await memberPage.getByRole("button", { name: "Settings" }).click();
 await memberPage.getByLabel("Current password").fill(PASSWORD);
 await memberPage.getByLabel(/^New password/).fill("second password");
@@ -291,7 +427,7 @@ await memberPage.getByText("Archery Fan: Waiting for approval").waitFor();
 await sql`update user_roles set status = 'rejected', reject_reason = 'Blurred photo' where user_id = ${archer.user_id} and role = 'fan'`;
 await memberPage.reload();
 await memberPage.getByText("Reason: Blurred photo").waitFor();
-const correctLink = memberPage.getByRole("link", { name: "Correct and send again" });
+const correctLink = memberPage.getByRole("link", { name: "Register again" });
 check("a member sees why a second role was sent back", (await correctLink.getAttribute("href")).startsWith("/register"));
 
 const reset = await post("/api/member/password", { userId: archer.user_id }, { cookie: adminCookie }).then((r) => r.json());
@@ -303,7 +439,7 @@ check("an admin's password cannot be reset here", (await post("/api/member/passw
 
 // An admin corrects a registration in the browser, documents included.
 await adminPage.getByRole("button", { name: "Members", exact: true }).click();
-await adminPage.getByLabel("Status").selectOption("active");
+await adminPage.getByRole("button", { name: "Affiliated", exact: true }).click();
 await adminPage.getByLabel("Search members").fill(emailOf("archer"));
 await adminPage.getByText("1 found").waitFor();
 const [file] = await Promise.all([
@@ -380,6 +516,8 @@ check("deleting the last role deletes the account", (await remove(fanRow.id)) ==
 const { activity } = await get(`${BASE}/api/activity`, adminCookie).then((r) => r.json());
 const isRecorded = (action) => activity.some((entry) => entry.action === action && entry.by === "Test admin");
 check("the activity list records changes and deletions", isRecorded("Changed member details") && isRecorded("Deleted registration"));
+const ownActions = activity.filter(({ subject }) => subject === approved.member_id).map(({ action }) => action);
+check("the activity list records an archer's own changes", ownActions.includes("Changed own photo") && ownActions.includes("Changed own category to Compound"), ownActions.join());
 const { member_id: number } = approved;
 const ownLines = activity.filter(({ subject }) => subject.endsWith(number));
 const isNameGone = ownLines.every(({ subject }) => subject === number);

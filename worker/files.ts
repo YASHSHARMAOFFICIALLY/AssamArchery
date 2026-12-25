@@ -70,6 +70,15 @@ export function listDropped(before: StoredFiles, after: StoredFiles): StoredFile
   return Object.fromEntries(Object.entries(before).filter(([name, { key }]) => after[name]?.key !== key));
 }
 
+/** Reads stored files again, to store a second copy. Returns null if one of them is gone. */
+export async function readStored(bucket: Bucket, files: StoredFiles): Promise<CheckedFile[] | null> {
+  const copies = await Promise.all(Object.entries(files).map(async ([name, { key, type }]) => {
+    const object = await bucket.get(key);
+    return object && { name, type, bytes: await new Response(object.body).arrayBuffer() };
+  }));
+  return copies.every((copy) => copy !== null) ? copies : null;
+}
+
 /** Saves files under new random names. Only those in "public/" can be opened by everyone. */
 export async function storeFiles(bucket: Bucket, folder: "members" | "public", files: CheckedFile[]) {
   const stored: StoredFiles = {};

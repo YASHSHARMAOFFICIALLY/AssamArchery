@@ -1,7 +1,12 @@
 const CONNECTION_ERROR = "Could not connect. Please check your internet and try again.";
 const SERVER_ERROR = "Something went wrong. Please try again.";
 
-type Result<Data> = { data: Data; error?: undefined } | { data?: undefined; error: string };
+type Result<Data> = { data: Data; error?: undefined } | {
+  data?: undefined;
+  error: string;
+  /** Only from the login: the role this person has to register again. */
+  rejectedRole?: string;
+};
 
 /** Calls our own server and returns its data, or an error message to show. */
 async function call<Data>(path: string, options?: RequestInit): Promise<Result<Data>> {
@@ -9,7 +14,7 @@ async function call<Data>(path: string, options?: RequestInit): Promise<Result<D
     const response = await fetch(path, options);
     const answer = await response.json().catch(() => null);
     if (response.ok && answer) return { data: answer };
-    return { error: answer?.message ?? SERVER_ERROR };
+    return { error: answer?.message ?? SERVER_ERROR, rejectedRole: answer?.rejectedRole };
   } catch {
     return { error: CONNECTION_ERROR };
   }
