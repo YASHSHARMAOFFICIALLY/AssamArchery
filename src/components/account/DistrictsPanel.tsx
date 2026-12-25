@@ -1,12 +1,13 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import type { FormEvent } from "react";
 import { ConfirmButton } from "@/components/account/ConfirmButton";
+import { useRefresh, useServerData } from "@/components/account/queries";
 import type { Status } from "@/components/account/types";
 import { ActionButton, Message, Panel } from "@/components/account/ui";
 import { FormField } from "@/components/ui/FormField";
-import { getJson, postJson } from "@/lib/api";
+import { postJson } from "@/lib/api";
 import { districts } from "@/lib/registration";
 import type { Field } from "@/lib/registration";
 
@@ -27,17 +28,11 @@ const fields: Field[] = [
 
 /** Admins create the logins of district associations here. */
 export function DistrictsPanel() {
-  const [accounts, setAccounts] = useState<DistrictAccount[]>([]);
-  const [version, setVersion] = useState(0);
+  const { data, error: loadError } = useServerData<{ accounts: DistrictAccount[] }>("/api/districts");
+  const accounts = data?.accounts ?? [];
+  const refresh = useRefresh();
   const [given, setGiven] = useState({ name: "", password: "" });
   const [error, setError] = useState("");
-
-  useEffect(() => {
-    getJson<{ accounts: DistrictAccount[] }>("/api/districts").then((result) => {
-      if (result.data) setAccounts(result.data.accounts);
-      else setError(result.error);
-    });
-  }, [version]);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -47,7 +42,7 @@ export function DistrictsPanel() {
     setError(result.error ?? "");
     if (!result.data) return;
     form.reset();
-    setVersion(version + 1);
+    refresh();
   }
 
   async function resetPassword({ id, fullName }: DistrictAccount) {
@@ -60,7 +55,7 @@ export function DistrictsPanel() {
     const decision = status === "active" ? "suspended" : "active";
     const result = await postJson("/api/members", { id: roleId, decision });
     setError(result.error ?? "");
-    setVersion(version + 1);
+    refresh();
   }
 
   return (
@@ -75,7 +70,7 @@ export function DistrictsPanel() {
           Create login
         </ActionButton>
       </form>
-      <Message text={error} isError />
+      <Message text={error || loadError} isError />
       {given.password && (
         <p role="status" className="text-sm text-ink">
           Password of {given.name}: <code className="font-semibold select-all">{given.password}</code>. It is shown
@@ -106,7 +101,7 @@ export function DistrictsPanel() {
               />
               <ActionButton
                 look="danger"
-                aria-label={`${account.status === "active" ? "Suspend" : "Activate"} ${account.fullName}`}
+                aria-label={`${account.status === "active" ? "Suspend" : "Activate again"} ${account.fullName}`}
                 onClick={() => changeStatus(account)}
               >
                 {account.status === "active" ? "Suspend" : "Activate again"}

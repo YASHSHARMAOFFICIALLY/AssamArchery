@@ -1,8 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useServerData } from "@/components/account/queries";
 import { Message, Panel } from "@/components/account/ui";
-import { getJson } from "@/lib/api";
 
 type Activity = { id: string; action: string; subject: string; by: string; createdAt: string };
 
@@ -14,15 +13,8 @@ const timeFormat = new Intl.DateTimeFormat("en-IN", {
 
 /** What admins, district officers and members did, the newest first. */
 export function ActivityPanel() {
-  const [activity, setActivity] = useState<Activity[] | null>(null);
-  const [error, setError] = useState("");
-
-  useEffect(() => {
-    getJson<{ activity: Activity[] }>("/api/activity").then((result) => {
-      if (result.data) setActivity(result.data.activity);
-      else setError(result.error);
-    });
-  }, []);
+  const { data, error } = useServerData<{ activity: Activity[] }>("/api/activity");
+  const activity = data?.activity;
 
   return (
     <Panel title="Activity" note="The last 100 changes made by admins, district officers and members.">

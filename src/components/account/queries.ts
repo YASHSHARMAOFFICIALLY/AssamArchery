@@ -1,4 +1,5 @@
 import { keepPreviousData, QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
 import type { Me, Member } from "@/components/account/types";
 import { getJson } from "@/lib/api";
 
@@ -10,10 +11,12 @@ export const accountData = new QueryClient({
 type Options = {
   /** Shows the old list until the new one arrives, for searches. */
   keepsPrevious?: boolean;
+  /** Never shows an older copy first. For forms, which would keep showing the old answers. */
+  isAlwaysFresh?: boolean;
 };
 
 /** Reads one address of our own server. "error" is a message to show, or empty. */
-export function useServerData<Data>(path: string, { keepsPrevious }: Options = {}) {
+export function useServerData<Data>(path: string, { keepsPrevious, isAlwaysFresh }: Options = {}) {
   const { data, error } = useQuery({
     queryKey: [path],
     queryFn: async () => {
@@ -21,9 +24,22 @@ export function useServerData<Data>(path: string, { keepsPrevious }: Options = {
       if (result.error !== undefined) throw new Error(result.error);
       return result.data;
     },
+    gcTime: isAlwaysFresh ? 0 : undefined,
     placeholderData: keepsPrevious ? keepPreviousData : undefined,
   });
   return { data, error: error?.message ?? "" };
+}
+
+const TYPING_PAUSE_MS = 300;
+
+/** Follows a value, but only after it stopped changing for a moment. */
+export function useDebounced<Value>(value: Value) {
+  const [settled, setSettled] = useState(value);
+  useEffect(() => {
+    const timer = setTimeout(() => setSettled(value), TYPING_PAUSE_MS);
+    return () => clearTimeout(timer);
+  }, [value]);
+  return settled;
 }
 
 export const useMe = () => useServerData<Me>("/api/me");

@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import type { FormEvent } from "react";
+import { useDebounced, useRefresh, useServerData } from "@/components/account/queries";
 import { ResultsForm } from "@/components/account/ResultsForm";
 import { ActionButton, Message, Panel } from "@/components/account/ui";
 import { FormField } from "@/components/ui/FormField";
-import { getJson, postJson } from "@/lib/api";
+import { postJson } from "@/lib/api";
 import { downloadCsv } from "@/lib/csv";
 import { describeResult } from "@/lib/results";
 import type { SavedResult } from "@/lib/results";
@@ -18,25 +19,15 @@ const describe = ({ memberId, role, category, gender, district }: Candidate) => 
   return [memberId, roleLabels[role], category, gender, district].filter(Boolean).join(", ");
 };
 
-type AddEntriesProps = { tournamentId: string; version: number; isBusy: boolean; onAdd: (member: Candidate) => void };
+type AddEntriesProps = { tournamentId: string; isBusy: boolean; onAdd: (member: Candidate) => void };
 
 /** Finds approved members who can still be entered. */
-function AddEntries({ tournamentId, version, isBusy, onAdd }: AddEntriesProps) {
+function AddEntries({ tournamentId, isBusy, onAdd }: AddEntriesProps) {
   const [search, setSearch] = useState("");
-  const [candidates, setCandidates] = useState<Candidate[]>([]);
-
-  useEffect(() => {
-    let isCurrent = true;
-    const query = new URLSearchParams({ id: tournamentId, search });
-    const timer = setTimeout(async () => {
-      const { data } = await getJson<{ candidates: Candidate[] }>(`/api/tournament/candidates?${query}`);
-      if (isCurrent) setCandidates(data?.candidates ?? []);
-    }, 300);
-    return () => {
-      isCurrent = false;
-      clearTimeout(timer);
-    };
-  }, [tournamentId, search, version]);
+  const query = new URLSearchParams({ id: tournamentId, search: useDebounced(search) });
+  const path = `/api/tournament/candidates?${query}`;
+  const { data } = useServerData<{ candidates: Candidate[] }>(path, { keepsPrevious: true });
+  const candidates = data?.candidates ?? [];
 
   return (
     <Panel title="Add entries" note="Approved members who fit this tournament. Search to find more.">
@@ -192,24 +183,20 @@ type TournamentViewProps = { id: string; isAdmin: boolean; onClose: () => void }
 
 /** One tournament with its entries and travel details. */
 export function TournamentView({ id, isAdmin, onClose }: TournamentViewProps) {
-  const [detail, setDetail] = useState<TournamentDetail | null>(null);
-  const [version, setVersion] = useState(0);
+  const { data: detail, error: loadError } = useServerData<TournamentDetail>(
+    `/api/tournament?id=${id}`,
+    { isAlwaysFresh: true },
+  );
+  const refresh = useRefresh();
   const [message, setMessage] = useState({ text: "", isError: false });
   const [isBusy, setIsBusy] = useState(false);
-
-  useEffect(() => {
-    getJson<TournamentDetail>(`/api/tournament?id=${id}`).then(({ data, error }) => {
-      if (data) setDetail(data);
-      else setMessage({ text: error, isError: true });
-    });
-  }, [id, version]);
 
   async function send(path: string, body: object, success: string) {
     setIsBusy(true);
     const { error } = await postJson(path, body);
     setIsBusy(false);
     setMessage({ text: error ?? success, isError: Boolean(error) });
-    if (!error) setVersion((current) => current + 1);
+    if (!error) refresh();
   }
 
   const addEntry = (member: Candidate) => {
@@ -254,7 +241,7 @@ export function TournamentView({ id, isAdmin, onClose }: TournamentViewProps) {
             </ActionButton>
           )}
         </div>
-        <Message {...message} />
+        <Message text={loadError || message.text} isError={Boolean(loadError) || message.isError} />
         <h3 className="font-heading text-base font-semibold text-primary">{entries.length} entered</h3>
         <ul className="divide-y divide-line">
           {entries.map((entry) => (
@@ -291,7 +278,7 @@ export function TournamentView({ id, isAdmin, onClose }: TournamentViewProps) {
           onPublish={publishResults}
         />
       )}
-      {tournament?.isOpen && <AddEntries tournamentId={id} version={version} isBusy={isBusy} onAdd={addEntry} />}
+      {tournament?.isOpen && <AddEntries tournamentId={id} isBusy={isBusy} onAdd={addEntry} />}
       {detail && isAdmin && <TransportList transport={transport} />}
       {detail && !isAdmin && (
         <TransportForm tournamentId={id} saved={transport[0]} />

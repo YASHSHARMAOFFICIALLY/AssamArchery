@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { ConfirmButton } from "@/components/account/ConfirmButton";
+import { useRefresh, useServerData } from "@/components/account/queries";
 import { ActionButton, Message, Panel } from "@/components/account/ui";
 import { FormField, REMOVED_FILES } from "@/components/ui/FormField";
-import { getJson, postForm, postJson } from "@/lib/api";
+import { postForm, postJson } from "@/lib/api";
 import { contentKinds, readContentForm } from "@/lib/content";
 import type { ContentItem, ContentKind } from "@/lib/content";
 import { isFile } from "@/lib/registration";
@@ -54,31 +55,19 @@ function ItemList({ kind, items, onEdit, onDelete }: ItemListProps) {
 /** Admins publish news, notices, events, documents and photos here. */
 export function ContentPanel() {
   const [kind, setKind] = useState<ContentKind>("notice");
-  const [items, setItems] = useState<ContentItem[] | null>(null);
   const [editing, setEditing] = useState<ContentItem | null>(null);
-  // Changing the first number loads the list again, the second empties the form.
-  const [listVersion, setListVersion] = useState(0);
+  // Changing this number empties the form.
   const [formVersion, setFormVersion] = useState(0);
   const [message, setMessage] = useState({ text: "", isError: false });
   const [isSaving, setIsSaving] = useState(false);
   const formTitle = useRef<HTMLHeadingElement>(null);
   const { label, note, fields } = readContentForm(kind);
-
-  useEffect(() => {
-    let isCurrent = true;
-    getJson<{ items: ContentItem[] }>(`/api/content/items?kind=${kind}`).then(({ data, error }) => {
-      if (!isCurrent) return;
-      if (data) setItems(data.items);
-      else setMessage({ text: error, isError: true });
-    });
-    return () => {
-      isCurrent = false;
-    };
-  }, [kind, listVersion]);
+  const { data, error: loadError } = useServerData<{ items: ContentItem[] }>(`/api/content/items?kind=${kind}`);
+  const items = data?.items;
+  const refresh = useRefresh();
 
   function changeKind(value: string) {
     setKind(value as ContentKind);
-    setItems(null);
     setEditing(null);
     setMessage({ text: "", isError: false });
   }
@@ -86,7 +75,7 @@ export function ContentPanel() {
   function showResult(error: string | undefined, success: string) {
     setMessage({ text: error ?? success, isError: Boolean(error) });
     // Also after an error: the item may have been changed by someone else.
-    setListVersion((current) => current + 1);
+    refresh();
   }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -163,7 +152,7 @@ export function ContentPanel() {
           )}
         </div>
       </form>
-      <Message {...message} />
+      <Message text={loadError || message.text} isError={Boolean(loadError) || message.isError} />
       <h3 className="mt-2 mb-1 font-heading text-base font-semibold text-primary">On the website now</h3>
       {items && <ItemList kind={kind} items={items} onEdit={startEditing} onDelete={handleDelete} />}
     </Panel>

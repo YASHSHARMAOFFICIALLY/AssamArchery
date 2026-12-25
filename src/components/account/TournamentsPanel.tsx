@@ -3,10 +3,11 @@
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { ConfirmButton } from "@/components/account/ConfirmButton";
+import { useRefresh, useServerData } from "@/components/account/queries";
 import { TournamentView } from "@/components/account/TournamentView";
 import { ActionButton, Message, Panel } from "@/components/account/ui";
 import { FormField } from "@/components/ui/FormField";
-import { getJson, postJson } from "@/lib/api";
+import { postJson } from "@/lib/api";
 import { tournamentFields } from "@/lib/tournaments";
 import type { Tournament } from "@/lib/tournaments";
 import { formatDate } from "@/lib/utils";
@@ -64,23 +65,17 @@ function TournamentForm({ tournament, onDone }: TournamentFormProps) {
 
 /** Tournaments. Admins create them, district officers enter their members. */
 export function TournamentsPanel({ isAdmin }: { isAdmin: boolean }) {
-  const [tournaments, setTournaments] = useState<Tournament[] | null>(null);
-  const [version, setVersion] = useState(0);
+  const { data, error: loadError } = useServerData<{ tournaments: Tournament[] }>("/api/tournaments");
+  const tournaments = data?.tournaments;
+  const refresh = useRefresh();
   const [openId, setOpenId] = useState("");
   const [editing, setEditing] = useState<Tournament | "new" | null>(null);
   const [message, setMessage] = useState({ text: "", isError: false });
 
-  useEffect(() => {
-    getJson<{ tournaments: Tournament[] }>("/api/tournaments").then(({ data, error }) => {
-      if (data) setTournaments(data.tournaments);
-      else setMessage({ text: error, isError: true });
-    });
-  }, [version]);
-
   function handleDone(text: string) {
     setEditing(null);
     setMessage({ text, isError: false });
-    setVersion(version + 1);
+    refresh();
   }
 
   async function deleteTournament(id: string) {
@@ -115,7 +110,7 @@ export function TournamentsPanel({ isAdmin }: { isAdmin: boolean }) {
           onDone={handleDone}
         />
       )}
-      <Message {...message} />
+      <Message text={loadError || message.text} isError={Boolean(loadError) || message.isError} />
       {tournaments?.length === 0 && <p className="text-sm text-body">No tournaments yet.</p>}
       <ul className="divide-y divide-line">
         {tournaments?.map((tournament) => (
