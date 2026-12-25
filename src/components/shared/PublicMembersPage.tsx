@@ -50,6 +50,44 @@ function MemberTable({ title, members, hasCategory }: { title: string; members: 
   );
 }
 
+function MemberCards({ title, members }: { title: string; members: PublicMember[] }) {
+  return (
+    <ul aria-label={title} className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+      {members.map((member) => (
+        <li key={member.memberId} className="rounded-card border border-line bg-card p-5 text-sm/[20px] shadow-soft">
+          <p className="text-body">{[member.category, member.gender].filter(Boolean).join(", ")}</p>
+          <p className="mt-1 font-heading text-base/[24px] font-semibold wrap-anywhere text-primary">
+            {member.fullName}
+          </p>
+          <p className="mt-3 text-ink tabular-nums">{member.memberId}</p>
+          <p className="text-body">{member.district}</p>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+const views = ["Cards", "Table"] as const;
+type View = (typeof views)[number];
+
+function ViewSwitch({ view, onChange }: { view: View; onChange: (view: View) => void }) {
+  return (
+    <div role="group" aria-label="Show as" className="flex rounded-lg border border-primary p-0.5">
+      {views.map((name) => (
+        <button
+          key={name}
+          type="button"
+          aria-pressed={view === name}
+          onClick={() => onChange(name)}
+          className="min-h-10 rounded-md px-4 text-sm font-semibold text-primary aria-pressed:bg-primary aria-pressed:text-white"
+        >
+          {name}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 type PublicMembersPageProps = { title: string; role: keyof PublicMembers };
 
 /** A searchable public list of approved members of one role. */
@@ -58,6 +96,7 @@ export function PublicMembersPage({ title, role }: PublicMembersPageProps) {
   const [hasFailed, setHasFailed] = useState(false);
   const [search, setSearch] = useState("");
   const [chosenPage, setPage] = useState(1);
+  const [view, setView] = useState<View>("Cards");
   const { visible, controls } = useFilters(members, filters);
 
   useEffect(() => {
@@ -76,6 +115,7 @@ export function PublicMembersPage({ title, role }: PublicMembersPageProps) {
   const pageCount = Math.max(1, Math.ceil(found.length / PAGE_SIZE));
   // A narrower search can leave fewer pages than the one that was open.
   const page = Math.min(chosenPage, pageCount);
+  const shown = found.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
 
   return (
     <>
@@ -92,14 +132,14 @@ export function PublicMembersPage({ title, role }: PublicMembersPageProps) {
           />
           {controls}
         </div>
-        <p role="status" className="my-4 text-sm text-body">
-          {found.length} found
-        </p>
-        <MemberTable
-          title={title}
-          members={found.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)}
-          hasCategory={role !== "coach"}
-        />
+        <div className="my-4 flex items-center justify-between gap-4">
+          <p role="status" className="text-sm text-body">
+            {found.length} found
+          </p>
+          <ViewSwitch view={view} onChange={setView} />
+        </div>
+        {view === "Cards" && shown.length > 0 && <MemberCards title={title} members={shown} />}
+        {view === "Table" && <MemberTable title={title} members={shown} hasCategory={role !== "coach"} />}
         {pageCount > 1 && (
           <nav aria-label="Pages" className="mt-6 flex items-center justify-center gap-4 text-sm text-body">
             <button type="button" disabled={page === 1} onClick={() => setPage(page - 1)} className={pageButton}>

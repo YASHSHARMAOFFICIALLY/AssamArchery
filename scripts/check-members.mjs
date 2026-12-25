@@ -360,6 +360,23 @@ const publicNow = await get(`${BASE}/api/public-members`).then((r) => r.json());
 const publicArcher = publicNow.archer.find(({ memberId }) => memberId === approved.member_id);
 check("the public list shows the new category", publicArcher.category === "Compound");
 
+// Visitors see cards first, and their choice stays while they search and change filters.
+const publicPage = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+await publicPage.goto(`${BASE}/registered-archers`);
+const publicSearch = publicPage.getByLabel("Search registered archers");
+await publicSearch.fill(approved.member_id);
+const cardText = await publicPage.getByRole("listitem").filter({ hasText: approved.member_id }).innerText();
+check("a public card shows all five facts", /Compound, Male[^]*Test archer[^]*AAA-[^]*Kamrup/.test(cardText), cardText);
+const publicCardProblems = await findAxeProblems(publicPage);
+check("the cards pass the accessibility rules", publicCardProblems.length === 0, publicCardProblems);
+await publicPage.getByRole("button", { name: "Table" }).click();
+await publicPage.getByRole("row", { name: new RegExp(approved.member_id) }).waitFor();
+await publicSearch.fill("Kamrup");
+check("the table stays while searching", await publicPage.getByRole("table").isVisible());
+await publicSearch.fill(`child-${run}`);
+await publicPage.getByText("0 found").waitFor();
+await publicPage.close();
+
 // Another role starts with what is known, and gets its own copies of the files.
 check("visitors cannot read what is known", (await get(`${BASE}/api/known?role=coach`)).status === 401);
 await memberPage.locator("summary", { hasText: "Select New Role" }).click();

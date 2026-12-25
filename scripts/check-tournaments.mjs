@@ -162,6 +162,7 @@ await memberPage.goto(`${BASE}/login`);
 await memberPage.getByLabel("Email / Username").fill(emailOf("woman"));
 await memberPage.getByLabel("Password", { exact: true }).fill(archer.password);
 await memberPage.getByRole("button", { name: "Log in" }).click();
+await memberPage.getByRole("button", { name: "Overview", exact: true }).click();
 await memberPage.getByRole("heading", { name: "Your next tournament" }).waitFor();
 check("the overview names the next tournament", await memberPage.getByText(name).first().isVisible());
 await memberPage.getByRole("button", { name: "See all my tournaments" }).click();
