@@ -148,8 +148,15 @@ export async function findMember(sql: Sql, user: SessionUser, id: string) {
   const rows = await sql`
     select user_roles.id, user_roles.user_id as "userId", users.full_name as "fullName", users.email,
       user_roles.role, user_roles.status, user_roles.member_id as "memberId", user_roles.details,
-      user_roles.files, user_roles.reject_reason as "rejectReason", user_roles.created_at as "createdAt",
-      user_roles.member_since as "memberSince", district_associations.name as district
+      user_roles.files, left(md5(user_roles.files::text), 8) as "filesVersion", user_roles.reject_reason as "rejectReason", user_roles.created_at as "createdAt",
+      user_roles.member_since as "memberSince", district_associations.name as district,
+      -- Only after approval, so nobody can look up names by typing member numbers into the form.
+      case when user_roles.role = 'escort_attendant' and user_roles.status = 'active' then (
+        select archers.full_name from user_roles archer_roles
+        join users archers on archers.id = archer_roles.user_id
+        where archer_roles.role = 'archer' and archer_roles.status = 'active'
+          and archer_roles.member_id = upper(trim(user_roles.details->>'archerMemberId'))
+      ) end as "archerName"
     from user_roles
     join users on users.id = user_roles.user_id
     left join district_associations on district_associations.id = user_roles.district_association_id
@@ -207,6 +214,24 @@ export async function changeMember(sql: Sql, user: SessionUser, change: MemberCh
     update users set full_name = ${fullName}, email = ${email}
     from changed where users.id = changed.user_id
     returning users.id
+  `;
+  return rows.length > 0;
+}
+
+type OwnChange = { id: string; category: string; files: StoredFiles; seenFiles: StoredFiles };
+
+/**
+ * Saves an archer's own photo and category at once. Returns false if it is not their own approved
+ * registration, or if it was changed in the meantime.
+ */
+export async function changeOwnArcher(sql: Sql, user: SessionUser, { id, category, files, seenFiles }: OwnChange) {
+  const rows = await sql`
+    update user_roles
+    set details = jsonb_set(details, '{playingCategory}', to_jsonb(${category}::text)),
+      files = ${JSON.stringify(files)}::jsonb
+    where id = ${id} and user_id = ${user.id} and role = 'archer' and status = 'active'
+      and files = ${JSON.stringify(seenFiles)}::jsonb
+    returning id
   `;
   return rows.length > 0;
 }

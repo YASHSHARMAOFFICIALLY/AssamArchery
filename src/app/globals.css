@@ -44,6 +44,15 @@
   /* Ranking movement */
   --success: #15803d;
 
+  /* ID cards: strip and border of each role. White text needs a contrast of 4.5, so the green, red
+     and orange are darker than on the India site (#18964b, #ff0000 and --orange). */
+  --card-archer: #7617cf;
+  --card-coach: #15803d;
+  --card-technical-official: #e60000;
+  --card-technical-official-edge: #dbdbdb;
+  --card-team-official: #fcf935;
+  --card-escort: #c84800;
+
   /* Sizes */
   --container-inset: 16px;
   --section-y: 40px;
@@ -223,7 +232,43 @@ textarea {
   }
 }
 
-/* Keeps background colours when an ID card is printed. */
+/* The strip and border of an ID card follow its role. */
+.id-card {
+  --card-strip: var(--primary);
+  --card-strip-text: var(--card);
+  --card-edge: var(--card-strip);
+
+  &[data-role="archer"] {
+    --card-strip: var(--card-archer);
+  }
+
+  &[data-role="coach"] {
+    --card-strip: var(--card-coach);
+  }
+
+  &[data-role="technical_official"] {
+    --card-strip: var(--card-technical-official);
+    --card-edge: var(--card-technical-official-edge);
+  }
+
+  &[data-role="team_official"] {
+    --card-strip: var(--card-team-official);
+    --card-strip-text: var(--ink);
+  }
+
+  &[data-role="escort_attendant"] {
+    --card-strip: var(--card-escort);
+  }
+}
+
+/* Keeps background colours when something is printed. */
 .print-exact {
   print-color-adjust: exact;
+}
+
+/* While a print preview is open, only its sheet is printed. */
+@media print {
+  body:has(> .print-sheet) > :not(.print-sheet) {
+    display: none !important;
+  }
 }

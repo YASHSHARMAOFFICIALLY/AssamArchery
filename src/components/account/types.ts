@@ -33,6 +33,8 @@ export type MemberRow = Omit<Membership, "rejectReason"> & {
   fullName: string;
   email: string;
   createdAt: string;
+  /** Changes with the files, so the browser never shows a photo that was replaced. */
+  filesVersion: string;
 };
 
 export type Member = MemberRow & {
@@ -43,6 +45,8 @@ export type Member = MemberRow & {
   images: string[];
   rejectReason: string | null;
   memberSince: string | null;
+  /** For an approved escort: the archer they attend. */
+  archerName: string | null;
 };
 
 export const statusLabels: Record<Status, string> = {
@@ -52,4 +56,11 @@ export const statusLabels: Record<Status, string> = {
   suspended: "Suspended",
 };
 
-export const fileUrl = (id: string, name: string) => `/api/member/file?id=${id}&name=${name}`;
+export function fileUrl({ id, filesVersion }: Pick<Member, "id" | "filesVersion">, name: string) {
+  return `/api/member/file?id=${id}&name=${name}&v=${filesVersion}`;
+}
+
+/** Only an approved member with a number has an ID card. */
+export const hasCard = ({ status, memberId }: Pick<Member, "status" | "memberId">) => {
+  return status === "active" && Boolean(memberId);
+};
