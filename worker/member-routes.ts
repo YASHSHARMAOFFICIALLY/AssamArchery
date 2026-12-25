@@ -1,4 +1,4 @@
-import { districts, isShown, listFields } from "../src/lib/registration.ts";
+import { districts, isShown, listFields, listOwnEditableFields } from "../src/lib/registration.ts";
 import type { PublicRole } from "../src/lib/registration.ts";
 import { listActivity, recordActivity } from "./activity.ts";
 import { checkAnswers } from "./answers.ts";
@@ -9,7 +9,7 @@ import type { Bucket, StoredFiles } from "./files.ts";
 import { anyone, forUsers, isAdmin, LOCKED, refuse, reply } from "./http.ts";
 import type { Handler, Routes } from "./http.ts";
 import {
-  addRole, canManageMembers, changeMember, createDistrictAccount, decide, deleteMember, exportMembers, findMember,
+  addRole, canManageMembers, changeMember, changeOwnArcher, createDistrictAccount, decide, deleteMember, exportMembers, findMember,
   findRejectedFiles, listDistrictAccounts, listMembers, registerAccount, resetPassword,
 } from "./members.ts";
 import type { Application, Decision, MemberFilter } from "./members.ts";
@@ -174,6 +174,43 @@ const editMember = forUsers(isAdmin, async ({ request, env, sql }, user) => {
   return reply(200, { ok: true });
 });
 
+/** Archers change their own photo and category without a new approval. */
+const editOwn = forUsers(anyone, async ({ request, env, sql }, user) => {
+  const body = await readForm(request);
+  if (!body) return refuse(400, "The form could not be read. Please choose a smaller photo.");
+  const { id } = body.data;
+  const member = isId(id) ? await findMember(sql, user, id) : null;
+  const isOwnArcher = member?.userId === user.id && member.role === "archer" && member.status === "active";
+  if (!isId(id) || !member || !isOwnArcher) return refuse(404, "Not found.");
+
+  const fields = listOwnEditableFields();
+  const answers = checkAnswers(fields, body.data);
+  if (typeof answers === "string") return refuse(400, answers);
+  const existing: StoredFiles = member.files;
+  const checked = await checkFiles(fields, answers, body.form, { existing });
+  if (typeof checked === "string") return refuse(400, checked);
+
+  const added = await storeFiles(env.FILES, "members", checked);
+  const files = { ...existing, ...added };
+  const category = String(answers.playingCategory);
+  let isSaved = false;
+  try {
+    isSaved = await changeOwnArcher(sql, user, { id, category, files, seenFiles: existing });
+  } finally {
+    await deleteFiles(env.FILES, isSaved ? listDropped(existing, files) : added);
+  }
+  if (!isSaved) return refuse(409, "Your details were changed meanwhile. Please refresh the page and try again.");
+  const changes = [
+    added.photo && "Changed own photo",
+    category !== member.details.playingCategory && `Changed own category to ${category}`,
+  ];
+  for (const change of changes.filter(Boolean)) {
+    await recordActivity(sql, user, String(change), describe(member as NamedMember));
+  }
+  await publishMembers(sql, env.FILES);
+  return reply(200, { ok: true });
+});
+
 const removeMember = forUsers(isAdmin, async ({ request, env, sql }, user) => {
   const { id } = await readFields(request);
   const member = isId(id) ? await findMember(sql, user, id) : null;
@@ -273,6 +310,7 @@ export const memberRoutes: Routes = {
   "POST /api/members/download": downloadMembers,
   "GET /api/member": showMember,
   "POST /api/member": editMember,
+  "POST /api/member/own": editOwn,
   "POST /api/member/delete": removeMember,
   "GET /api/activity": showActivity,
   "GET /api/member/file": showMemberFile,

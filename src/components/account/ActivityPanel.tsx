@@ -12,7 +12,7 @@ const timeFormat = new Intl.DateTimeFormat("en-IN", {
   timeZone: "Asia/Kolkata",
 });
 
-/** What admins and district officers did, the newest first. */
+/** What admins, district officers and members did, the newest first. */
 export function ActivityPanel() {
   const [activity, setActivity] = useState<Activity[] | null>(null);
   const [error, setError] = useState("");
@@ -25,7 +25,7 @@ export function ActivityPanel() {
   }, []);
 
   return (
-    <Panel title="Activity" note="The last 100 changes made by admins and district officers.">
+    <Panel title="Activity" note="The last 100 changes made by admins, district officers and members.">
       <Message text={error} isError />
       {activity?.length === 0 && <p className="text-sm text-body">Nothing has been changed yet.</p>}
       <ul className="divide-y divide-line">

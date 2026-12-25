@@ -285,6 +285,13 @@ export const registrationForms: Record<PublicRole, Section[]> = {
   ],
 };
 
+/** What archers may change themselves, without a new approval. */
+const ownEditableNames = ["playingCategory", "photo"];
+
+export function listOwnEditableFields() {
+  return listFields("archer").filter(({ name }) => ownEditableNames.includes(name));
+}
+
 export const isFile = (field: Field) => field.kind === "image" || field.kind === "document";
 
 export function isMinor(dateOfBirth: unknown, today = new Date()) {
