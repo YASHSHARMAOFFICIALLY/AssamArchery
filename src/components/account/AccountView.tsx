@@ -2,7 +2,7 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { ActivityPanel } from "@/components/account/ActivityPanel";
 import { ChangePassword } from "@/components/account/ChangePassword";
 import { ContentPanel } from "@/components/account/ContentPanel";
@@ -11,13 +11,14 @@ import { MembersPanel } from "@/components/account/MembersPanel";
 import { MemberHome } from "@/components/account/MemberHome";
 import { MyEntries } from "@/components/account/MyEntries";
 import { MyRoles } from "@/components/account/MyRoles";
+import { useMe } from "@/components/account/queries";
 import { TabBar } from "@/components/account/TabBar";
 import type { Tab } from "@/components/account/TabBar";
 import type { Me } from "@/components/account/types";
 import { TournamentsPanel } from "@/components/account/TournamentsPanel";
 import { ActionButton, Message } from "@/components/account/ui";
 import { site } from "@/data/site";
-import { getJson, postJson } from "@/lib/api";
+import { postJson } from "@/lib/api";
 import { roleLabels } from "@/lib/roles";
 
 /** The tabs of an admin or a district officer. The server checks every action again. */
@@ -57,20 +58,14 @@ function OfficeHome({ me }: { me: Me }) {
 }
 
 export function AccountView() {
-  const [me, setMe] = useState<Me | null>(null);
-  const [error, setError] = useState("");
-
-  useEffect(() => {
-    getJson<Me>("/api/me").then((result) => {
-      if (result.data) setMe(result.data);
-      else setError("Could not load your account. Please refresh the page.");
-    });
-  }, []);
+  const { data: me, error: loadError } = useMe();
+  const [logOutError, setLogOutError] = useState("");
+  const error = loadError ? "Could not load your account. Please refresh the page." : logOutError;
 
   async function logOut() {
     const result = await postJson("/api/logout");
     if (result.data) window.location.replace("/login");
-    else setError("You are still logged in. Please try to log out again.");
+    else setLogOutError("You are still logged in. Please try to log out again.");
   }
 
   const isOffice = me?.roles.some((role) => role === "admin" || role === "district_association");
@@ -78,7 +73,7 @@ export function AccountView() {
   return (
     <>
       <header className="border-b border-line bg-card print:hidden">
-        <div className="mx-auto flex max-w-[1100px] items-center justify-between gap-3 px-4 py-3">
+        <div className="mx-auto flex max-w-[1280px] items-center justify-between gap-3 px-4 py-3">
           <Link href="/" className="flex min-w-0 items-center gap-3">
             <Image src={site.logo} alt={`${site.name} home`} width={44} height={44} className="shrink-0" />
             <span className="text-sm/[20px] text-body">
@@ -91,7 +86,7 @@ export function AccountView() {
           </ActionButton>
         </div>
       </header>
-      <div className="mx-auto max-w-[1100px] px-4 py-6">
+      <div className="mx-auto max-w-[1280px] px-4 py-6">
         {error && <Message text={error} isError />}
         {!me && !error && <p className="text-sm text-body">Loading your account...</p>}
         {me && (isOffice ? <OfficeHome me={me} /> : <MemberHome me={me} />)}
