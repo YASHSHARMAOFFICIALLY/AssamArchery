@@ -43,7 +43,9 @@ export function useDebounced<Value>(value: Value) {
 }
 
 export const useMe = () => useServerData<Me>("/api/me");
-export const useMember = (id: string) => useServerData<Member>(`/api/member?id=${id}`);
+export const useMember = (id: string, options?: Options) => {
+  return useServerData<Member>(`/api/member?id=${id}`, options);
+};
 
 /** Call after every save: what is on the screen is loaded again, the rest when it is next opened. */
 export function useRefresh() {

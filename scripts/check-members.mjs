@@ -152,8 +152,9 @@ const adminPage = await signIn(admin.login, admin.password);
 async function decideInBrowser(page, role, button, reason) {
   const name = `Test ${role} ${run}`;
   await page.getByLabel("Search members").fill(emailOf(role));
-  await page.getByText("1 found").waitFor();
-  await page.getByRole("button", { name: `Open ${name}` }).click();
+  // Two test archers share a name, so the row is found by its email.
+  const row = page.getByRole("listitem").filter({ hasText: emailOf(role) });
+  await row.getByRole("button", { name: `Open ${name}` }).click();
   await page.getByRole("button", { name: button, exact: true }).click();
   await page.getByRole("button", { name: "Cancel", exact: true }).click();
   const focusedLabel = await page.evaluate(() => document.activeElement.textContent);
@@ -472,6 +473,17 @@ const isArcherSaved = lines.some((line) => line.includes(approved.member_id) && 
 check("the downloaded file has the people on the list", lines.length === 2 && isArcherSaved, lines.join(" / "));
 await adminPage.getByRole("button", { name: `Open Test archer ${run}` }).first().click();
 await adminPage.getByText("Mother's name").first().waitFor();
+// Someone changes the person meanwhile. Opened again, the old answers must not appear, even on a slow line.
+await adminPage.getByRole("button", { name: `Close Test archer ${run}` }).click();
+await sql`update user_roles set details = details || '{"landmark":"New landmark"}'::jsonb where id = ${archer.id}`;
+await adminPage.route(/\/api\/member\?/, async (route) => {
+  await new Promise((resolve) => setTimeout(resolve, 1000));
+  await route.continue();
+});
+await adminPage.getByRole("button", { name: `Open Test archer ${run}` }).first().click();
+await adminPage.getByText("Mother's name").first().waitFor();
+check("a member opened again is loaded fresh", await adminPage.getByText("New landmark").isVisible());
+await adminPage.unroute(/\/api\/member\?/);
 if (process.env.SHOTS) {
   await adminPage.waitForTimeout(1500);
   await adminPage.screenshot({ path: `${process.env.SHOTS}/members.png`, fullPage: true });

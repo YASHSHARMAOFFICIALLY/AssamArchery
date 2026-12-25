@@ -38,7 +38,7 @@ type ApplicationProps = MemberItemProps & { onClose: () => void };
 
 /** The whole registration, and what an officer or admin can do with it. */
 function Application({ row, isAdmin, onDecided, onClose }: ApplicationProps) {
-  const { data: member, error: loadError } = useMember(row.id);
+  const { data: member, error: loadError } = useMember(row.id, { isAlwaysFresh: true });
   const [error, setError] = useState("");
   const [isEditing, setIsEditing] = useState(false);
   const [newPassword, setNewPassword] = useState("");
