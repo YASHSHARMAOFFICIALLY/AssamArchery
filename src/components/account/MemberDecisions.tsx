@@ -47,6 +47,8 @@ type MemberDecisionsProps = {
 /** Approve, reject or suspend. Every decision is asked again, and a rejection needs a reason first. */
 export function MemberDecisions({ row, isSaving, onDecide }: MemberDecisionsProps) {
   const [asked, setAsked] = useState<Decision | null>(null);
+  // The button that was pressed gets the focus back after Cancel.
+  const [cancelled, setCancelled] = useState<Status | null>(null);
   const reasonId = useId();
 
   if (!asked) {
@@ -55,11 +57,17 @@ export function MemberDecisions({ row, isSaving, onDecide }: MemberDecisionsProp
         key={decision.status}
         look={decision.isDanger ? "danger" : "main"}
         disabled={isSaving}
+        autoFocus={decision.status === cancelled}
         onClick={() => setAsked(decision)}
       >
         {decision.label}
       </ActionButton>
     ));
+  }
+
+  function cancel(decision: Decision) {
+    setCancelled(decision.status);
+    setAsked(null);
   }
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -98,7 +106,7 @@ export function MemberDecisions({ row, isSaving, onDecide }: MemberDecisionsProp
         >
           {asked.confirmLabel}
         </ActionButton>
-        <ActionButton look="plain" onClick={() => setAsked(null)}>
+        <ActionButton look="plain" onClick={() => cancel(asked)}>
           Cancel
         </ActionButton>
       </div>

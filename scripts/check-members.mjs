@@ -155,6 +155,10 @@ async function decideInBrowser(page, role, button, reason) {
   await page.getByText("1 found").waitFor();
   await page.getByRole("button", { name: `Open ${name}` }).click();
   await page.getByRole("button", { name: button, exact: true }).click();
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
+  const focusedLabel = await page.evaluate(() => document.activeElement.textContent);
+  check(`cancelling ${button} for ${role} keeps the focus`, focusedLabel === button, focusedLabel);
+  await page.getByRole("button", { name: button, exact: true }).click();
   if (reason) await page.getByLabel(/^Reason/).fill(reason);
   await page.getByRole("button", { name: `Yes, ${button.toLowerCase()}` }).click();
   await page.getByText(new RegExp(`${name} was`)).waitFor();
