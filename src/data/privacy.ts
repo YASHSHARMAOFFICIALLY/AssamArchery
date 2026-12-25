@@ -1,0 +1,63 @@
+import { site } from "@/data/site";
+import type { LegalSection } from "@/lib/types";
+
+/** Shown on /privacy-policy. A draft: the association must approve this wording. */
+export const privacy: LegalSection[] = [
+  {
+    title: "What is collected",
+    points: [
+      "Your name, email address, and the answers in the form of your role, such as date of birth, gender, phone number, address and training details.",
+      "The files you upload: photo, signature, identity document and, for some roles, proof of age, proof of residence or certificates.",
+      "The last 4 characters of your identity document. The full Aadhaar number is not needed. Please upload a masked copy.",
+      "Your tournament entries, results and travel details sent by your district.",
+      "Your password is stored only in a scrambled form that nobody can read.",
+      "To stop abuse, login attempts are counted for about 15 minutes. The service that runs the website also keeps technical records of visits for a short time.",
+    ],
+  },
+  {
+    title: "Why it is collected",
+    points: [
+      "To check who you are and decide about your registration.",
+      "To make your member ID and ID card, and to contact you about your membership.",
+      "To enter you in tournaments and publish results.",
+      "Your details are not sold and not used for advertising.",
+    ],
+  },
+  {
+    title: "Who can see it",
+    points: [
+      "You, after you log in.",
+      "The association's admins, and the officers of your own district association.",
+      "Everyone: the name, member ID, district, category and gender of approved archers, coaches and technical officials, and tournament results. Names of people under 18 are not published.",
+      "The archer an escort is responsible for is named on the escort's ID card.",
+      "Cloudflare and Neon, the companies whose services run the website, store the data for the association.",
+    ],
+  },
+  {
+    title: "Where it is stored",
+    points: [
+      "The database is in Singapore. Uploaded files are stored by Cloudflare in the Asia-Pacific region. This is outside India.",
+      "All data travels encrypted. Uploaded documents are private and open only for the people named above.",
+    ],
+  },
+  {
+    title: "How long it is kept",
+    points: [
+      "Your registration and files are kept until the association deletes them. They are not deleted automatically.",
+      "When a registration is deleted, its answers and files are removed at once. The database can be recovered for a few hours after that.",
+      "A list of what admins and officers did, with the name or member ID concerned, is kept to answer later questions.",
+    ],
+  },
+  {
+    title: "Your choices",
+    points: [
+      `To see, correct or delete your details, or to withdraw your consent, write to ${site.email} from the email address of your account.`,
+      "If your registration is deleted, your membership and ID card end.",
+      "A parent or guardian can do this for anyone under 18.",
+    ],
+  },
+  {
+    title: "Cookies",
+    points: ["One cookie keeps you logged in for up to 7 days. There are no advertising or tracking cookies."],
+  },
+];

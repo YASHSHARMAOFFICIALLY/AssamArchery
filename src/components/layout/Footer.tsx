@@ -4,7 +4,7 @@ import { Mail, MapPin, Phone } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 import { Container } from "@/components/ui/Container";
-import { footerLinks, mediaLinks } from "@/data/navigation";
+import { footerLinks, legalLinks, mediaLinks } from "@/data/navigation";
 import { site } from "@/data/site";
 import { useContent } from "@/lib/site-content";
 import type { NavLink } from "@/lib/types";
@@ -98,6 +98,15 @@ export function Footer() {
         </div>
         <div className="mt-6 flex flex-wrap items-center justify-between gap-2 border-t border-white/25 pt-3 text-white">
           <p>Copyright © {site.copyrightYear} - All Rights Reserved.</p>
+          <ul className="flex flex-wrap gap-x-6">
+            {legalLinks.map(({ label, href }) => (
+              <li key={href}>
+                <Link href={href} className="inline-block py-2.5 underline-offset-4 hover:underline">
+                  {label}
+                </Link>
+              </li>
+            ))}
+          </ul>
           <SocialLinks />
         </div>
       </Container>
