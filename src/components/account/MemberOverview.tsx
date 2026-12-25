@@ -4,13 +4,12 @@ import Image from "next/image";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { EntryItem } from "@/components/account/MyEntries";
-import { statusLabels } from "@/components/account/types";
-import type { Me, Membership } from "@/components/account/types";
+import type { OwnEntry } from "@/components/account/types";
 import { ActionButton, Panel } from "@/components/account/ui";
 import { DocumentRow } from "@/components/home/DocumentsPanel";
 import { EventCard } from "@/components/shared/EventCard";
 import { NewsCard } from "@/components/shared/NewsCard";
-import { roleLabels } from "@/lib/roles";
+import type { Role } from "@/lib/roles";
 import { useContent } from "@/lib/site-content";
 
 const MAX_CARDS = 3;
@@ -37,52 +36,20 @@ function Section({ title, href, linkLabel, children }: SectionProps) {
   );
 }
 
-function Attention({ membership }: { membership: Membership }) {
-  const { role, status, rejectReason } = membership;
-  return (
-    <li className="py-3 text-sm/[22px] text-body">
-      <p className="font-semibold text-ink">
-        {roleLabels[role]}: {statusLabels[status]}
-      </p>
-      {status === "pending" && "The association is checking your registration. You do not need to do anything."}
-      {rejectReason && <p>Reason: {rejectReason}</p>}
-      {status === "rejected" && (
-        <Link
-          href="/register?add-role"
-          prefetch={false}
-          className="inline-flex min-h-11 items-center font-semibold text-brand-red-dark underline"
-        >
-          Correct and send again
-        </Link>
-      )}
-    </li>
-  );
-}
+type MemberOverviewProps = { role: Role; entries: OwnEntry[]; onOpenTournaments: () => void };
 
-type MemberOverviewProps = { me: Me; onOpenTournaments: () => void };
-
-/** What matters today: open questions, the next tournament, and news of the association. */
-export function MemberOverview({ me, onOpenTournaments }: MemberOverviewProps) {
+/** What matters today: the next tournament, and news of the association. */
+export function MemberOverview({ role, entries, onOpenTournaments }: MemberOverviewProps) {
   const { events, news, documents, photos, isLoaded, hasFailed } = useContent();
-  const unsettled = me.memberships.filter(({ status }) => status !== "active");
   // The list starts with the latest, so the last one still ahead is the next.
-  const next = me.entries.findLast(({ isOver }) => !isOver);
+  const next = entries.findLast(({ isOver }) => !isOver);
   const upcoming = events.filter(({ isOver }) => !isOver).slice(0, MAX_CARDS);
-  const isOnlyFan = me.roles.every((role) => role === "fan");
-  const showsPhotos = isOnlyFan && photos.length > 0;
-  const showsDocuments = !isOnlyFan && documents.length > 0;
+  const isFan = role === "fan";
+  const showsPhotos = isFan && photos.length > 0;
+  const showsDocuments = !isFan && documents.length > 0;
 
   return (
     <div className="grid gap-8">
-      {unsettled.length > 0 && (
-        <Panel title="Your registrations">
-          <ul className="divide-y divide-line">
-            {unsettled.map((membership) => (
-              <Attention key={membership.id} membership={membership} />
-            ))}
-          </ul>
-        </Panel>
-      )}
       {next && (
         <Panel title="Your next tournament">
           <EntryItem entry={next} />

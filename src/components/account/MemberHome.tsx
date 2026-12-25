@@ -1,16 +1,19 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { ChangePassword } from "@/components/account/ChangePassword";
-import { MemberBanner } from "@/components/account/MemberBanner";
+import { MemberHeader } from "@/components/account/MemberHeader";
+import { MemberNotices } from "@/components/account/MemberNotices";
 import { MemberOverview } from "@/components/account/MemberOverview";
-import { MyDetails } from "@/components/account/MyDetails";
 import { MyEntries } from "@/components/account/MyEntries";
-import { MyRoles } from "@/components/account/MyRoles";
+import { PersonalDetails } from "@/components/account/PersonalDetails";
+import { useMember, useRefresh } from "@/components/account/queries";
+import { RegistrationRecord } from "@/components/account/RegistrationRecord";
 import { TabBar } from "@/components/account/TabBar";
 import type { Tab } from "@/components/account/TabBar";
-import type { Me, Member } from "@/components/account/types";
-import { getJson } from "@/lib/api";
+import type { Me } from "@/components/account/types";
+import { Message } from "@/components/account/ui";
+import { roleLabels } from "@/lib/roles";
 import { entryRoles } from "@/lib/tournaments";
 
 const TOURNAMENTS = "Tournaments";
@@ -18,39 +21,47 @@ const enteredRoles: string[] = [...entryRoles];
 
 /** What a member sees after login. Officers and admins have their own tabs in AccountView. */
 export function MemberHome({ me }: { me: Me }) {
-  const [members, setMembers] = useState<Member[]>([]);
-  const [hasFailed, setHasFailed] = useState(false);
-  const [tabName, setTabName] = useState("Overview");
+  const { memberships } = me;
+  const firstActive = memberships.find(({ status }) => status === "active") ?? memberships[0];
+  const [currentId, setCurrentId] = useState(firstActive.id);
+  const [tabName, setTabName] = useState("Personal Details");
+  const { data: member, error } = useMember(currentId);
+  const refresh = useRefresh();
 
-  useEffect(() => {
-    const requests = me.memberships.map(({ id }) => getJson<Member>(`/api/member?id=${id}`));
-    Promise.all(requests).then((results) => {
-      setMembers(results.flatMap(({ data }) => data ?? []));
-      setHasFailed(results.some(({ error }) => error));
-    });
-  }, [me]);
+  const { role } = memberships.find(({ id }) => id === currentId) ?? firstActive;
+  const entries = me.entries.filter((entry) => entry.role === role);
+  const canBeEntered = entries.length > 0 || enteredRoles.includes(role);
+  const loading = !error && <p className="text-sm text-body">Loading your details...</p>;
 
-  const canBeEntered = me.entries.length > 0 || me.roles.some((role) => enteredRoles.includes(role));
   const tabs: Tab[] = [
-    { name: "Overview", content: <MemberOverview me={me} onOpenTournaments={() => setTabName(TOURNAMENTS)} /> },
-    ...(canBeEntered ? [{ name: TOURNAMENTS, content: <MyEntries entries={me.entries} /> }] : []),
-    { name: "Details", content: <MyDetails members={members} hasFailed={hasFailed} /> },
     {
-      name: "Settings",
-      content: (
-        <div className="grid gap-6">
-          <MyRoles me={me} />
-          <ChangePassword />
-        </div>
-      ),
+      name: "Personal Details",
+      content: member
+        ? <PersonalDetails key={currentId} member={member} onChanged={refresh} />
+        : loading,
     },
+    {
+      name: "Registration Form",
+      label: `Registration Form - ${roleLabels[role]}`,
+      content: member ? <RegistrationRecord member={member} /> : loading,
+    },
+    ...(canBeEntered ? [{ name: TOURNAMENTS, content: <MyEntries entries={entries} /> }] : []),
+    {
+      name: "Overview",
+      content: <MemberOverview role={role} entries={entries} onOpenTournaments={() => setTabName(TOURNAMENTS)} />,
+    },
+    { name: "Settings", content: <ChangePassword /> },
   ];
+  // A role without tournaments has no such tab, so switching to it opens the first one.
+  const current = tabs.find(({ name }) => name === tabName) ?? tabs[0];
 
   return (
     <>
-      <MemberBanner me={me} members={members} />
-      <TabBar label="Account" tabs={tabs} currentName={tabName} onChoose={setTabName} />
-      {tabs.find(({ name }) => name === tabName)?.content}
+      <MemberHeader me={me} currentId={currentId} onChoose={setCurrentId} />
+      <MemberNotices memberships={memberships} />
+      <TabBar label="Account" tabs={tabs} currentName={current.name} onChoose={setTabName} />
+      {error && <Message text="Could not load your details. Please refresh the page." isError />}
+      {current.content}
     </>
   );
 }

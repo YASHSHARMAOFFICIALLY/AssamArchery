@@ -1,13 +1,10 @@
-import Link from "next/link";
 import { statusLabels } from "@/components/account/types";
 import type { Me } from "@/components/account/types";
 import { Panel } from "@/components/account/ui";
-import { publicRoles, roleLabels } from "@/lib/roles";
+import { roleLabels } from "@/lib/roles";
 
-/** The signed-in person's roles, and the way to ask for another one. */
+/** The roles of an admin or officer. */
 export function MyRoles({ me }: { me: Me }) {
-  const isOffice = me.roles.includes("admin") || me.roles.includes("district_association");
-  const canAddRole = !isOffice && me.memberships.length < publicRoles.length;
   return (
     <Panel title="My roles">
       <ul className="divide-y divide-line text-sm/[22px] text-body">
@@ -18,15 +15,6 @@ export function MyRoles({ me }: { me: Me }) {
           </li>
         ))}
       </ul>
-      {canAddRole && (
-        <Link
-          href="/register?add-role"
-          prefetch={false}
-          className="mt-4 inline-flex min-h-11 items-center rounded-lg border border-field-line px-4 text-sm font-medium text-primary transition-colors hover:border-primary"
-        >
-          Add another role, or correct a rejected one
-        </Link>
-      )}
     </Panel>
   );
 }
