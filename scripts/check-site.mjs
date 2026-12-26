@@ -159,6 +159,9 @@ async function checkSitemap() {
   }
   const page = await fetch(`${BASE}/terms`).then((r) => r.text());
   check("a shared page shows its own title", /og:title" content="Terms/.test(page));
+  const missing = await fetch(`${BASE}/no-such-page`);
+  const missingPage = await missing.text();
+  check("an unknown address leads back home", missing.status === 404 && missingPage.includes("Go to the home page"));
   const about = await fetch(`${BASE}/about`);
   const aboutPage = await about.text();
   check("Google may list the site", !about.headers.has("x-robots-tag") && !aboutPage.includes("noindex"));

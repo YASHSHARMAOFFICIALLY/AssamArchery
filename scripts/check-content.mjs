@@ -221,6 +221,12 @@ check("members cannot delete", (await post("/api/content/delete", { id: before.i
 const privatePaths = ["/api/files/../members/x.pdf", "/api/files/content.json", "/api/files/%2e%2e%2fmembers"];
 for (const path of privatePaths) check(`${path} is refused`, (await fetch(BASE + path)).status >= 400);
 
+// Guessing a password. A made-up login, so no real account is locked.
+const guess = () => post("/api/login", { login: `guess-${run}@example.test`, password: "wrong" });
+const guesses = [];
+for (let i = 0; i < 9; i++) guesses.push((await guess()).status);
+check("the ninth wrong password is locked out", guesses.join() === `${"401,".repeat(8)}429`, guesses);
+
 // Tidy up the way an admin would, so no files are left behind.
 for (const { id } of await sql`select id from content`) await post("/api/content/delete", { id }, { cookie });
 const empty = await fetch(`${BASE}/api/content`).then((response) => response.text());

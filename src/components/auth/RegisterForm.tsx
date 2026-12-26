@@ -210,6 +210,16 @@ function DoneMessage({ isMember }: { isMember: boolean }) {
   );
 }
 
+/** The browser asks before a refresh or a closed tab throws the answers away. */
+function useWarningBeforeLeaving(hasUnsent: boolean) {
+  useEffect(() => {
+    if (!hasUnsent) return;
+    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [hasUnsent]);
+}
+
 type ApplicationFormProps = {
   role: PublicRole;
   /** Set for a member who adds a role. New people also choose an email and a password. */
@@ -224,7 +234,9 @@ function ApplicationForm({ role, known }: ApplicationFormProps) {
   const [error, setError] = useState("");
   const [isSending, setIsSending] = useState(false);
   const [isDone, setIsDone] = useState(false);
+  const [hasTyped, setHasTyped] = useState(false);
   const isAddingRole = Boolean(known);
+  useWarningBeforeLeaving(hasTyped && !isDone);
 
   /** The saved files that are neither replaced nor removed. */
   function listReusedFiles(form: HTMLFormElement, files: Record<string, File>) {
@@ -266,7 +278,10 @@ function ApplicationForm({ role, known }: ApplicationFormProps) {
       <form
         method="post"
         onSubmit={handleSubmit}
-        onChange={(event) => setTyped(Object.fromEntries(new FormData(event.currentTarget)))}
+        onChange={(event) => {
+          setTyped(Object.fromEntries(new FormData(event.currentTarget)));
+          setHasTyped(true);
+        }}
       >
         {known && (
           <div className="mt-4 text-sm/[22px] text-body">
