@@ -99,7 +99,12 @@ export function PersonalDetails({ member, onChanged }: PersonalDetailsProps) {
         </p>
       </div>
       <div className="grid min-w-0 gap-4">
-        <CardDownloads member={member} />
+        <div>
+          <p className="mb-3 text-sm/[20px] font-medium text-brand-red print:hidden">
+            Carry your latest ID card, printed in colour, at every archery event.
+          </p>
+          <CardDownloads member={member} />
+        </div>
         {hasCard(member) ? (
           <MemberCard member={member} />
         ) : (

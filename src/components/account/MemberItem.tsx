@@ -2,6 +2,7 @@
 
 import { User } from "lucide-react";
 import { useState } from "react";
+import { CardDownloads } from "@/components/account/CardDownloads";
 import { ConfirmButton } from "@/components/account/ConfirmButton";
 import { MemberDecisions } from "@/components/account/MemberDecisions";
 import { MemberDetails } from "@/components/account/MemberDetails";
@@ -82,6 +83,9 @@ function Application({ row, isAdmin, onDecided, onClose }: ApplicationProps) {
       )}
       {member && !isEditing && (
         <>
+          <div className="mb-4">
+            <CardDownloads member={member} />
+          </div>
           <MemberDetails member={member} />
           {member.rejectReason && <p className="mt-3 text-sm text-body">Reason given: {member.rejectReason}</p>}
           <div className="mt-4 flex flex-wrap gap-2">

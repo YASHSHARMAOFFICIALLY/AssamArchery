@@ -166,9 +166,10 @@ Proposed, not built:
 
 Errors are in the Cloudflare dashboard: Workers, `archery-association-of-assam`, Logs. Nobody is told about them.
 
-Proposed, not built: a GitHub workflow that opens the home page, `/login` and `/api/content` of the live site
-every hour. GitHub sends an email when it fails. It needs no new account and no password. It notices a site that is
-down, not a single failed request.
+`.github/workflows/live-site.yml` opens the home page, `/login` and the published lists of the live site every hour.
+GitHub sends an email when it fails. It runs only from `main`. It notices a site that is down, not a single failed
+request or a database that is down. GitHub stops hourly runs of a public repository after 60 days without a commit;
+start them again under Actions.
 
 ## Put it online (Cloudflare)
 

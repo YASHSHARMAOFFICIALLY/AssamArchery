@@ -479,6 +479,7 @@ const [heads, cells] = lines.map((line) => line.replace("\uFEFF", "").slice(1, -
 const readCell = (head) => cells[heads.indexOf(head)];
 const hasSportsIds = readCell("NSRS ID") === sportsIds.nsrsId && readCell("AAI ID") === sportsIds.aaiId;
 check("the file has the NSRS and AAI ID in their columns", hasSportsIds && readCell("Date of birth") === samples.date);
+check("the file has the father's name", readCell("Father's name") === samples.text);
 await adminPage.getByRole("button", { name: `Open Test archer ${run}` }).first().click();
 await adminPage.getByText("Mother's name").first().waitFor();
 // Someone changes the person meanwhile. Opened again, the old answers must not appear, even on a slow line.
@@ -491,6 +492,11 @@ await adminPage.route(/\/api\/member\?/, async (route) => {
 await adminPage.getByRole("button", { name: `Open Test archer ${run}` }).first().click();
 await adminPage.getByText("Mother's name").first().waitFor();
 check("a member opened again is loaded fresh", await adminPage.getByText("New landmark").isVisible());
+await adminPage.getByRole("button", { name: "Download Full Profile" }).click();
+const profileText = await adminPage.getByRole("region", { name: "Preview" }).innerText();
+const profileFacts = [`Test archer ${run}`, "31 Jan 2000", approved.member_id, sportsIds.nsrsId, sportsIds.aaiId];
+check("the office can download a member's full profile", profileFacts.every((fact) => profileText.includes(fact)), profileText);
+await adminPage.getByRole("button", { name: "Close", exact: true }).click();
 await adminPage.unroute(/\/api\/member\?/);
 if (process.env.SHOTS) {
   await adminPage.waitForTimeout(1500);

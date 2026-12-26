@@ -42,9 +42,6 @@ export function CardDownloads({ member }: { member: Member }) {
   const close = () => setPreview(null);
   return (
     <div className="print:hidden">
-      <p className="mb-3 text-sm/[20px] font-medium text-brand-red">
-        Carry your latest ID card, printed in colour, at every archery event.
-      </p>
       <div className="flex flex-wrap gap-2.5">
         {hasCard(member) && (
           <button type="button" className={outlineButton} onClick={() => setPreview("card")}>

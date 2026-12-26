@@ -23,6 +23,7 @@ const columns = {
   playingCategory: "Playing category",
   nsrsId: "NSRS ID",
   aaiId: "AAI ID",
+  fatherName: "Father's name",
   guardianName: "Guardian",
   guardianPhone: "Guardian's phone",
   registeredOn: "Registered on",

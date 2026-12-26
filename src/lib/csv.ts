@@ -1,5 +1,10 @@
+/** Excel drops leading zeros, and shortens numbers of 12 digits or more. */
+const CHANGED_BY_EXCEL = /^(0\d+|\d{12,})$/;
+
 /** Quotes a value. A leading = + - or @ would run as a formula in Excel, so it gets an apostrophe. */
 function toCell(value: string) {
+  // A formula that gives the digits as text. It is safe, because the value holds only digits.
+  if (CHANGED_BY_EXCEL.test(value)) return `"=""${value}"""`;
   const safe = /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
   return `"${safe.replaceAll('"', '""')}"`;
 }

@@ -147,6 +147,10 @@ test("downloaded tables cannot run formulas", () => {
   assert.equal(toCsv([["=1+1", 'Say "hi"', "Rima, Das"]]), `"'=1+1","Say ""hi""","Rima, Das"`);
 });
 
+test("Excel keeps every digit of a long number or one that starts with zero", () => {
+  assert.equal(toCsv([["123456789012", "007", "9876543210", "0"]]), `"=""123456789012""","=""007""","9876543210","0"`);
+});
+
 test("results must be whole numbers in range, once per entry", () => {
   const good = { entryId: "a", place: 1, score: 0 };
   assert.deepEqual(readResults([good]), [good]);
