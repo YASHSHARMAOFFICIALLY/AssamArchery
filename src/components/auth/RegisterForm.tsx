@@ -172,6 +172,12 @@ function FormSection({ section, role, typed, hasLogin, known }: FormSectionProps
   );
 }
 
+/**
+ * A full page load, like target="_top" on the links to the account below. Only the account page may load the
+ * payment window, and the browser keeps the rules of the page it loaded last.
+ */
+const openAccount = () => window.location.replace("/account");
+
 function DoneMessage({ isMember }: { isMember: boolean }) {
   const box = useRef<HTMLDivElement>(null);
 
@@ -190,7 +196,7 @@ function DoneMessage({ isMember }: { isMember: boolean }) {
         Thank you. The association will check your registration.
       </p>
       {isMember ? (
-        <Link href="/account" prefetch={false} className="font-semibold text-primary underline">
+        <Link href="/account" prefetch={false} target="_top" className="font-semibold text-primary underline">
           See its status in your account
         </Link>
       ) : (
@@ -254,7 +260,7 @@ function ApplicationForm({ role, known }: ApplicationFormProps) {
       {!hasConsent && (
         <TermsDialog
           onAccept={() => setHasConsent(true)}
-          onLeave={() => router.push(isAddingRole ? "/account" : `/register${suffix}`)}
+          onLeave={() => (isAddingRole ? openAccount() : router.push(`/register${suffix}`))}
         />
       )}
       <form
@@ -324,7 +330,7 @@ function AddRoleForm({ role }: { role: PublicRole }) {
     <div role="status" className="mt-5 text-sm/[24px] text-body">
       <p>{error || closedMessage || "Loading your details..."}</p>
       {(error || closedMessage) && (
-        <Link href="/account" prefetch={false} className="font-semibold text-primary underline">
+        <Link href="/account" prefetch={false} target="_top" className="font-semibold text-primary underline">
           Open my account
         </Link>
       )}

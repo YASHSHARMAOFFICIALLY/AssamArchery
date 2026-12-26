@@ -23,8 +23,8 @@ type Payment = {
   paidAt: string | null;
 };
 
-type StartedPayment = { isPaid: true } | {
-  isPaid: false;
+type StartedPayment = { state: "paid" | "changed" } | {
+  state: "open";
   keyId: string;
   orderId: string;
   amount: number;
@@ -33,10 +33,12 @@ type StartedPayment = { isPaid: true } | {
 
 const BRAND_COLOUR = "#0b1261";
 const PAID = "Payment received. Thank you.";
+const CHANGED = "Your membership changed since you opened this page. Please check the date above.";
 const NOT_CONFIRMED = "Your payment is not confirmed yet. Do not pay again. Please look here again in a few minutes.";
 
 function Receipts({ memberId }: { memberId: string }) {
-  const { data } = useServerData<{ payments: Payment[] }>(`/api/payments?id=${memberId}`);
+  const { data, error } = useServerData<{ payments: Payment[] }>(`/api/payments?id=${memberId}`);
+  if (error) return <Message text={`Your receipts could not be loaded. ${error}`} isError />;
   if (!data || data.payments.length === 0) return null;
   return (
     <div className="mt-4 border-t border-line pt-3">
@@ -91,7 +93,9 @@ export function FeeBox({ member, onPaid }: FeeBoxProps) {
   async function pay(): Promise<typeof message> {
     const started = await postJson<StartedPayment>("/api/payment/start", { id, seenPaidUntil: paidUntil });
     if (started.error !== undefined) return { text: started.error, isError: true };
-    if (started.data.isPaid) return { text: PAID, isError: false };
+    if (started.data.state !== "open") {
+      return { text: started.data.state === "paid" ? PAID : CHANGED, isError: false };
+    }
 
     const { keyId, orderId, amount, payer } = started.data;
     const ending = await openCheckout({
@@ -109,7 +113,10 @@ export function FeeBox({ member, onPaid }: FeeBoxProps) {
     }
     if (ending === "closed") return { text: "", isError: false };
 
-    const { data } = await postJson<{ isPaid: boolean; message?: string }>("/api/payment/confirm", { id });
+    const { data } = await postJson<{ isPaid: boolean; message?: string }>("/api/payment/confirm", {
+      id,
+      seenPaidUntil: paidUntil,
+    });
     if (data?.isPaid) return { text: PAID, isError: false };
     return { text: data?.message ?? NOT_CONFIRMED, isError: false };
   }

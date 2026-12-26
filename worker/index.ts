@@ -7,7 +7,7 @@ import { contentRoutes, servePublic } from "./content-routes.ts";
 import { describeError, FAILED, isOverLimit, refuse, TOO_MANY, tryPublish } from "./http.ts";
 import type { Context, Env, Routes } from "./http.ts";
 import { memberRoutes } from "./member-routes.ts";
-import { checkOpenPayments } from "./payments.ts";
+import { checkPayments } from "./payments.ts";
 import { paymentRoutes, receiveMessage } from "./payment-routes.ts";
 import { hasPayments } from "./razorpay.ts";
 import { readNetwork } from "./request.ts";
@@ -69,7 +69,7 @@ const worker = {
     const sql = neon(env.DATABASE_URL);
     const publishers = [publishContent, publishMembers, publishResults];
     await tryPublish(env, ...publishers.map((publishFile) => publishFile(sql, env.FILES)));
-    if (hasPayments(env)) await checkOpenPayments(sql, env);
+    if (hasPayments(env)) await checkPayments(sql, env);
   },
 
   async fetch(request: Request, env: Env) {

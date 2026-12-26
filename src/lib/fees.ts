@@ -28,7 +28,7 @@ export function canPay(paidUntil: string | null, now = Date.now()) {
   return !isPaid(paidUntil, readDay(now + RENEWAL_DAYS * DAY_MS));
 }
 
-/** The last day after paying today. The database does the same in savePaid, in worker/payments.ts. */
+/** The last day after paying today. The database counts in the same way in changeOrder, in worker/payments.ts. */
 export function findNextEnd(paidUntil: string | null, today = readDay()) {
   const yearAfterPaid = paidUntil ? Number(paidUntil.slice(0, 4)) + 1 : 0;
   return `${Math.max(yearAfterPaid, Number(today.slice(0, 4)))}-12-31`;

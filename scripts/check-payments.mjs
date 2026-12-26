@@ -26,24 +26,37 @@ function createFakeOrder({ amount, receipt }) {
   return order;
 }
 
+const listFakePayments = () => [...orders.values()].flatMap(({ payments }) => payments);
+
+function answerAsRazorpay(url, body) {
+  if (url.startsWith("/refunds")) {
+    const refunded = listFakePayments().filter(({ status }) => status === "refunded");
+    return { items: refunded.map(({ id }) => ({ payment_id: id })) };
+  }
+  const paymentId = url.match(/^\/payments\/(.+)$/)?.[1];
+  if (paymentId) return listFakePayments().find(({ id }) => id === paymentId);
+  const orderId = url.match(/^\/orders\/(.+)\/payments$/)?.[1];
+  if (orderId) return { items: orders.get(orderId)?.payments ?? [] };
+  return createFakeOrder(JSON.parse(body));
+}
+
 const razorpay = createServer(async (request, response) => {
   let body = "";
   for await (const part of request) body += part;
-  const orderId = request.url.match(/^\/orders\/(.+)\/payments$/)?.[1];
-  const answer = orderId
-    ? { items: orders.get(orderId)?.payments ?? [] }
-    : createFakeOrder(JSON.parse(body));
+  const answer = answerAsRazorpay(request.url, body);
   response.statusCode = losesNextAnswer ? 500 : 200;
   losesNextAnswer = false;
   response.end(JSON.stringify(answer));
 }).listen(RAZORPAY_PORT);
+
+const nowInSeconds = () => Math.floor(Date.now() / 1000);
 
 /** Someone pays, and only Razorpay knows it so far. */
 function payAtRazorpay(orderId, change = {}) {
   const order = orders.get(orderId);
   const payment = {
     id: `pay_${run}_${orderId.split("_").at(-1)}`, order_id: orderId, amount: order.amount,
-    currency: "INR", status: "captured", ...change,
+    currency: "INR", status: "captured", created_at: nowInSeconds(), ...change,
   };
   order.payments = [payment];
   return payment;
@@ -109,8 +122,10 @@ async function start(person, body = {}) {
   const seenPaidUntil = await readEnd(person);
   return post("/api/payment/start", { id: person.id, seenPaidUntil, ...body }, { cookie: person.cookie });
 }
-const startOrder = async (person) => (await start(person)).json();
-const confirm = (person) => post("/api/payment/confirm", { id: person.id }, { cookie: person.cookie }).then((r) => r.json());
+const startOrder = async (person, body) => (await start(person, body)).json();
+const confirm = (person, seenPaidUntil = null) => {
+  return post("/api/payment/confirm", { id: person.id, seenPaidUntil }, { cookie: person.cookie }).then((r) => r.json());
+};
 
 async function readEnd(person) {
   const [{ end }] = await sql`select paid_until::text as end from user_roles where id = ${person.id}`;
@@ -130,7 +145,8 @@ check("nobody pays for someone else's registration", (await start({ ...ana, cook
 check("nobody pays before approval", (await start(waiting)).status === 404);
 const evil = await post("/api/payment/start", { id: ana.id }, { cookie: ana.cookie, Origin: "https://evil.test" });
 check("another website cannot start a payment", evil.status === 403);
-const first = await start(ana, { amount: 100 }).then((r) => r.json());
+const [first, sameMoment] = await Promise.all([startOrder(ana, { amount: 100 }), startOrder(ana)]);
+check("two first clicks at the same time get the same order", first.orderId === sameMoment.orderId, sameMoment);
 check("the server chooses the amount", first.amount === yearlyFees.archer * 100, first.amount);
 const executive = await addMember("executive", "executive_member");
 check("an executive member pays 1000 rupees", (await startOrder(executive)).amount === 100_000);
@@ -157,9 +173,9 @@ const anaEnd = await readEnd(ana);
 check("a message that arrives five times adds one year", sent.every((r) => r.status === 200) && anaEnd === thisYear, anaEnd);
 check("the browser learns about it", (await confirm(ana)).isPaid === true);
 const old = await start(ana, { seenPaidUntil: null }).then((r) => r.json());
-check("an old screen cannot take a second fee, not even in December", old.isPaid === true, old);
+check("an old screen cannot take a second fee, not even in December", old.state === "paid" && !old.orderId, old);
 await sql`update user_roles set paid_until = ${nextYear} where id = ${ana.id}`;
-check("the year after next cannot be paid", (await startOrder(ana)).isPaid === true);
+check("the year after next cannot be paid", (await startOrder(ana)).state === "changed");
 await sql`update user_roles set paid_until = ${thisYear} where id = ${ana.id}`;
 check("an unknown order is accepted and ignored", (await sendMessage({ ...payment, order_id: "order_x" })).status === 200);
 
@@ -174,7 +190,7 @@ check("the return from the window finds the payment", (await confirm(ben)).isPai
 
 const cai = await addMember("cai");
 payAtRazorpay((await startOrder(cai)).orderId);
-check("the next try finds the payment", (await startOrder(cai)).isPaid === true && (await readEnd(cai)) === thisYear);
+check("the next try finds the payment", (await startOrder(cai)).state === "paid" && (await readEnd(cai)) === thisYear);
 
 const dev = await addMember("dev");
 payAtRazorpay((await startOrder(dev)).orderId);
@@ -183,6 +199,7 @@ check("the night finds the payment", (await readEnd(dev)) === thisYear, await re
 
 // Renewal.
 await sql`update user_roles set paid_until = ${`${year - 1}-12-31`} where id = ${dev.id}`;
+await sql`update payments set paid_at = paid_at - interval '1 year' where user_role_id = ${dev.id}`;
 await sendMessage(payAtRazorpay((await startOrder(dev)).orderId));
 check("a late renewal is for this year", (await readEnd(dev)) === thisYear, await readEnd(dev));
 // Made by hand, because the site gives such an order only from 1 November.
@@ -213,6 +230,48 @@ await sendMessage({ ...payment, status: "refunded" });
 check("a full refund takes the year back", (await readEnd(ana)) === null, await readEnd(ana));
 await sendMessage(payment);
 check("an older message cannot undo the refund", (await readEnd(ana)) === null);
+const taken = await start(ana, { seenPaidUntil: thisYear }).then((r) => r.json());
+check("nobody is thanked for a payment that was returned", taken.state === "changed", taken);
+
+// Two tries for one order. Razorpay returns the late one, and only the other one counts.
+const readRow = async (orderId) => (await sql`select * from payments where order_id = ${orderId}`)[0];
+for (const isRefundFirst of [false, true]) {
+  const name = isRefundFirst ? "gus" : "hal";
+  const person = await addMember(name);
+  const { orderId } = await startOrder(person);
+  const good = payAtRazorpay(orderId);
+  const late = { ...good, id: `${good.id}_late`, status: "refunded" };
+  for (const message of isRefundFirst ? [late, good] : [good, late]) await sendMessage(message);
+  const row = await readRow(orderId);
+  const isKept = (await readEnd(person)) === thisYear && row.status === "paid" && row.payment_id === good.id;
+  check(`a returned second try does not touch the paid year (${isRefundFirst ? "refund" : "payment"} first)`, isKept, row);
+  await sendMessage({ ...late, status: "captured" });
+  check("and an older message about it does not count", (await readEnd(person)) === thisYear);
+}
+
+// The year is the one the member paid in, however late we hear about it.
+const ida = await addMember("ida");
+const lastNight = Date.parse(`${year}-01-01T00:00:00+05:30`) / 1000 - 60;
+await sendMessage(payAtRazorpay((await startOrder(ida)).orderId, { created_at: lastNight }));
+check("a fee paid on 31 December does not buy the next year", (await readEnd(ida)) === `${year - 1}-12-31`, await readEnd(ida));
+
+// Two fees by mistake: whichever one goes back, the other one is for this year.
+const jon = await addMember("jon");
+const firstFee = payAtRazorpay((await startOrder(jon)).orderId, { created_at: nowInSeconds() - 60 });
+await sql`update payments set status = 'replaced' where order_id = ${firstFee.order_id}`;
+const found = await startOrder(jon);
+check("a payment for a replaced order is found before a new one is made", found.state === "paid", found);
+// Made by hand, because the site gives no second order here.
+const secondOrder = `order_${run}_second`;
+orders.set(secondOrder, { id: secondOrder, amount: 20000, payments: [] });
+await sql`
+  insert into payments (user_role_id, member_id, role, amount, key_id, order_id)
+  values (${jon.id}, ${jon.memberId}, 'archer', 20000, 'rzp_test_standin', ${secondOrder})`;
+await sendMessage(payAtRazorpay(secondOrder));
+check("a second fee is for the next year", (await readEnd(jon)) === nextYear);
+payAtRazorpay(firstFee.order_id, { status: "refunded" });
+await fetch(`${BASE}/cdn-cgi/handler/scheduled`);
+check("the night finds a refund, and one fee is left for one year", (await readEnd(jon)) === thisYear, await readEnd(jon));
 
 // Who sees receipts.
 const readReceipts = (person, cookie) => fetch(`${BASE}/api/payments?id=${person.id}`, { headers: { cookie } });
@@ -262,7 +321,7 @@ await page.route("https://checkout.razorpay.com/**", (route) => route.fulfill({
 }));
 const policy = (await page.goto(`${BASE}/account`)).headers()["content-security-policy"];
 const loginPolicy = (await fetch(`${BASE}/login`)).headers.get("content-security-policy");
-check("only the account page may load Razorpay", policy.includes("razorpay") && !loginPolicy.includes("razorpay"), policy);
+check("only the account page may load Razorpay", policy.split("razorpay.com").length === 3 && !loginPolicy.includes("razorpay"), policy);
 const payButton = page.getByRole("button", { name: "Pay ₹200" });
 await payButton.waitFor();
 check("there is no ID card before the payment", (await page.getByRole("article", { name: "ID card" }).count()) === 0);
@@ -272,6 +331,15 @@ check("the fee passes the accessibility rules", dueProblems.length === 0, duePro
 await payButton.click();
 await page.waitForFunction(() => window.lastOptions);
 await payButton.and(page.locator(":enabled")).waitFor();
+// From a page that was loaded by itself, whose rules do not allow Razorpay.
+await page.goto(`${BASE}/register/archer?add-role`);
+await page.getByRole("link", { name: "Open my account" }).click();
+await payButton.waitFor();
+await page.evaluate(() => delete window.lastOptions);
+await payButton.click();
+await page.waitForFunction(() => window.lastOptions);
+await payButton.and(page.locator(":enabled")).waitFor();
+check("the payment window also opens after the register page", true);
 check("closing the window changes nothing", (await readEnd(fay)) === null);
 closesWindow = false;
 await payButton.click();
@@ -305,6 +373,11 @@ check("no page errors", problems.length === 0, problems);
 // Deleting a member keeps the books.
 const { cookie: adminCookie } = await logIn(admin.login, admin.password);
 await post("/api/member/delete", { id: cai.id }, { cookie: adminCookie });
+const kim = await addMember("kim");
+const { orderId: kimOrder } = await startOrder(kim);
+await post("/api/member/delete", { id: kim.id }, { cookie: adminCookie });
+const lateAnswer = await sendMessage(payAtRazorpay(kimOrder));
+check("a payment after the deletion is recorded", lateAnswer.status === 200 && (await readRow(kimOrder)).status === "paid");
 const [kept] = await sql`select user_role_id, status from payments where member_id = ${cai.memberId}`;
 check("a payment stays after the member is deleted", kept?.status === "paid" && kept.user_role_id === null, kept);
 

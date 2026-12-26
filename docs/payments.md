@@ -12,7 +12,11 @@ documentation on 26 December 2026.
    paid: a fee paid on 30 December ends the next day. From 1 November, members can also pay for the next year.
 
 Three things can report a payment: the return from the window, Razorpay's message (webhook), and a check every night.
-All three use `settle` in `worker/payments.ts`, which counts an order only once.
+All three use `settle` in `worker/payments.ts`, which counts an order only once. The night also looks for refunds
+whose message never arrived.
+
+A payment counts for the year it was made in, or for the year after the payment before it. After every payment and
+refund the years are counted again from all payments that still stand, so nothing else may change `paid_until`.
 
 | Role | Rupees a year |
 |---|---|
@@ -60,6 +64,10 @@ Test keys work before the documents are checked, and move no money.
 
 Razorpay cannot send messages to localhost, so the return from the window does the work here.
 
+This step is required before going live, because the automatic checks use a stand-in for Razorpay's window. Keep the
+browser console open: a line about "Content Security Policy" means that `RAZORPAY_SOURCES` in `worker/index.ts` needs
+one more address. Also close the window once, pay again, and refund that payment.
+
 ## 3. Go live
 
 1. Dashboard, **Live Mode**, Account & Settings, Payment Capture: automatic. Otherwise payments are sent back.
@@ -79,13 +87,15 @@ Razorpay cannot send messages to localhost, so the return from the window does t
    the dashboard and check that the ID card closes.
 
 From this moment every approved member without a payment loses the ID card until they pay. Tell members first.
-To switch the fee off again, delete the secret `RAZORPAY_KEY_ID`.
+To switch the fee off again, delete the secret `RAZORPAY_KEY_ID`. Keep `RAZORPAY_WEBHOOK_SECRET`: payments and
+refunds already on their way are then still recorded.
 
 ## Everyday work
 
 - Who has not paid: Members, list "Fee due". The download has the column "Fee paid up to".
 - Refund: in the Razorpay dashboard, in full. The site takes the year back by itself. A partial refund changes nothing.
-- A log line "payment does not fit any order" means that someone paid and got nothing. Look it up in the dashboard.
+- A log line "payment does not fit any order" means that someone paid and got nothing, also when their
+  registration was deleted meanwhile. Look it up in the dashboard.
 
 ## Not built
 

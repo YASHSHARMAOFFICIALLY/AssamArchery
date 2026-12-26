@@ -39,12 +39,17 @@ export async function openCheckout(options: Omit<CheckoutOptions, "handler" | "m
   const isLoaded = await loadCheckout();
   const { Razorpay } = window;
   if (!isLoaded || !Razorpay) return "failed";
-  return new Promise<"done" | "closed">((resolve) => {
-    const checkout = new Razorpay({
-      ...options,
-      handler: () => resolve("done"),
-      modal: { ondismiss: () => resolve("closed") },
-    });
-    checkout.open();
+  return new Promise<"done" | "closed" | "failed">((resolve) => {
+    try {
+      const checkout = new Razorpay({
+        ...options,
+        handler: () => resolve("done"),
+        modal: { ondismiss: () => resolve("closed") },
+      });
+      checkout.open();
+    } catch (error) {
+      console.error("payment window failed", error);
+      resolve("failed");
+    }
   });
 }

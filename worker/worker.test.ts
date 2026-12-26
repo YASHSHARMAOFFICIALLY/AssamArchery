@@ -13,6 +13,7 @@ import { detectType, saveWithFiles } from "./files.ts";
 import type { Bucket } from "./files.ts";
 import type { Env } from "./http.ts";
 import { mergeKnown, pickReused } from "./known.ts";
+import { receiveMessage } from "./payment-routes.ts";
 import { isSignedByRazorpay } from "./razorpay.ts";
 import { readAccount, readCredentials, readNetwork, readRole } from "./request.ts";
 import type { Sql } from "./session.ts";
@@ -258,4 +259,18 @@ test("only a message signed with the webhook secret is from Razorpay", () => {
   assert.equal(isSignedByRazorpay(`${body} `, signature, "secret"), false);
   assert.equal(isSignedByRazorpay(body, signature, "other"), false);
   assert.equal(isSignedByRazorpay(body, null, "secret"), false);
+});
+
+test("messages from Razorpay are still read after the fee was switched off", async () => {
+  const body = '{"event":"order.paid"}';
+  const signature = "4a917a93c89c25faf8a35c3c2092a5f9f9930af7ac8a2a21128e4e9fe68af6a8";
+  const send = (text: string, env: Partial<Env>) => {
+    const url = new URL("https://site.test/api/payment/webhook");
+    const headers = { "x-razorpay-signature": signature };
+    const request = new Request(url, { method: "POST", body: text, headers });
+    return receiveMessage({ request, url, env: env as Env, sql: null as unknown as Sql });
+  };
+  assert.equal((await send(body, { RAZORPAY_WEBHOOK_SECRET: "secret" })).status, 200);
+  assert.equal((await send(body, {})).status, 503);
+  assert.equal((await send("x".repeat(100_001), { RAZORPAY_WEBHOOK_SECRET: "secret" })).status, 413);
 });
