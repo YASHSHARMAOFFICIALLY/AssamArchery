@@ -146,6 +146,10 @@ export const registrationForms: Record<PublicRole, Section[]> = {
       fields: [
         district,
         { name: "playingCategory", label: "Playing category", kind: "select", options: playingCategories },
+        { name: "hasNsrsId", label: "Do you have an NSRS ID?", kind: "select", options: yesNo },
+        { name: "nsrsId", label: "NSRS ID number", kind: "text", showIf: { name: "hasNsrsId", value: "Yes" } },
+        { name: "hasAaiId", label: "Do you have an AAI ID?", kind: "select", options: yesNo },
+        { name: "aaiId", label: "AAI ID number", kind: "text", showIf: { name: "hasAaiId", value: "Yes" } },
         { name: "trainingPlace", label: "Training place", kind: "text" },
         { name: "coachName", label: "Coach's name", kind: "text" },
         { name: "coachPhone", label: "Coach's phone", kind: "phone" },

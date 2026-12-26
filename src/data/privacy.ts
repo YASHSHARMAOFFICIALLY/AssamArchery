@@ -6,7 +6,7 @@ export const privacy: LegalSection[] = [
   {
     title: "What is collected",
     points: [
-      "Your name, email address, and the answers in the form of your role, such as date of birth, gender, phone number, address and training details.",
+      "Your name, email address, and the answers in the form of your role, such as date of birth, gender, phone number, address, training details and, for archers, NSRS ID and AAI ID.",
       "The files you upload: photo, signature, identity document and, for some roles, proof of age, proof of residence or certificates.",
       "The last 4 characters of your identity document. The full Aadhaar number is not needed. Please upload a masked copy.",
       "Your tournament entries, results and travel details sent by your district.",

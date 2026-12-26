@@ -65,7 +65,7 @@ export async function deleteTournament(sql: Sql, id: string) {
 
 /**
  * An entry belongs to the district that made it, even if the member moves to another one later.
- * That district then no longer sees the member's birth date and phone number.
+ * That district then no longer sees the member's birth date, phone number and sports IDs.
  */
 export async function listEntries(sql: Sql, user: SessionUser, tournamentId: string) {
   const districtId = readDistrict(user);
@@ -77,6 +77,10 @@ export async function listEntries(sql: Sql, user: SessionUser, tournamentId: str
         then user_roles.details->>'dob' end as dob,
       case when ${districtId}::uuid is null or user_roles.district_association_id = ${districtId}
         then user_roles.details->>'phone' end as phone,
+      case when ${districtId}::uuid is null or user_roles.district_association_id = ${districtId}
+        then user_roles.details->>'nsrsId' end as "nsrsId",
+      case when ${districtId}::uuid is null or user_roles.district_association_id = ${districtId}
+        then user_roles.details->>'aaiId' end as "aaiId",
       case when ${districtId}::uuid is null or tournaments.are_results_public then entries.place end as place,
       case when ${districtId}::uuid is null or tournaments.are_results_public then entries.score end as score
     from entries

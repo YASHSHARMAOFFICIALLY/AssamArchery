@@ -17,6 +17,7 @@ export const terms: LegalSection[] = [
     points: [
       "A passport size photo and a photo of your signature.",
       "An identity document, such as a masked Aadhaar card.",
+      "For archers: the NSRS ID and AAI ID, if you have them.",
       "Proof of age and residence, and certificates, when the form of your role asks for them.",
     ],
   },

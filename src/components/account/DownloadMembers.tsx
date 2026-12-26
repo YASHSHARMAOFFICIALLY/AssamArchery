@@ -21,6 +21,8 @@ const columns = {
   dob: "Date of birth",
   gender: "Gender",
   playingCategory: "Playing category",
+  nsrsId: "NSRS ID",
+  aaiId: "AAI ID",
   guardianName: "Guardian",
   guardianPhone: "Guardian's phone",
   registeredOn: "Registered on",

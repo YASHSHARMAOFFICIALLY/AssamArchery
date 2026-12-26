@@ -207,8 +207,11 @@ public code, so the look is not confirmed.
 
 ## Part C. Waiting for the association
 
-- [ ] **C1. Fees.** Is there one, how much for each role, and does it come after approval as on the India site?
-      Blocks online payment and the words about fees
+- [ ] **C1. Fees.** Answered on 26 December, in rupees: archer 200, coach 400, team official 300, technical official
+      400, fan 100, escort 100. Still open: once or every year, and before or after approval. Blocks online payment
+      and the words about fees
+- [ ] **C10. NSRS and AAI ID.** Asked for on 26 December as mandatory. Archers must say whether they have each one,
+      and give the number if they do. To confirm: may beginners register without them?
 - [ ] **C2. Validity.** Does membership end on 31 December, and who renews it? Blocks "Valid upto", renewal and
       "Renewal Pending"
 - [ ] **C3. Domain name.** Blocks email: address checks, approval messages and resetting a password without help.

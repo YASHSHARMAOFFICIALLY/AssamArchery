@@ -160,13 +160,13 @@ function EntrySummary({ entries }: { entries: Entry[] }) {
 
 function downloadEntries({ tournament, entries }: TournamentDetail) {
   const head = [
-    "District", "Role", "Category", "Gender", "Name", "Member ID", "Date of birth", "Phone", "Membership",
-    "Place", "Score",
+    "District", "Role", "Category", "Gender", "Name", "Member ID", "NSRS ID", "AAI ID", "Date of birth",
+    "Phone", "Membership", "Place", "Score",
   ];
   const rows = entries.map((entry) => {
-    const { district, role, category, gender, fullName, memberId, dob, phone, status } = entry;
-    const cells = [district, roleLabels[role], category, gender, fullName, memberId, dob, phone, status];
-    return [...cells, entry.place, entry.score].map((cell) => String(cell ?? ""));
+    const { district, role, category, gender, fullName, memberId, nsrsId, aaiId, dob, phone, status } = entry;
+    const person = [district, roleLabels[role], category, gender, fullName, memberId, nsrsId, aaiId, dob, phone];
+    return [...person, status, entry.place, entry.score].map((cell) => String(cell ?? ""));
   });
   downloadCsv(`${tournament.name} entries`, [head, ...rows]);
 }

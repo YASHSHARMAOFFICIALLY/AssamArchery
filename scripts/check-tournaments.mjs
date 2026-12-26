@@ -30,7 +30,8 @@ async function addMember(key, district, details, role = "archer") {
     returning id`;
   return row.id;
 }
-const recurveMan = { playingCategory: "Recurve", gender: "Male", dob: "2000-01-31", phone: "9876543210" };
+const sportsIds = { nsrsId: `NSRS-${run}`, aaiId: `AAI-${run}` };
+const recurveMan = { playingCategory: "Recurve", gender: "Male", dob: "2000-01-31", phone: "9876543210", ...sportsIds };
 const [first, second, woman, compound, outsider, coach] = await Promise.all([
   addMember("first", "Majuli", recurveMan),
   addMember("second", "Majuli", recurveMan),
@@ -146,6 +147,9 @@ const parts = counts.slice(0, -1).reduce((sum, count) => sum + Number(count), 0)
 check("the summary counts every entry once", entryTotal > 0 && Number(counts.at(-1)) === entryTotal && parts === entryTotal, summary);
 const entriesFile = await download("Download entries");
 check("the entries file has everyone", entriesFile.trim().split("\r\n").length === 5, entriesFile);
+const idCells = `"${sportsIds.nsrsId}","${sportsIds.aaiId}","2000-01-31"`;
+const hasIdHeads = entriesFile.includes('"NSRS ID","AAI ID","Date of birth"');
+check("the entries file has the IDs beside the birth date", hasIdHeads && entriesFile.includes(idCells), entriesFile);
 check("the travel file is safe to open in Excel", (await download("Download travel")).includes(`"'=Rima"`));
 if (process.env.SHOTS) {
   await adminPage.screenshot({ path: `${process.env.SHOTS}/tournament.png`, fullPage: true });
@@ -178,6 +182,7 @@ const afterMove = await read(officer.cookie).then((r) => r.json());
 const movedEntry = afterMove.entries.find(({ fullName }) => fullName.includes(" woman "));
 check("an entry stays with its district and category", movedEntry?.district === "Majuli" && movedEntry.category === "Recurve");
 check("but the old district no longer sees the phone number", movedEntry.phone === null && movedEntry.dob === null);
+check("nor the sports IDs", movedEntry.nsrsId === null && movedEntry.aaiId === null);
 const otherView = await read(otherOfficer.cookie).then((r) => r.json());
 check("the new district does not get the entry", !otherView.entries.some(({ fullName }) => fullName.includes(" woman ")));
 await sql`

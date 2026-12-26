@@ -174,6 +174,8 @@ export async function exportMembers(sql: Sql, user: SessionUser, filter: MemberF
       user_roles.details->>'dob' as dob,
       user_roles.details->>'gender' as gender,
       user_roles.details->>'playingCategory' as "playingCategory",
+      user_roles.details->>'nsrsId' as "nsrsId",
+      user_roles.details->>'aaiId' as "aaiId",
       user_roles.details->>'guardianName' as "guardianName",
       user_roles.details->>'guardianPhone' as "guardianPhone",
       to_char(user_roles.created_at at time zone 'Asia/Kolkata', 'YYYY-MM-DD') as "registeredOn",

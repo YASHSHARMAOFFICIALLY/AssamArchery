@@ -81,7 +81,7 @@ const registrations = publicRoles.map(async (role) => {
   check(`${role} registers in the browser`, overflow <= 0, `overflow ${overflow}`);
 });
 registrations.push(
-  register("archer", { key: "child", dob: childDob, district: "Jorhat" }).then(() => {
+  register("archer", { key: "child", dob: childDob, district: "Jorhat", hasNsrsId: "No", hasAaiId: "No" }).then(() => {
     check("a child registers with a guardian, in another district", true);
   }),
 );
@@ -96,6 +96,10 @@ const findRow = async (key, role) => {
 const archer = await findRow("archer", "archer");
 const child = await findRow("child", "archer");
 check("answers are saved", archer.details.pin === "781007" && archer.details.district === "Kamrup");
+check("an archer without sports IDs can register", child.details.hasNsrsId === "No" && !("nsrsId" in child.details));
+// Told apart from every other answer, so the download can be checked.
+const sportsIds = { nsrsId: `NSRS-${run}`, aaiId: `AAI-${run}` };
+await sql`update user_roles set details = details || ${JSON.stringify(sportsIds)}::jsonb where id = ${archer.id}`;
 check("the guardian is saved", child.details.guardianPhone === samples.phone);
 const expectedFiles = registrationForms.archer.flatMap(({ fields }) => fields).filter(isFile);
 check("all archer files are saved", Object.keys(archer.files).length === expectedFiles.length, Object.keys(archer.files).join());
@@ -471,6 +475,10 @@ const [file] = await Promise.all([
 const lines = readFileSync(await file.path(), "utf8").trim().split("\r\n");
 const isArcherSaved = lines.some((line) => line.includes(approved.member_id) && line.includes(samples.phone));
 check("the downloaded file has the people on the list", lines.length === 2 && isArcherSaved, lines.join(" / "));
+const [heads, cells] = lines.map((line) => line.replace("\uFEFF", "").slice(1, -1).split('","'));
+const readCell = (head) => cells[heads.indexOf(head)];
+const hasSportsIds = readCell("NSRS ID") === sportsIds.nsrsId && readCell("AAI ID") === sportsIds.aaiId;
+check("the file has the NSRS and AAI ID in their columns", hasSportsIds && readCell("Date of birth") === samples.date);
 await adminPage.getByRole("button", { name: `Open Test archer ${run}` }).first().click();
 await adminPage.getByText("Mother's name").first().waitFor();
 // Someone changes the person meanwhile. Opened again, the old answers must not appear, even on a slow line.

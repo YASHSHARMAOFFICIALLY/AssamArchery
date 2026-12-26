@@ -79,6 +79,17 @@ test("wrong answers are refused and unknown ones dropped", () => {
   assert.ok(typeof clean === "object" && !("isAdmin" in clean));
 });
 
+test("an archer must say whether they have the sports IDs, and give the ones they have", () => {
+  const archer = fillIn("archer");
+  const answer = (change: object) => checkAnswers(listFields("archer"), { ...archer, ...change });
+  for (const [question, number] of [["hasNsrsId", "nsrsId"], ["hasAaiId", "aaiId"]]) {
+    assert.equal(typeof answer({ [question]: "" }), "string", question);
+    assert.equal(typeof answer({ [question]: "Yes", [number]: " " }), "string", number);
+    const beginner = answer({ [question]: "No" });
+    assert.ok(typeof beginner === "object" && !(number in beginner), number);
+  }
+});
+
 test("people under 18 must name a guardian", () => {
   const today = new Date("2026-12-23");
   assert.equal(isMinor("2008-12-24", today), true);

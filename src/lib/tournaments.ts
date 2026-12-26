@@ -67,6 +67,8 @@ export type Entry = Candidate & {
   entryId: string;
   dob: string | null;
   phone: string | null;
+  nsrsId: string | null;
+  aaiId: string | null;
   /** "active" unless the membership ended later. */
   status: string;
   /** Officers see results only once they are public. */
