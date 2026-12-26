@@ -268,6 +268,30 @@ export const registrationForms: Record<PublicRole, Section[]> = {
     identity,
     photoAndSignature,
   ],
+  // No district: this is a post of the state association, so only its admins see and approve it.
+  executive_member: [
+    {
+      title: "Personal details",
+      fields: [
+        fatherName,
+        dob,
+        gender,
+        phone,
+        {
+          name: "post",
+          label: "Post in the association",
+          kind: "select",
+          options: [
+            "President", "Vice-President", "General Secretary", "Joint Secretary", "Assistant Secretary",
+            "Treasurer", "Executive Member",
+          ],
+        },
+        ...guardian,
+      ],
+    },
+    identity,
+    photoAndSignature,
+  ],
   fan: [
     {
       title: "Personal details",
@@ -290,7 +314,7 @@ export const registrationForms: Record<PublicRole, Section[]> = {
 };
 
 /** The question that sorts the people of a role, for lists and filters. */
-const categoryNames = ["playingCategory", "events", "function", "level"];
+const categoryNames = ["playingCategory", "events", "function", "level", "post"];
 
 export function listCategories(role: PublicRole) {
   const field = listFields(role).find(({ name }) => categoryNames.includes(name));

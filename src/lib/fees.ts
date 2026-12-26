@@ -8,6 +8,7 @@ export const yearlyFees: Record<PublicRole, number> = {
   technical_official: 400,
   escort_attendant: 100,
   fan: 100,
+  executive_member: 1000,
 };
 
 /** Every year ends on 31 December. Members can pay for the next one this many days before, from 1 November. */

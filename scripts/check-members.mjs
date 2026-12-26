@@ -185,7 +185,7 @@ check("a coach is found by an event", (await readList("status=latest&role=coach&
 check("the wrong gender finds nobody", (await readList(`status=latest&gender=Female&search=${emailOf("archer")}`)).total === 0);
 check("members cannot see the counts", (await get(`${BASE}/api/members/summary`, memberCookie)).status === 403);
 
-for (const role of ["archer", "team_official", "technical_official", "escort_attendant", "fan"]) {
+for (const role of publicRoles.filter((name) => name !== "coach")) {
   await decideInBrowser(adminPage, role, "Approve");
 }
 const approved = await findRow("archer", "archer");
@@ -233,6 +233,11 @@ const seen = await get(`${BASE}/api/members?status=pending`, officerCookie).then
 check("an officer sees only their district", seen.members.length > 0 && seen.members.every(({ district }) => district === "Kamrup"));
 check("an officer cannot open another district's person", (await get(`${BASE}/api/member?id=${child.id}`, officerCookie)).status === 404);
 check("nor their files", (await get(fileOf(child), officerCookie)).status === 404);
+const executive = await findRow("executive_member", "executive_member");
+check("only admins see executive members", (await get(`${BASE}/api/member?id=${executive.id}`, officerCookie)).status === 404);
+const countPost = (post) => readList(`status=active&role=executive_member&category=${post}&search=${emailOf("executive_member")}`);
+const [presidents, treasurers] = [await countPost("President"), await countPost("Treasurer")];
+check("executive members can be filtered by post", presidents.total === 1 && treasurers.total === 0);
 const outside = await post("/api/members", { id: child.id, decision: "active" }, { cookie: officerCookie });
 check("nor approve them", outside.status === 409, outside.status);
 const inside = await post("/api/members", { id: renewed.id, decision: "active" }, { cookie: officerCookie });

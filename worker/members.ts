@@ -118,7 +118,8 @@ function matchMembers(sql: Sql, user: SessionUser, filter: MemberFilter) {
       ))
       and (${filter.gender} = '' or user_roles.details->>'gender' = ${filter.gender})
       and (${filter.category} = '' or ${filter.category} in (
-        user_roles.details->>'playingCategory', user_roles.details->>'level', user_roles.details->>'function'
+        user_roles.details->>'playingCategory', user_roles.details->>'level', user_roles.details->>'function',
+        user_roles.details->>'post'
       ) or user_roles.details->'events' @> to_jsonb(${filter.category}::text))
       and (${filter.role} = '' or user_roles.role = ${filter.role})
       and (${districtId}::uuid is null or user_roles.district_association_id = ${districtId})
@@ -134,6 +135,7 @@ export async function listMembers(sql: Sql, user: SessionUser, filter: MemberFil
       district_associations.name as district, user_roles.details->>'dob' as dob,
       coalesce(
         user_roles.details->>'playingCategory', user_roles.details->>'level', user_roles.details->>'function',
+        user_roles.details->>'post',
         (
           select string_agg(event, ', ')
           from jsonb_array_elements_text(user_roles.details->'events') as event

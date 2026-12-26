@@ -125,7 +125,7 @@ test("one IPv6 customer counts as one network", () => {
 });
 
 test("the database allows exactly the roles in the code", () => {
-  const schema = readFileSync(new URL("../db/001-login.sql", import.meta.url), "utf8");
+  const schema = readFileSync(new URL("../db/011-executive-member.sql", import.meta.url), "utf8");
   const [, list] = schema.match(/check \(role in \(([^)]+)\)/) ?? [];
   const roles = [...list.matchAll(/'(\w+)'/g)].map((match) => match[1]);
   assert.deepEqual(roles.toSorted(), Object.keys(roleLabels).toSorted());

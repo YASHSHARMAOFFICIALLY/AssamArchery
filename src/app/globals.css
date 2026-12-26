@@ -48,6 +48,7 @@
      and orange are darker than on the India site (#18964b, #ff0000 and --orange). */
   --card-archer: #7617cf;
   --card-coach: #15803d;
+  --card-executive-member: #0f766e;
   --card-technical-official: #e60000;
   --card-technical-official-edge: #dbdbdb;
   --card-team-official: #fcf935;
@@ -244,6 +245,10 @@ textarea {
 
   &[data-role="coach"] {
     --card-strip: var(--card-coach);
+  }
+
+  &[data-role="executive_member"] {
+    --card-strip: var(--card-executive-member);
   }
 
   &[data-role="technical_official"] {

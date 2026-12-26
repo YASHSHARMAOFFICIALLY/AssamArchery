@@ -1,4 +1,4 @@
-/** Every role that can sign in. Keep in step with the check in db/001-login.sql. */
+/** Every role that can sign in. Keep in step with the check in db/011-executive-member.sql. */
 export const roleLabels = {
   admin: "Admin",
   district_association: "District Association",
@@ -8,6 +8,7 @@ export const roleLabels = {
   technical_official: "Technical Official",
   escort_attendant: "Escort / Attendant",
   fan: "Archery Fan",
+  executive_member: "Executive Member",
 } as const;
 
 export type Role = keyof typeof roleLabels;
@@ -20,6 +21,7 @@ export const publicRoles = [
   "technical_official",
   "fan",
   "escort_attendant",
+  "executive_member",
 ] as const satisfies readonly Role[];
 
 /** "team_official" is "team-official" in page addresses. */

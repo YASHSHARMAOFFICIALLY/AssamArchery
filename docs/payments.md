@@ -22,6 +22,7 @@ All three use `settle` in `worker/payments.ts`, which counts an order only once.
 | Technical official | 400 |
 | Escort / Attendant | 100 |
 | Fan | 100 |
+| Executive member | 1000 |
 
 To change a fee, edit `src/lib/fees.ts` and release.
 

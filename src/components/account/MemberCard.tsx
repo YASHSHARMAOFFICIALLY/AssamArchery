@@ -18,6 +18,7 @@ const roleDetails: Partial<Record<string, { name: string; label: string }>> = {
   coach: { name: "certificateType", label: "Certificate" },
   team_official: { name: "function", label: "Function" },
   technical_official: { name: "level", label: "Level" },
+  executive_member: { name: "post", label: "Post" },
   escort_attendant: { name: "archerMemberId", label: "Archer's member ID" },
 };
 

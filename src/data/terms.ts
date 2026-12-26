@@ -6,7 +6,7 @@ export const terms: LegalSection[] = [
   {
     title: "Who may register",
     points: [
-      "Archers, coaches, team officials, technical officials, escorts and fans of archery in Assam may register.",
+      "Archers, coaches, team officials, technical officials, escorts and fans of archery in Assam may register, and executive members of the association.",
       "A parent or guardian must fill in the form for anyone under 18.",
       "Each person may have one account and one registration for each role. To add a role, log in and choose it there.",
       "Never register as someone else, and do not share your password.",

@@ -132,6 +132,8 @@ const evil = await post("/api/payment/start", { id: ana.id }, { cookie: ana.cook
 check("another website cannot start a payment", evil.status === 403);
 const first = await start(ana, { amount: 100 }).then((r) => r.json());
 check("the server chooses the amount", first.amount === yearlyFees.archer * 100, first.amount);
+const executive = await addMember("executive", "executive_member");
+check("an executive member pays 1000 rupees", (await startOrder(executive)).amount === 100_000);
 check("the secret stays on the server", !JSON.stringify(first).includes("secret"));
 const again = await Promise.all([startOrder(ana), startOrder(ana), startOrder(ana)]);
 check("trying again uses the same order", again.every(({ orderId }) => orderId === first.orderId), again);

@@ -98,6 +98,7 @@ const testUsers = [
   { key: "technical", roles: ["technical_official"] },
   { key: "escort", roles: ["escort_attendant"] },
   { key: "fan", roles: ["fan"] },
+  { key: "executive", roles: ["executive_member"] },
   { key: "two-roles", roles: ["archer", "coach"] },
   { key: "pending", roles: ["archer"], status: "pending" },
   { key: "rejected", roles: ["archer"], status: "rejected" },

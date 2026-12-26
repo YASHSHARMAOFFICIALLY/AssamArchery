@@ -6,7 +6,7 @@ import { Container } from "@/components/ui/Container";
 
 export const metadata: Metadata = {
   title: "Register",
-  description: "Register as an archer, coach, team official, technical official, escort or fan.",
+  description: "Register as an archer, coach, team official, technical official, escort, fan or executive member.",
 };
 
 export default function RoleSelectionPage() {
