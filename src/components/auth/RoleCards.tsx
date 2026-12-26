@@ -27,7 +27,13 @@ export function RoleCards() {
             key={role}
             className="w-full sm:w-[calc(50%-10px)] md:w-[calc(33.333%-14px)] lg:w-[calc(25%-15px)]"
           >
-            <Link href={`/register/${roleSlug(role)}${suffix}`} prefetch={false} className={cardStyle}>
+            {/* A full page load. See useWarningBeforeLeaving. */}
+            <Link
+              href={`/register/${roleSlug(role)}${suffix}`}
+              prefetch={false}
+              target="_top"
+              className={cardStyle}
+            >
               <Image
                 src={`/images/roles/${roleSlug(role)}.svg`}
                 alt=""

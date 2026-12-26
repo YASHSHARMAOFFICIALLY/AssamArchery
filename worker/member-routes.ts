@@ -182,6 +182,9 @@ const describe = ({ fullName, role, memberId }: NamedMember) => {
 
 const isEmailTaken = (error: unknown) => (error as { code?: string }).code === "23505";
 
+const NEEDS_PASSWORD = "Saved. The email is new, so the old password no longer works. Press Reset password and give "
+  + "the member the new one, or ask them to use \"Forgot password\" with the new email.";
+
 /** Lets an admin correct anything in a registration. The role stays the same. */
 const editMember = forUsers(isAdmin, async ({ request, env, sql }, user) => {
   const body = await readForm(request);
@@ -232,7 +235,9 @@ const editMember = forUsers(isAdmin, async ({ request, env, sql }, user) => {
   if (!isSaved) return refuse(409, CHANGED_MEANWHILE);
   const subject = describe({ fullName, role, memberId: member.memberId });
   await recordActivity(sql, user, "Changed member details", subject, id);
-  return replySaved(await publishPeople(sql, env));
+  const needsPassword = email !== member.email && member.userId !== user.id;
+  const warnings = [needsPassword && NEEDS_PASSWORD, await publishPeople(sql, env)];
+  return replySaved(warnings.filter(Boolean).join(" ") || undefined);
 });
 
 /** Archers change their own photo and category without a new approval. */
@@ -321,11 +326,12 @@ const decideMember = forUsers(canManageMembers, async ({ request, env, sql, back
 
   const isDecided = await decide(sql, user, { id, decision, reason: cleanReason, version: String(version) });
   if (isDecided) {
+    // First, because a second try is refused as already decided, and would never send it.
+    sendDecision(sql, env, background, id, decision);
     const member = await findMember(sql, user, id);
     // District logins are decided here too, but they are not members.
     const subject = member ? describe(member as NamedMember) : "District login";
     await recordActivity(sql, user, decisionWords[decision as Decision], subject, id);
-    sendDecision(sql, env, background, id, decision);
   }
   // Also after a refusal: an earlier try may have saved the decision but failed to publish it.
   const warning = await publishPeople(sql, env);

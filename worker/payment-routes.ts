@@ -81,6 +81,29 @@ const showPayments = forUsers(anyone, async ({ url, sql }, user) => {
   return reply(200, { payments: await listPayments(sql, member.id) });
 });
 
+const ORDER_FORMAT = /^order_\w{1,60}$/;
+
+function readMessage(body: string) {
+  const message = JSON.parse(body) as { payload?: { payment?: { entity?: RazorpayPayment } } } | null;
+  return message?.payload?.payment?.entity;
+}
+
+/**
+ * Whether a message with a wrong signature is worth an alert. Anyone can send one, but only Razorpay and the member
+ * who pays know the number of an order.
+ */
+async function isAboutOurOrder(sql: Sql, body: string) {
+  let orderId: unknown;
+  try {
+    orderId = readMessage(body)?.order_id;
+  } catch {
+    return false;
+  }
+  if (typeof orderId !== "string" || !ORDER_FORMAT.test(orderId)) return false;
+  const rows = await sql`select 1 from payments where order_id = ${orderId}`;
+  return rows.length > 0;
+}
+
 /**
  * Razorpay calls this after every payment and refund, also when the member closed the browser. It tries again for
  * 24 hours until it gets a 2xx answer, so a failure of the database is an error here on purpose. It needs only its
@@ -92,12 +115,11 @@ export const receiveMessage: Handler = async ({ request, env, sql }) => {
   if (body === null) return refuse(413, "Too long.");
   const signature = request.headers.get("x-razorpay-signature");
   if (!isSignedByRazorpay(body, signature, env.RAZORPAY_WEBHOOK_SECRET)) {
-    if (signature) reportProblem("payment-message", "wrong signature");
+    if (signature && await isAboutOurOrder(sql, body)) reportProblem("payment-message", "wrong signature");
     return refuse(400, "Wrong signature.");
   }
 
-  const { payload } = JSON.parse(body) as { payload?: { payment?: { entity?: RazorpayPayment } } };
-  const payment = payload?.payment?.entity;
+  const payment = readMessage(body);
   if (payment?.order_id) await settle(sql, payment);
   return reply(200, { ok: true });
 };

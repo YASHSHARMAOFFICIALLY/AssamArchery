@@ -65,6 +65,7 @@ export function LoginForm() {
       {rejectedRole && (
         <Link
           href={`/register/${roleSlug(rejectedRole)}`}
+          target="_top"
           className="inline-flex min-h-11 items-center text-sm font-semibold text-brand-red-dark underline"
         >
           Register again

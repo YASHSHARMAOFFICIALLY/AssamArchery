@@ -152,10 +152,11 @@ async function checkSitemap() {
   check("robots.txt lets Google read the published content", isDataOpen, robots);
   const sitemap = await fetch(`${BASE}/sitemap.xml`).then((r) => r.text());
   const paths = [...sitemap.matchAll(/<loc>(.*?)<\/loc>/g)].map(([, address]) => new URL(address).pathname);
-  check("the sitemap lists the public pages", paths.length > 25 && paths.includes("/privacy-policy"), paths.length);
+  check("the sitemap lists the public pages", paths.length > 25 && paths.includes("/about"), paths.length);
   for (const path of paths) {
-    const { status } = await fetch(BASE + path);
-    check(`${path} in the sitemap opens`, status === 200, status);
+    const response = await fetch(BASE + path);
+    check(`${path} in the sitemap opens`, response.status === 200, response.status);
+    check(`${path} may be listed by search engines`, !/name="robots" content="noindex/.test(await response.text()));
   }
   const page = await fetch(`${BASE}/terms`).then((r) => r.text());
   check("a shared page shows its own title", /og:title" content="Terms/.test(page));

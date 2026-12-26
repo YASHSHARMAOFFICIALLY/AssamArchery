@@ -12,40 +12,76 @@ type Message = { to: string; from: Address; replyTo: string; subject: string; te
 /** The part of Cloudflare's email service this site uses. */
 export type EmailService = { send(message: Message): Promise<unknown> };
 
-type Letter = { to: string; name: string; subject: string; lines: string[] };
+type Letter = {
+  to: string;
+  /** Only for someone the office has looked at. Everyone else may have typed any text as their name. */
+  name?: string;
+  subject: string;
+  lines: string[];
+  /** Whose email this is, for the Health tab, if "label" does not say it. Never the address. */
+  about?: string;
+};
 
 /** The same address is allowed in wrangler.jsonc. */
 const SENDER = { email: "noreply@assamarchery.com", name: site.name };
 
 // Plain text only: it needs no design, and a name can never become a part of the page.
 function writeLetter({ to, name, subject, lines }: Letter): Message {
-  const text = [`Dear ${name},`, ...lines, site.name].join("\n\n");
+  const text = [name ? `Dear ${name},` : "Hello,", ...lines, site.name].join("\n\n");
   return { to, from: SENDER, replyTo: site.email, subject, text };
 }
 
 /**
  * Sends after the answer, so nobody waits for it and the time of an answer says nothing about an account. A failure
- * goes to the Health tab. The address stays out of it: only the code of the email service is kept.
+ * goes to the Health tab. The address stays out of it: only the registration and the code of the email service are kept.
  */
-export function sendLater(env: Env, background: Background, subject: string, prepare: () => Promise<Letter | null>) {
+export function sendLater(env: Env, background: Background, label: string, prepare: () => Promise<Letter | null>) {
   const work = async () => {
+    let who = "";
     try {
       const letter = await prepare();
+      if (letter?.about) who = ` for ${letter.about}`;
       if (letter) await env.EMAIL.send(writeLetter(letter));
     } catch (error) {
       const { code, name } = error as { code?: string; name?: string };
-      reportProblem("email-failed", `${subject}:`, code ?? name ?? "unknown reason");
+      reportProblem("email-failed", `${label}${who}:`, code ?? name ?? "unknown reason");
     }
   };
   background.waitUntil(collectProblems(env, background, work));
 }
 
-type Decided = { fullName: string; role: Role; memberId: string | null; reason: string | null };
+type Decided = {
+  fullName: string;
+  role: Role;
+  memberId: string | null;
+  reason: string | null;
+  /** The status of each other role this person has. */
+  otherStatuses: string[];
+};
 
-export function describeDecision(decision: Decision, { fullName, role, memberId, reason }: Decided) {
+/** A login needs one active role, and registerAccount in members.ts takes a new form only if every role was sent back. */
+function explainCorrection(role: Role, otherStatuses: string[]) {
+  if (otherStatuses.includes("active")) {
+    return `Please log in and correct it in your account: ${site.url}/login`;
+  }
+  if (otherStatuses.includes("suspended")) {
+    return `Another registration of yours is suspended, so you cannot correct this one yourself. Write to ${site.email}.`;
+  }
+  if (otherStatuses.includes("pending")) {
+    return "Another registration of yours is still being checked. You can correct this one after that. "
+      + "You will get an email about the other one.";
+  }
+  const link = `Please correct it and register again with the same email and password: ${site.url}/register/${roleSlug(role)}`;
+  if (!otherStatuses.includes("rejected")) return link;
+  // The first form makes that role wait again, and then registerAccount takes no second one.
+  return `${link}\n\nAnother registration of yours was sent back too. Send only one of the two forms now. `
+    + "Once it is approved, log in and correct the other one in your account. A second form sent before that is not saved.";
+}
+
+export function describeDecision(decision: Decision, { fullName, role, memberId, reason, otherStatuses }: Decided) {
   const label = roleLabels[role];
   const why = reason ? [`Reason: ${reason}`] : [];
-  const letters: Record<Decision, Omit<Letter, "to">> = {
+  const letters: Record<Decision, Omit<Letter, "to" | "about">> = {
     active: {
       name: fullName,
       subject: "Your registration is approved",
@@ -60,7 +96,7 @@ export function describeDecision(decision: Decision, { fullName, role, memberId,
       lines: [
         `Your registration as ${label} could not be approved yet.`,
         ...why,
-        `Please correct it and register again with the same email and password: ${site.url}/register/${roleSlug(role)}`,
+        explainCorrection(role, otherStatuses),
       ],
     },
     suspended: {
@@ -78,10 +114,14 @@ export function describeDecision(decision: Decision, { fullName, role, memberId,
 
 /** Tells a member what the office decided. District logins get no email. */
 export function sendDecision(sql: Sql, env: Env, background: Background, id: string, decision: Decision) {
-  sendLater(env, background, "decision", async () => {
+  sendLater(env, background, `decision on registration ${id}`, async () => {
     const [member] = await sql`
       select users.email, users.full_name as "fullName", user_roles.role, user_roles.member_id as "memberId",
-        user_roles.reject_reason as reason
+        user_roles.reject_reason as reason,
+        array(
+          select other.status from user_roles other
+          where other.user_id = user_roles.user_id and other.id <> user_roles.id
+        ) as "otherStatuses"
       from user_roles join users on users.id = user_roles.user_id
       where user_roles.id = ${id} and user_roles.role = any(${[...publicRoles]}::text[])
         and user_roles.status = ${decision}

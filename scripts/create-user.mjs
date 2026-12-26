@@ -86,6 +86,7 @@ async function resetPassword(email) {
   await sql.transaction([
     sql`update users set password_hash = ${await hashPassword(password)} where id = ${user.id}`,
     sql`delete from sessions where user_id = ${user.id}`,
+    sql`delete from password_resets where user_id = ${user.id}`,
   ]);
   console.log(`new password for ${login} saved in ${passwordFile}. All its sessions are closed.`);
 }

@@ -2,21 +2,19 @@
 // All other pages are plain files.
 import { neon } from "@neondatabase/serverless";
 import { authRoutes } from "./auth-routes.ts";
-import { publishContent, publishMembers } from "./content.ts";
 import { contentRoutes, servePublic } from "./content-routes.ts";
-import { describeError, FAILED, isOverLimit, refuse, TOO_MANY, tryPublish } from "./http.ts";
+import { describeError, FAILED, isOverLimit, refuse, TOO_MANY } from "./http.ts";
 import type { Context, Env, Routes } from "./http.ts";
-import { recordNight } from "./health.ts";
+import { publishEverything, recordNight } from "./health.ts";
 import { healthRoutes } from "./health-routes.ts";
 import { memberRoutes } from "./member-routes.ts";
 import { passwordResetRoutes } from "./password-reset.ts";
 import { checkPayments } from "./payments.ts";
 import { paymentRoutes, receiveMessage } from "./payment-routes.ts";
-import { collectProblems, removeOldProblems, reportProblem, solvePublishing } from "./problems.ts";
+import { collectProblems, readWaiting, removeOldProblems, reportProblem } from "./problems.ts";
 import type { Background } from "./problems.ts";
 import { hasPayments } from "./razorpay.ts";
 import { readNetwork } from "./request.ts";
-import { publishResults } from "./results.ts";
 import { readSession } from "./session.ts";
 import { tournamentRoutes } from "./tournament-routes.ts";
 
@@ -80,10 +78,11 @@ async function answer(context: Context, isApi: boolean) {
 
 async function runNight(env: Env) {
   const sql = neon(env.DATABASE_URL);
-  const publishers = [publishContent, publishMembers, publishResults];
-  const warning = await tryPublish(env, ...publishers.map((publishFile) => publishFile(sql, env.FILES)));
   const steps = [
-    async () => warning || solvePublishing(sql),
+    // Otherwise nobody hears about a failure of the database until an admin opens the Health tab.
+    () => readWaiting(sql, env.FILES),
+    // After that, because it closes the problems with publishing that it repairs, also those that waited.
+    () => publishEverything(sql, env),
     async () => hasPayments(env) && checkPayments(sql, env),
     () => removeOldProblems(sql),
     () => recordNight(sql, env.FILES),
@@ -91,6 +90,26 @@ async function runNight(env: Env) {
   // One failure does not stop the others.
   for (const step of steps) {
     await step().catch((error) => reportProblem("nightly-failed", describeError(error, env)));
+  }
+}
+
+const PUBLIC_REPORT_GAP_MS = 60_000;
+let nextPublicReport = 0;
+
+/**
+ * Read by every visitor, so it must not touch the database or the limit per network. A broken storage is reported at
+ * most once a minute, or each visitor would cause a write to the database.
+ * ponytail: Cloudflare runs several copies of this code, and each one counts for itself.
+ */
+async function answerPublic(request: Request, url: URL, env: Env) {
+  try {
+    return await servePublic(request, url, env);
+  } catch (error) {
+    if (Date.now() >= nextPublicReport) {
+      nextPublicReport = Date.now() + PUBLIC_REPORT_GAP_MS;
+      reportProblem("request-failed", "published files:", describeError(error, env));
+    }
+    return refuse(500, FAILED);
   }
 }
 
@@ -105,8 +124,7 @@ async function handleRequest(request: Request, env: Env, background: Background)
   // These pages are public. They pass through here only for the https check above.
   if (/^\/(login|register|reset-password)(\/|$)/.test(url.pathname)) return env.ASSETS.fetch(request);
   try {
-    // Read by every visitor, so it must not touch the database or the limit per network.
-    const published = await servePublic(request, url, env);
+    const published = await answerPublic(request, url, env);
     if (published) return published;
     if (await isOverLimit(env.REQUEST_LIMIT, readNetwork(request))) return refuse(429, TOO_MANY);
     const context = { request, url, env, sql: neon(env.DATABASE_URL), background };

@@ -26,12 +26,14 @@ export function readDistrictLimit(user: SessionUser) {
 // The __Host- prefix makes browsers insist on HTTPS and this exact site.
 const COOKIE_NAME = "__Host-session";
 // 32 random bytes in base64url. Anything else is refused without asking the database.
-const TOKEN_FORMAT = /^[\w-]{43}$/;
+export const TOKEN_FORMAT = /^[\w-]{43}$/;
 const SESSION_DAYS = 7;
 const MAX_AGE_SECONDS = SESSION_DAYS * 24 * 60 * 60;
 const COOKIE_RULES = "Path=/; HttpOnly; Secure; SameSite=Lax";
 
-function hashToken(token: string) {
+export const makeToken = () => randomBytes(32).toString("base64url");
+
+export function hashToken(token: string) {
   return createHash("sha256").update(token).digest("hex");
 }
 
@@ -47,7 +49,7 @@ function readToken(request: Request) {
 /** Replaces this browser's old session, if any, and returns the cookie to send. */
 export async function createSession(sql: Sql, request: Request, userId: string) {
   const oldToken = readToken(request) ?? "";
-  const token = randomBytes(32).toString("base64url");
+  const token = makeToken();
   const expiresAt = new Date(Date.now() + MAX_AGE_SECONDS * 1000).toISOString();
   await sql.transaction([
     sql`delete from sessions where expires_at < now() or token_hash = ${hashToken(oldToken)}`,

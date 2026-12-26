@@ -174,6 +174,7 @@ check("nothing is paid because the browser says so", unpaid.isPaid === false && 
 // Messages from Razorpay.
 const payment = payAtRazorpay(first.orderId);
 check("a message with a wrong signature is refused", (await sendMessage(payment, "guess")).status === 400);
+await sendMessage({ ...payment, order_id: `order_forged${run}` }, "guess");
 check("a message without a signature is refused", (await post("/api/payment/webhook", {})).status === 400);
 const cheap = await sendMessage({ ...payment, amount: 100 });
 check("a smaller amount does not count", cheap.status === 200 && (await readEnd(ana)) === null);
@@ -206,8 +207,44 @@ payAtRazorpay((await startOrder(cai)).orderId);
 check("the next try finds the payment", (await startOrder(cai)).state === "paid" && (await readEnd(cai)) === thisYear);
 
 const dev = await addMember("dev");
-payAtRazorpay((await startOrder(dev)).orderId);
+const { orderId: devOrder } = await startOrder(dev);
+payAtRazorpay(devOrder);
+const addProblem = (kind, detail, age = "0 days", solvedAge = null) => sql`
+  insert into problems (kind, detail, last_at, solved_at)
+  values (${kind}, ${detail}, now() - ${age}::interval, now() - ${solvedAge}::interval)`;
+await addProblem("payment-check", `order ${devOrder} Error: no answer`);
+await addProblem("payment-check", "order order_other Error: no answer");
+// Asked about in vain one night, and settled by a message the next morning.
+const { orderId: settledOrder } = await startOrder(await addMember("pam"));
+await sendMessage(payAtRazorpay(settledOrder));
+await addProblem("payment-check", `order ${settledOrder} Error: no answer`);
+// Older than the week in which every order is asked about. Only the one with a line is asked about again.
+const lateOrders = {};
+for (const name of ["old", "quiet"]) {
+  const { orderId } = await startOrder(await addMember(name));
+  payAtRazorpay(orderId);
+  lateOrders[name] = orderId;
+}
+await sql`update payments set opened_at = now() - interval '9 days' where order_id = any(${Object.values(lateOrders)}::text[])`;
+await addProblem("payment-check", `order ${lateOrders.old} Error: no answer`);
+await addProblem("browser-error", "old crash", "31 days");
+await addProblem("browser-error", "new crash", "29 days");
+await addProblem("files-left", "still open", "200 days");
+await addProblem("files-left", "solved long ago", "200 days", "100 days");
+await addProblem("publish-failed", "public/members.json: down");
 await fetch(`${BASE}/cdn-cgi/handler/scheduled`);
+const states = Object.fromEntries((await sql`select detail, solved_at from problems`).map((row) => [row.detail, row.solved_at]));
+check("the night closes a payment check that worked now", states[`order ${devOrder} Error: no answer`] !== null);
+check("but not one that is still unanswered", states["order order_other Error: no answer"] === null, states);
+check("a payment check is closed if a message settled the order", states[`order ${settledOrder} Error: no answer`] !== null, states);
+check("an older order with an open line is asked about again, and closed", states[`order ${lateOrders.old} Error: no answer`] !== null, states);
+const readStatus = async (orderId) => (await sql`select status from payments where order_id = ${orderId}`)[0].status;
+const lateStatuses = `${await readStatus(lateOrders.old)} ${await readStatus(lateOrders.quiet)}`;
+check("and its money is found, while other old orders are left alone", lateStatuses === "paid open", lateStatuses);
+check("old errors from browsers are deleted, newer ones stay", !("old crash" in states) && states["new crash"] === null, states);
+check("an open problem stays, however old", states["still open"] === null, states);
+check("a problem solved long ago is deleted", !("solved long ago" in states));
+check("and a problem with publishing is closed", states["public/members.json: down"] !== null);
 check("the night finds the payment", (await readEnd(dev)) === thisYear, await readEnd(dev));
 
 // Renewal.
@@ -404,6 +441,7 @@ check("the office cannot pay for someone", (await office.getByRole("button", { n
 const zoe = await addMember("zoe");
 const { orderId: zoeOrder } = await startOrder(zoe);
 await sendMessage({ ...payment, id: `pay_${run}_zoe`, order_id: zoeOrder, status: "failed", error_description: "Bank declined", error_reason: "payment_failed" });
+await sql`delete from problems where detail in ('still open', 'new crash', 'order order_other Error: no answer')`;
 const { cookie: healthCookie } = await logIn(admin.login, admin.password);
 const readHealth = (cookie = healthCookie) => fetch(`${BASE}/api/health`, { headers: { cookie } });
 check("members cannot see the health of the site", (await readHealth(ana.cookie)).status === 403);
@@ -413,7 +451,19 @@ check("all four parts work", health.checks.map(({ state }) => state).join() === 
 const lost = health.problems.find(({ kind }) => kind === "payment-lost");
 check("money that fits no membership is listed with its number", lost?.detail.includes("order_x"), health.problems);
 const guessed = health.problems.find(({ kind }) => kind === "payment-message");
-check("so is a message with a wrong signature", guessed?.count === 1, guessed);
+check("so is a message with a wrong signature, but not one that a stranger made up", guessed?.count === 1, guessed);
+await sql`insert into problems (kind, detail, last_at) select 'browser-error', 'flood ' || n, now() + interval '1 hour' from generate_series(1, 120) as n`;
+const floodedHealth = await readHealth().then((r) => r.json());
+const flooded = floodedHealth.problems;
+const [{ count: openCount }] = await sql`select count(*)::int as count from problems where solved_at is null`;
+check("a long list says how many there are", floodedHealth.openProblems === openCount && openCount > 100, floodedHealth.openProblems);
+await office.goto(`${BASE}/account`);
+await office.getByRole("button", { name: /^Website health/ }).click();
+await office.getByText(`Showing 100 of ${openCount} open problems`).waitFor();
+check("urgent problems stay on top of a long list", flooded.length === 100 && flooded[0].kind.startsWith("payment-"), flooded[0]);
+await sql`delete from problems where detail like 'flood %'`;
+await addProblem("publish-failed", "public/results.json: down");
+check("members cannot publish", (await post("/api/health/publish", {}, { cookie: ana.cookie })).status === 403);
 const stopped = health.stoppedPayments.find(({ memberId }) => memberId === zoe.memberId);
 check("a failed payment is listed with the reason of the bank", stopped?.reason === "Bank declined (payment_failed)", stopped);
 const crash = { kind: "browser-error", detail: `Test crash ${run}` };
@@ -435,6 +485,10 @@ await office.getByRole("button", { name: "Check again" }).click();
 await office.getByText("A member could not start or confirm a payment").waitFor();
 check("a payment that could not start is listed", true);
 refusesKeys = false;
+await office.getByRole("button", { name: "Publish everything again" }).click();
+await office.getByText("All public pages are written again.").waitFor();
+const [republished] = await sql`select solved_at from problems where detail = 'public/results.json: down'`;
+check("an admin publishes everything again, which closes the problem", republished.solved_at !== null);
 const healthProblems = await findAxeProblems(office);
 check("the Health tab passes the accessibility rules", healthProblems.length === 0, healthProblems);
 if (process.env.SHOTS) await office.screenshot({ path: `${process.env.SHOTS}/health.png`, fullPage: true });
@@ -446,6 +500,29 @@ for (const { id } of (await readHealth().then((r) => r.json())).problems) await 
 await office.getByRole("button", { name: "Check again" }).click();
 await office.getByRole("heading", { name: "Everything works" }).waitFor();
 check("solved problems leave the list", await office.getByText("No open problems.").isVisible());
+const solvedList = (await readHealth().then((r) => r.json())).problems;
+check("a solved problem names who solved it", solvedList.some(({ solvedBy }) => Boolean(solvedBy)), solvedList[0]);
+const readNight = async () => (await readHealth().then((r) => r.json())).checks.find(({ name }) => name === "Nightly job");
+const nights = await sql`delete from nightly_runs returning day, file_count, file_bytes`;
+// A site that is older than the first night, one that got the table today, and a new one that nobody used yet.
+const [{ applied_at: appliedAt }] = await sql`select applied_at from migrations where name = '014-health.sql'`;
+const setApplied = (time) => sql`update migrations set applied_at = ${time} where name = '014-health.sql'`;
+const longAgo = new Date(Date.now() - 48 * 60 * 60 * 1000);
+const [{ id: oldLine }] = await sql`
+  insert into activity (action, subject, created_at) values ('Test', ${`night ${run}`}, ${longAgo}) returning id`;
+try {
+  await setApplied(longAgo);
+  const neverRan = await readNight();
+  check("a nightly job that never ran is a problem", neverRan.state === "bad", neverRan);
+  await setApplied(new Date());
+  const firstDay = await readNight();
+  check("but not on the first day", firstDay.state === "waiting", firstDay);
+} finally {
+  await setApplied(appliedAt);
+  await sql`delete from activity where id = ${oldLine}`;
+}
+const [night] = nights;
+await sql`insert into nightly_runs (day, file_count, file_bytes) values (${night.day}, ${night.file_count}, ${night.file_bytes})`;
 await sql`update nightly_runs set finished_at = now() - interval '3 days'`;
 const lateNight = (await readHealth().then((r) => r.json())).checks.find(({ name }) => name === "Nightly job");
 check("a nightly job that stopped is noticed", lateNight.state === "bad", lateNight);
@@ -460,6 +537,8 @@ const { orderId: kimOrder } = await startOrder(kim);
 await post("/api/member/delete", { id: kim.id }, { cookie: adminCookie });
 const lateAnswer = await sendMessage(payAtRazorpay(kimOrder));
 check("a payment after the deletion is recorded", lateAnswer.status === 200 && (await readRow(kimOrder)).status === "paid");
+const alerts = await sql`select count from problems where kind = 'payment-lost' and detail like ${`%${kimOrder}`}`;
+check("and the office is told once", alerts.length === 1 && alerts[0].count === 1, alerts);
 const [kept] = await sql`select user_role_id, status from payments where member_id = ${cai.memberId}`;
 check("a payment stays after the member is deleted", kept?.status === "paid" && kept.user_role_id === null, kept);
 

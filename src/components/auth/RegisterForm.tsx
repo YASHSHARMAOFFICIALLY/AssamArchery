@@ -1,7 +1,6 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import { fileUrl } from "@/components/account/types";
@@ -177,6 +176,9 @@ function FormSection({ section, role, typed, hasLogin, known }: FormSectionProps
  * payment window, and the browser keeps the rules of the page it loaded last.
  */
 const openAccount = () => window.location.replace("/account");
+/** Loads the page anew. Otherwise Back and Forward stay in this one, and the browser never asks about typed answers. */
+// eslint-disable-next-line @next/next/no-location-assign-relative-destination -- a full load is the purpose
+const openRoles = (suffix: string) => window.location.assign(`/register${suffix}`);
 
 function DoneMessage({ isMember }: { isMember: boolean }) {
   const box = useRef<HTMLDivElement>(null);
@@ -210,7 +212,11 @@ function DoneMessage({ isMember }: { isMember: boolean }) {
   );
 }
 
-/** The browser asks before a refresh or a closed tab throws the answers away. */
+/**
+ * The browser asks before a refresh, a closed tab, a link or the Back button throws the answers away. It asks only
+ * when it leaves the document, so every link to and from this form has target="_top". With a normal link, Next.js
+ * would change the page inside the same document, and Back would lose the answers without a question.
+ */
 function useWarningBeforeLeaving(hasUnsent: boolean) {
   useEffect(() => {
     if (!hasUnsent) return;
@@ -227,7 +233,6 @@ type ApplicationFormProps = {
 };
 
 function ApplicationForm({ role, known }: ApplicationFormProps) {
-  const router = useRouter();
   const suffix = useAddRoleSuffix();
   const [typed, setTyped] = useState<Record<string, unknown>>(known?.answers ?? {});
   const [hasConsent, setHasConsent] = useState(false);
@@ -272,7 +277,7 @@ function ApplicationForm({ role, known }: ApplicationFormProps) {
       {!hasConsent && (
         <TermsDialog
           onAccept={() => setHasConsent(true)}
-          onLeave={() => (isAddingRole ? openAccount() : router.push(`/register${suffix}`))}
+          onLeave={() => (isAddingRole ? openAccount() : openRoles(suffix))}
         />
       )}
       <form

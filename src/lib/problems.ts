@@ -23,8 +23,10 @@ export const problemTexts = {
   },
   "payment-check": {
     title: "A payment could not be checked with Razorpay",
-    meaning: "The nightly check did not get an answer about this payment. It tries again the next night.",
-    action: "If it is still here after two nights, search for the number below in the Razorpay dashboard.",
+    meaning: "The nightly check did not get an answer about this payment. It asks again every night while this line is "
+      + "open, and closes it when Razorpay answers or the payment is settled.",
+    action: "If it is still here after two nights, search for the number below in the Razorpay dashboard. Mark it as "
+      + "solved only when the money is clear: the website may not ask about it again.",
   },
   "payment-message": {
     title: "A message from Razorpay was refused",
@@ -40,12 +42,13 @@ export const problemTexts = {
   "publish-failed": {
     title: "The public pages could not be updated",
     meaning: "The change is saved, but visitors still see the old text or list.",
-    action: "Save any item in the Website tab again. It is also repaired every night by itself.",
+    action: "Press Publish everything again at the top of this page. It is also repaired every night by itself.",
   },
   "email-failed": {
     title: "An email could not be sent",
     meaning: "A member did not get a link for a new password, or was not told about a decision. The rest was saved.",
-    action: `Tell the person by phone, or reset their password in the Members tab. ${TELL_DEVELOPER}`,
+    action: "Copy the registration number below into the search of the Members tab to see who it is. Then tell them by "
+      + `phone, or reset their password there. ${TELL_DEVELOPER}`,
   },
   "files-left": {
     title: "Files are left in the storage",
@@ -71,6 +74,11 @@ export const problemTexts = {
 
 export type ProblemKind = keyof typeof problemTexts;
 
+/** Listed first. */
+export const urgentKinds = Object.entries<ProblemText>(problemTexts)
+  .filter(([, { isUrgent }]) => isUrgent)
+  .map(([kind]) => kind);
+
 /** An older row may have a kind that no longer exists. */
 export const readProblemText = (kind: string): ProblemText => {
   return problemTexts[kind as ProblemKind] ?? problemTexts["request-failed"];
@@ -87,11 +95,14 @@ export type Problem = {
   firstAt: string;
   lastAt: string;
   solvedAt: string | null;
+  /** Empty if the website closed it by itself. */
+  solvedBy: string | null;
 };
 
 export type HealthCheck = {
   name: string;
-  state: "good" | "bad" | "off";
+  /** "waiting" is something that has not happened yet, and need not have. */
+  state: "good" | "bad" | "off" | "waiting";
   text: string;
   /** The exact reason, if it is bad. */
   detail?: string;
@@ -101,7 +112,10 @@ export type StoppedPayment = { id: string; memberId: string; amount: number; ope
 export type HealthNumber = { label: string; value: string };
 export type Health = {
   checks: HealthCheck[];
-  numbers: HealthNumber[];
-  problems: Problem[];
-  stoppedPayments: StoppedPayment[];
+  /** These four are null if they could not be read. The checks then say why. */
+  numbers: HealthNumber[] | null;
+  problems: Problem[] | null;
+  /** All open ones. The list above ends after 100. */
+  openProblems: number | null;
+  stoppedPayments: StoppedPayment[] | null;
 };

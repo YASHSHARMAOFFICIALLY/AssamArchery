@@ -1,6 +1,6 @@
 import type { EmailService } from "./email.ts";
 import type { Bucket } from "./files.ts";
-import { reportProblem } from "./problems.ts";
+import { hideAddress, reportProblem } from "./problems.ts";
 import type { Background } from "./problems.ts";
 import { readSession } from "./session.ts";
 import type { SessionUser, Sql } from "./session.ts";
@@ -33,7 +33,7 @@ export const TOO_MANY = "Too many attempts. Please wait a minute and try again."
 export const LOCKED = "Too many attempts. Please wait 15 minutes and try again.";
 export const FAILED = "Something went wrong. Please try again.";
 export const NOT_PUBLISHED = "Saved, but the website could not be updated yet. Do not send it again: "
-  + "the website is updated with the next change, or tonight.";
+  + "it is updated tonight, or when an admin presses Publish everything again in the Health tab.";
 
 export function reply(status: number, body: object, headers: Record<string, string> = {}) {
   return Response.json(body, {
@@ -49,10 +49,7 @@ export function reply(status: number, body: object, headers: Record<string, stri
 /** After a save. The warning says that the website still shows the old data. */
 export const replySaved = (warning?: string) => reply(200, { ok: true, warning });
 
-// A badly pasted database address is repeated in the driver's error, password included.
-export function describeError(error: unknown, env: Env) {
-  return String(error).replaceAll(env.DATABASE_URL || "no address", "[database address]");
-}
+export const describeError = (error: unknown, env: Env) => hideAddress(String(error), env.DATABASE_URL);
 
 /**
  * Waits for the public files. Everything is already saved then, so a failure is only a warning: an

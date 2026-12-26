@@ -1,8 +1,11 @@
 import type { HealthCheck, HealthNumber, StoppedPayment } from "../src/lib/problems.ts";
+import { publishContent, publishMembers } from "./content.ts";
 import type { Bucket } from "./files.ts";
-import { describeError } from "./http.ts";
+import { describeError, tryPublish } from "./http.ts";
 import type { Env } from "./http.ts";
+import { solvePublishing } from "./problems.ts";
 import { checkKeys, hasPayments } from "./razorpay.ts";
+import { publishResults } from "./results.ts";
 import type { Sql } from "./session.ts";
 
 const MEGABYTE = 1_000_000;
@@ -42,13 +45,30 @@ async function testRazorpay(env: Env): Promise<Omit<HealthCheck, "name">> {
   return { state: "good", text: isTest ? "Works, with test keys. No real money moves." : "Razorpay answers and accepts our keys." };
 }
 
+/**
+ * No night was ever recorded. That is normal on the first day after file 014 made the table, and on a new site that
+ * was set up slowly: there, nobody has done anything yet.
+ */
+async function testFirstNight(sql: Sql): Promise<Omit<HealthCheck, "name">> {
+  const [{ isLate }] = await sql`
+    select exists (
+      select 1 from migrations
+      where name = '014-health.sql' and applied_at < now() - make_interval(hours => ${NIGHT_IS_LATE_HOURS})
+    ) and exists (
+      select 1 from activity where created_at < now() - make_interval(hours => ${NIGHT_IS_LATE_HOURS})
+    ) as "isLate"
+  `;
+  if (!isLate) return { state: "waiting", text: "Has not run yet. It runs every night at 2:00." };
+  return { state: "bad", text: "Has never run. It should run every night at 2:00. Tell the person who looks after the website." };
+}
+
 async function testNight(sql: Sql): Promise<Omit<HealthCheck, "name">> {
   const [last] = await sql`
     select to_char(finished_at at time zone 'Asia/Kolkata', 'DD Mon YYYY, HH24:MI') as time,
       finished_at < now() - make_interval(hours => ${NIGHT_IS_LATE_HOURS}) as "isLate"
     from nightly_runs order by day desc limit 1
   `;
-  if (!last) return { state: "off", text: "Has not run yet. It runs every night at 2:00." };
+  if (!last) return testFirstNight(sql);
   const text = `Last finished on ${last.time}.`;
   if (!last.isLate) return { state: "good", text };
   return { state: "bad", text: `${text} It should run every night at 2:00. Tell the person who looks after the website.` };
@@ -118,6 +138,14 @@ export async function listStoppedPayments(sql: Sql) {
     order by last_failure is null, opened_at desc limit 50
   `;
   return rows as StoppedPayment[];
+}
+
+/** Writes every public list again. Every night, and when an admin asks for it. Returns a warning if one failed. */
+export async function publishEverything(sql: Sql, env: Env) {
+  const publishers = [publishContent, publishMembers, publishResults];
+  const warning = await tryPublish(env, ...publishers.map((publishFile) => publishFile(sql, env.FILES)));
+  if (!warning) await solvePublishing(sql);
+  return warning;
 }
 
 /** Written at the end of the nightly job, so a missing row means that it did not finish. */

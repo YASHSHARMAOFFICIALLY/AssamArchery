@@ -1,6 +1,6 @@
 import { yearlyFees } from "../src/lib/fees.ts";
 import type { PublicRole } from "../src/lib/registration.ts";
-import { reportProblem } from "./problems.ts";
+import { reportProblem, saveProblemNow, solvePaymentChecks, solveSettledChecks } from "./problems.ts";
 import { createOrder, isOrderPaid, listOrderPayments, listRefundedIds, readPayment } from "./razorpay.ts";
 import type { PayingEnv, RazorpayPayment } from "./razorpay.ts";
 import type { Sql } from "./session.ts";
@@ -8,6 +8,7 @@ import type { Sql } from "./session.ts";
 /** Razorpay may hear from a bank up to 3 days late. A few days more cover a longer failure on our side. */
 const OPEN_DAYS = 7;
 const MAX_NIGHTLY = 200;
+const TOO_MANY_OPEN = "too many open payments";
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 export type Payer = { id: string; role: PublicRole; memberId: string };
@@ -80,16 +81,31 @@ async function changeOrder(sql: Sql, orderId: string, change: ReturnType<Sql>) {
   return changed;
 }
 
-/** Records that an order was paid. Only the first call changes something. */
+const describeLost = ({ id, order_id }: RazorpayPayment) => `payment ${id} order ${order_id}`;
+
+/**
+ * Records that an order was paid. Only the first call changes something. If the registration was deleted meanwhile,
+ * the alert is saved in the same step: later calls find the payment recorded, and would not report it.
+ * Returns false for a payment that fits no order of ours.
+ */
 async function savePaid(sql: Sql, payment: RazorpayPayment) {
   const [saved] = await changeOrder(sql, payment.order_id, sql`
-    update payments
-    set status = 'paid', payment_id = ${payment.id}, paid_at = to_timestamp(${payment.created_at})
-    where order_id = ${payment.order_id} and amount = ${payment.amount} and status in ('open', 'replaced')
-      and not ${payment.id}::text = any(refunded_ids)
-    returning user_role_id as "userRoleId"
+    with saved as (
+      update payments
+      set status = 'paid', payment_id = ${payment.id}, paid_at = to_timestamp(${payment.created_at})
+      where order_id = ${payment.order_id} and amount = ${payment.amount} and status in ('open', 'replaced')
+        and not ${payment.id}::text = any(refunded_ids)
+      returning user_role_id
+    ), alert as (
+      insert into problems (kind, detail)
+      select 'payment-lost', ${describeLost(payment)}::text from saved where user_role_id is null
+      on conflict (kind, detail) where solved_at is null do nothing
+    )
+    select user_role_id as "userRoleId" from saved
   `);
-  if (saved) return saved.userRoleId !== null;
+  // The list of problems has it already. This is for the log at Cloudflare.
+  if (saved && saved.userRoleId === null) console.error("payment-lost", describeLost(payment));
+  if (saved) return true;
   const [known] = await sql`
     select 1 from payments
     where order_id = ${payment.order_id} and (payment_id = ${payment.id} or ${payment.id}::text = any(refunded_ids))
@@ -124,10 +140,9 @@ export async function settle(sql: Sql, payment: RazorpayPayment) {
   if (payment.status === "refunded") return saveRefunded(sql, payment);
   if (payment.status === "failed") return saveFailure(sql, payment);
   if (payment.status !== "captured" || payment.currency !== "INR") return;
-  const isCounted = await savePaid(sql, payment);
-  // Someone paid and got nothing for it, for example because the registration was deleted meanwhile. The office
-  // has to look at it in the Razorpay dashboard.
-  if (!isCounted) reportProblem("payment-lost", "payment", payment.id, "order", payment.order_id);
+  const isKnown = await savePaid(sql, payment);
+  // Someone paid and got nothing for it. The office has to look at it in the Razorpay dashboard.
+  if (!isKnown) await saveProblemNow(sql, "payment-lost", describeLost(payment));
 }
 
 const findStatus = (payments: RazorpayPayment[], wanted: RazorpayPayment["status"]) => {
@@ -184,6 +199,10 @@ export async function checkRegistration(sql: Sql, env: PayingEnv, userRoleId: st
   return { isWaiting: isAnyWaiting };
 }
 
+/**
+ * Asks about the orders of the last days. An older one is asked about for as long as the Health tab has a line about
+ * it: money may still be missing, and the line can only close when Razorpay answers.
+ */
 async function checkOpenOrders(sql: Sql, env: PayingEnv) {
   const orders = await sql`
     update payments set checked_at = now()
@@ -191,38 +210,53 @@ async function checkOpenOrders(sql: Sql, env: PayingEnv) {
       select id from payments
       where status in ('open', 'replaced') and order_id is not null
         and split_part(key_id, '_', 2) = split_part(${env.RAZORPAY_KEY_ID}, '_', 2)
-        and opened_at > now() - make_interval(days => ${OPEN_DAYS})
+        and (opened_at > now() - make_interval(days => ${OPEN_DAYS}) or exists (
+          select 1 from problems
+          where kind = 'payment-check' and solved_at is null and strpos(detail, 'order ' || order_id || ' ') > 0
+        ))
       order by checked_at nulls first, opened_at limit ${MAX_NIGHTLY}
     )
     returning order_id as "orderId"
   `;
-  if (orders.length === MAX_NIGHTLY) reportProblem("payment-check", "too many open payments for one night, the rest waits");
+  const answered: string[] = [];
+  if (orders.length === MAX_NIGHTLY) reportProblem("payment-check", `${TOO_MANY_OPEN} for one night, the rest waits`);
+  else answered.push(TOO_MANY_OPEN);
   for (const { orderId } of orders) {
     try {
       await checkOrder(sql, env, orderId);
+      answered.push(`order ${orderId} `);
     } catch (error) {
       reportProblem("payment-check", "order", orderId, error);
     }
   }
+  await solvePaymentChecks(sql, answered);
 }
 
+/** Like the orders: a refund that is no longer on the list of Razorpay is asked about while a line is open. */
 async function checkRefunds(sql: Sql, env: PayingEnv) {
   const refundedIds = await listRefundedIds(env, new Date(Date.now() - OPEN_DAYS * DAY_MS));
   const payments = await sql`
     select payment_id as "paymentId" from payments
-    where status = 'paid' and payment_id = any(${refundedIds}::text[])
+    where status = 'paid' and (payment_id = any(${refundedIds}::text[]) or exists (
+      select 1 from problems
+      where kind = 'payment-check' and solved_at is null and strpos(detail, 'refund of ' || payment_id || ' ') > 0
+    ))
   `;
+  const answered: string[] = [];
   for (const { paymentId } of payments) {
     try {
       await settle(sql, await readPayment(env, paymentId));
+      answered.push(`refund of ${paymentId} `);
     } catch (error) {
       reportProblem("payment-check", "refund of", paymentId, error);
     }
   }
+  await solvePaymentChecks(sql, answered);
 }
 
 /** Every night: finds payments and refunds whose message never arrived. One failure does not stop the others. */
 export async function checkPayments(sql: Sql, env: PayingEnv) {
+  await solveSettledChecks(sql);
   await checkOpenOrders(sql, env);
   await checkRefunds(sql, env);
 }

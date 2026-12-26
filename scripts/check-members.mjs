@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { chromium } from "playwright-core";
 import { isFile, isShown, registrationForms } from "../src/lib/registration.ts";
 import { publicRoles, roleLabels } from "../src/lib/roles.ts";
+import { sendDecision } from "../worker/email.ts";
 import { BASE, check, findAccount, finish, logIn, post, sql } from "./test-helpers.mjs";
 
 const run = Date.now();
@@ -112,6 +113,28 @@ async function sendForm(data, files = {}, cookie = "") {
   for (const [name, file] of Object.entries(files)) form.set(name, new File([file.buffer], file.name, { type: file.mimeType }));
   return fetch(`${BASE}/api/register`, { method: "POST", headers: { Origin: BASE, cookie }, body: form });
 }
+// A half-filled form is not lost without a question. Playwright answers that question with "leave".
+for (const [name, leave] of [
+  ["the arrow", (page) => page.getByRole("link", { name: "Go back" }).click()],
+  ["the Back button", (page) => page.goBack()],
+]) {
+  const page = await openPage();
+  const asked = [];
+  page.on("dialog", (dialog) => {
+    asked.push(dialog.type());
+    return dialog.accept();
+  });
+  await page.goto(`${BASE}/register`);
+  await page.getByRole("main").getByRole("link", { name: roleLabels.fan, exact: true }).click();
+  await page.getByLabel("You agree to Accept").check();
+  await page.getByRole("button", { name: "Accept", exact: true }).click();
+  await page.locator("#fullName").pressSequentially("Half");
+  await leave(page);
+  await page.waitForURL("**/register");
+  check(`${name} asks before a half-filled form is lost`, asked.join() === "beforeunload", asked.join());
+  await page.close();
+}
+
 const fan = { fullName: "X", email: emailOf("x"), password: PASSWORD, role: "fan", dob: "2000-01-01", phone: "9876543210", state: "Assam", reason: "Fun", fatherName: "Y", identityType: "Passport", identityLast4: "12AB", hasConsent: true };
 const fanFiles = { photo, identityFront: pdf, signature: photo };
 check("nobody can register as admin", (await sendForm({ ...fan, role: "admin" })).status === 400);
@@ -187,6 +210,8 @@ const recurve = await readList("status=latest&role=archer&category=Recurve&gende
 const isFiltered = recurve.members.every(({ category, role }) => category === "Recurve" && role === "archer");
 check("the list is filtered by gender and category", recurve.members.length > 0 && isFiltered);
 check("a coach is found by an event", (await readList("status=latest&role=coach&category=Recurve")).total > 0);
+const byId = await readList(`status=latest&search=${archer.id}`);
+check("a registration is found by the number in the Health tab", byId.total === 1 && byId.members[0].id === archer.id, byId.total);
 check("the wrong gender finds nobody", (await readList(`status=latest&gender=Female&search=${emailOf("archer")}`)).total === 0);
 check("members cannot see the counts", (await get(`${BASE}/api/members/summary`, memberCookie)).status === 403);
 
@@ -216,6 +241,27 @@ check("the rejected person keeps their password", stillOwner.status === 403, sti
 const sentBackCoach = await findRow("coach", "coach");
 const oldFile = sentBackCoach.files.photo.key;
 const oldVersion = await readVersion(sentBackCoach.id);
+/** The email that a decision really sends, for a person whose second role has this status. */
+async function readDecisionEmail(otherStatus) {
+  await sql`delete from user_roles where user_id = ${sentBackCoach.uid} and role = 'fan'`;
+  if (otherStatus) {
+    await sql`insert into user_roles (user_id, role, status) values (${sentBackCoach.uid}, 'fan', ${otherStatus})`;
+  }
+  const sent = [];
+  const waiting = [];
+  const env = { DATABASE_URL: process.env.DATABASE_URL, EMAIL: { send: async (message) => sent.push(message) } };
+  sendDecision(sql, env, { waitUntil: (work) => waiting.push(work) }, sentBackCoach.id, "rejected");
+  await Promise.all(waiting);
+  return sent[0];
+}
+const alone = await readDecisionEmail(null);
+check("a rejected person is sent back to the form", alone.to === emailOf("coach") && alone.text.includes("/register/coach"), alone.text);
+check("so is one whose roles were all rejected", (await readDecisionEmail("rejected")).text.includes("/register/coach"));
+for (const [status, words] of [["active", "/login"], ["pending", "still being checked"], ["suspended", "suspended"]]) {
+  const { text } = await readDecisionEmail(status);
+  check(`with another role ${status}, the email does not lead to a form that saves nothing`, text.includes(words) && !text.includes("/register"), text);
+}
+await sql`delete from user_roles where user_id = ${sentBackCoach.uid} and role = 'fan'`;
 await sql`update users set full_name = 'Wrong name' where id = ${sentBackCoach.uid}`;
 await register("coach");
 const renewed = await findRow("coach", "coach");
@@ -520,6 +566,8 @@ const [file] = await Promise.all([
   adminPage.waitForEvent("download"),
   adminPage.getByRole("button", { name: "Download list" }).click(),
 ]);
+const fileName = file.suggestedFilename();
+check("the file name says the list and the day", /^Member list \d{4}-\d\d-\d\d\.csv$/.test(fileName), fileName);
 const lines = readFileSync(await file.path(), "utf8").trim().split("\r\n");
 const isArcherSaved = lines.some((line) => line.includes(approved.member_id) && line.includes(samples.phone));
 check("the downloaded file has the people on the list", lines.length === 2 && isArcherSaved, lines.join(" / "));
@@ -570,12 +618,12 @@ check("a document that no longer applies is removed", Boolean(unchanged.files.pa
 const republished = await get(`${BASE}/api/public-members`).then((r) => r.text());
 check("the public list shows the corrected name", republished.includes(`Corrected archer ${run}`));
 
-async function edit(data, cookie = adminCookie) {
+function sendEdit(data, cookie = adminCookie) {
   const form = new FormData();
   form.set("data", JSON.stringify(data));
-  const response = await fetch(`${BASE}/api/member`, { method: "POST", headers: { Origin: BASE, cookie }, body: form });
-  return response.status;
+  return fetch(`${BASE}/api/member`, { method: "POST", headers: { Origin: BASE, cookie }, body: form });
 }
+const edit = async (data, cookie) => (await sendEdit(data, cookie)).status;
 const { details } = await get(`${BASE}/api/member?id=${archer.id}`, adminCookie).then((r) => r.json());
 const beforeChange = { seenDetails: JSON.stringify(details), seenName: `Corrected archer ${run}`, seenEmail: emailOf("archer") };
 const change = { ...details, ...beforeChange, id: archer.id, fullName: beforeChange.seenName, email: beforeChange.seenEmail };
@@ -613,6 +661,36 @@ await sql`update user_roles set details = details || '{"dob":"2000-01-31"}'::jso
 await publishAgain();
 check("one birth date under 18 hides a person, whatever the others say", !(await isNamed()));
 await sql`delete from user_roles where id = ${childCoach.id}`;
+
+// A corrected email ends what a stranger at the wrong address may hold.
+const countAccess = async (userId) => {
+  const [counts] = await sql`
+    select (select count(*) from sessions where user_id = ${userId})::int as sessions,
+      (select count(*) from password_resets where user_id = ${userId})::int as links`;
+  return `${counts.sessions} ${counts.links}`;
+};
+await logIn(emailOf("child"), PASSWORD);
+await sql`
+  insert into password_resets (token_hash, user_id, expires_at)
+  values (${`link-${run}`}, ${child.uid}, now() + interval '1 hour')`;
+const savedChild = await get(`${BASE}/api/member?id=${child.id}`, adminCookie).then((r) => r.json());
+const sameEmail = {
+  ...savedChild.details, id: child.id, fullName: savedChild.fullName, email: savedChild.email,
+  seenDetails: JSON.stringify(savedChild.details), seenName: savedChild.fullName, seenEmail: savedChild.email,
+};
+const accessBefore = await countAccess(child.uid);
+const isSameSaved = (await edit(sameEmail)) === 200;
+check("other corrections keep people logged in", isSameSaved && accessBefore === "1 1" && (await countAccess(child.uid)) === "1 1", accessBefore);
+const isMoved = (await edit({ ...sameEmail, email: emailOf("moved") })) === 200;
+const accessAfter = await countAccess(child.uid);
+check("a corrected email ends every session and link", isMoved && accessAfter === "0 0", accessAfter);
+const strangersTry = await logIn(emailOf("moved"), PASSWORD);
+check("and the old password", strangersTry.status === 401, strangersTry.status);
+const movedBack = { ...sameEmail, seenEmail: emailOf("moved"), email: emailOf("child") };
+const editAnswer = await sendEdit(movedBack).then((r) => r.json());
+check("the admin is told that the member needs a new password", editAnswer.warning?.includes("Press Reset password"), editAnswer);
+const givenPassword = await post("/api/member/password", { userId: child.uid }, { cookie: adminCookie }).then((r) => r.json());
+check("and a reset password works", (await logIn(emailOf("child"), givenPassword.password)).status === 200);
 
 const [left, right] = await Promise.all(["Left", "Right"].map((motherName) => edit({ ...change, motherName })));
 check("of two changes at the same moment, one is refused", [left, right].toSorted().join() === "200,409", `${left}, ${right}`);

@@ -126,7 +126,9 @@ function matchMembers(sql: Sql, user: SessionUser, filter: MemberFilter) {
       ) or user_roles.details->'events' @> to_jsonb(${filter.category}::text))
       and (${filter.role} = '' or user_roles.role = ${filter.role})
       and (${districtId}::uuid is null or user_roles.district_association_id = ${districtId})
-      and (users.full_name ilike ${pattern} or users.email ilike ${pattern} or user_roles.member_id ilike ${pattern})
+      and (users.full_name ilike ${pattern} or users.email ilike ${pattern} or user_roles.member_id ilike ${pattern}
+        -- The Health tab names a registration like this.
+        or user_roles.id::text = ${filter.search})
   `;
 }
 
@@ -272,10 +274,14 @@ export type MemberChange = {
  * Corrects a member's name, email, answers and files. The birth date belongs to the person, so it is corrected in
  * their other registrations too. Returns false if someone else changed them in the meantime, or if it is the
  * account of another admin.
+ * A new email also ends every link and session, and the password: they may belong to a stranger at the wrong address.
+ * Admins who correct their own email keep the password. No link is ever sent for their account.
  */
 export async function changeMember(sql: Sql, user: SessionUser, change: MemberChange) {
   const { id, fullName, email, answers, files, seen } = change;
   const dob = answers.dob ?? null;
+  // Nobody knows this password. The member needs a new one.
+  const unknownHash = email === seen.email ? null : await hashPassword(makePassword());
   const rows = await sql`
     with changed as (
       update user_roles
@@ -294,13 +300,23 @@ export async function changeMember(sql: Sql, user: SessionUser, change: MemberCh
           select 1 from user_roles other where other.user_id = user_roles.user_id and other.role = 'admin'
         ))
       returning user_id
+    ), moved as (
+      select user_id from changed where ${email}::text <> ${seen.email}::text
+    ), links as (
+      delete from password_resets using moved where password_resets.user_id = moved.user_id
+    ), closed as (
+      -- An admin who corrects their own email stays logged in here.
+      delete from sessions using moved
+      where sessions.user_id = moved.user_id and sessions.token_hash <> ${user.tokenHash}
     ), other_roles as (
       update user_roles set details = jsonb_set(user_roles.details, '{dob}', to_jsonb(${dob}::text))
       from changed
       where user_roles.user_id = changed.user_id and user_roles.id <> ${id}
         and user_roles.details->>'dob' <> ${dob}::text
     )
-    update users set full_name = ${fullName}, email = ${email}
+    update users set full_name = ${fullName}, email = ${email},
+      password_hash = case when users.id = ${user.id} then password_hash
+        else coalesce(${unknownHash}::text, password_hash) end
     from changed where users.id = changed.user_id
     returning users.id
   `;

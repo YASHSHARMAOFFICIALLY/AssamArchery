@@ -14,12 +14,15 @@ import { detectType, saveWithFiles } from "./files.ts";
 import type { Bucket } from "./files.ts";
 import { describeDecision, sendLater } from "./email.ts";
 import type { Env } from "./http.ts";
+import { healthRoutes } from "./health-routes.ts";
 import { mergeKnown, pickReused } from "./known.ts";
 import { receiveMessage } from "./payment-routes.ts";
 import { isSignedByRazorpay } from "./razorpay.ts";
 import { readAccount, readCredentials, readNetwork, readRole } from "./request.ts";
 import worker from "./index.ts";
+import { memberRoutes } from "./member-routes.ts";
 import { registerAccount } from "./members.ts";
+import { passwordResetRoutes } from "./password-reset.ts";
 import { saveProblems } from "./problems.ts";
 import { readDistrictLimit } from "./session.ts";
 import type { Sql } from "./session.ts";
@@ -229,6 +232,56 @@ test("a problem waits in the storage while the database is down", async () => {
   assert.match(Object.values(kept)[0], /GET \/api\/me/);
 });
 
+test("the night closes a publishing problem that waited while the database was down", async (t) => {
+  t.mock.method(console, "error", () => {});
+  const waiting = { kind: "publish-failed", detail: "public/members.json", time: "2026-12-26T00:00:00Z" };
+  const steps: string[] = [];
+  t.mock.method(globalThis, "fetch", async (_url: string, { body }: { body: string }) => {
+    if (body.includes("insert into problems") && body.includes("publish-failed")) steps.push("brought in");
+    if (body.includes("update problems") && body.includes("publish-failed")) steps.push("closed");
+    return Response.json({ fields: [], rows: [], command: "", rowCount: 0 });
+  });
+  const bucket = {
+    list: async () => ({ objects: [{ key: "problems/a.json", size: 1 }], truncated: false }),
+    get: async () => ({ body: new Response(JSON.stringify(waiting)).body }),
+    put: async () => ({ etag: "a" }),
+    delete: async () => {},
+  };
+  const env = { DATABASE_URL: "postgresql://user:secret@db.test/x", FILES: bucket } as unknown as Env;
+  const later: Promise<unknown>[] = [];
+  await worker.scheduled(null, env, { waitUntil: (work) => void later.push(work) });
+  await Promise.all(later);
+  assert.deepEqual(steps, ["brought in", "closed"]);
+});
+
+test("a stranger cannot use up the password links of someone else", async (t) => {
+  t.mock.method(console, "error", () => {});
+  const counts = new Map<string, number>();
+  const sql = Object.assign((_parts: TemplateStringsArray, ...values: unknown[]) => values, {
+    transaction: async ([, [key]]: string[][]) => {
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+      return [[], [{ count: counts.get(key) }]];
+    },
+  });
+  const limiter = { limit: async () => ({ success: true }) };
+  async function ask(ip: string) {
+    const url = new URL("https://site.test/api/forgot-password");
+    const body = JSON.stringify({ email: "rima@example.com" });
+    const request = new Request(url, { method: "POST", headers: { "cf-connecting-ip": ip }, body });
+    const env = { LOGIN_LIMIT_BY_NETWORK: limiter, DATABASE_URL: "x", FILES: { put: async () => {} } } as unknown as Env;
+    const context = { request, url, env, sql: sql as unknown as Sql, background: { waitUntil: () => {} } };
+    return (await passwordResetRoutes["POST /api/forgot-password"](context)).status;
+  }
+  const stranger = [];
+  for (let i = 0; i < 8; i++) stranger.push(await ask("1.1.1.1"));
+  assert.deepEqual(stranger, [200, 200, 200, 429, 429, 429, 429, 429]);
+  assert.equal(await ask("2.2.2.2"), 200);
+  // Many networks together still have an end: 4 mails are sent already.
+  let sent = 4;
+  for (let i = 0; i < 40; i++) if (await ask(`3.3.3.${i}`) === 200) sent++;
+  assert.equal(sent, 24);
+});
+
 test("reading is tried twice, a change only once, and the reason is kept without the database address", async (t) => {
   const lines: string[] = [];
   t.mock.method(console, "error", (...parts: unknown[]) => void lines.push(parts.join(" ")));
@@ -366,12 +419,98 @@ test("messages from Razorpay are still read after the fee was switched off", asy
 });
 
 test("a decision email names the role, the member ID or the reason, and where to go next", () => {
-  const member = { fullName: "Rima Das", role: "team_official", memberId: "AAA-00001", reason: null } as const;
+  const member = { fullName: "Rima Das", role: "team_official" as const, memberId: "AAA-00001", reason: null, otherStatuses: [] };
   const approved = describeDecision("active", member).lines.join(" ");
   assert.match(approved, /Team Official is approved.*AAA-00001.*\/login/);
   const sentBack = describeDecision("rejected", { ...member, reason: "Photo is dark" }).lines.join(" ");
   assert.match(sentBack, /Reason: Photo is dark.*\/register\/team-official/);
   assert.doesNotMatch(describeDecision("suspended", member).lines.join(" "), /Reason/);
+});
+
+test("someone with another role gets a way to correct this one that really works", () => {
+  const member = { fullName: "Rima", role: "coach" as const, memberId: null, reason: "Dark photo" };
+  const explain = (otherStatuses: string[]) => describeDecision("rejected", { ...member, otherStatuses }).lines.join(" ");
+  assert.match(explain(["rejected"]), /\/register\/coach[^]*Send only one of the two forms/);
+  assert.doesNotMatch(explain([]), /only one/);
+  assert.match(explain(["active", "pending"]), /log in.*\/login/);
+  assert.match(explain(["pending"]), /still being checked/);
+  assert.match(explain(["suspended", "pending"]), /suspended.*Write to/);
+  for (const others of [["active"], ["pending"], ["suspended"]]) assert.doesNotMatch(explain(others), /\/register/);
+});
+
+test("the email about a decision is sent even if the rest of the request fails", async (t) => {
+  t.mock.method(console, "error", () => {});
+  const id = "00000000-0000-4000-8000-000000000000";
+  const admin = { id: "a", full_name: "Admin", roles: ["admin"], district_id: null };
+  const member = { email: "rima@example.com", fullName: "Rima", role: "coach", memberId: null, reason: "Dark", otherStatuses: ["active"] };
+  const sql = (parts: TemplateStringsArray) => {
+    const text = parts.join("?");
+    if (text.includes("from sessions")) return Promise.resolve([admin]);
+    if (text.includes("set status =")) return Promise.resolve([{ id }]);
+    if (text.includes('as "otherStatuses"')) return Promise.resolve([member]);
+    if (text.includes('as "archerName"')) return Promise.reject(new Error("connection lost"));
+    return Promise.resolve([]);
+  };
+  const sent: { text: string }[] = [];
+  const waiting: Promise<unknown>[] = [];
+  const env = { DATABASE_URL: "x", EMAIL: { send: async (message: { text: string }) => void sent.push(message) } };
+  const url = new URL("https://site.test/api/members");
+  const headers = { cookie: `__Host-session=${"x".repeat(43)}` };
+  const body = JSON.stringify({ id, decision: "rejected", reason: "Dark", version: "v" });
+  const answer = memberRoutes["POST /api/members"]({
+    request: new Request(url, { method: "POST", headers, body }),
+    url,
+    env: env as unknown as Env,
+    sql: sql as unknown as Sql,
+    background: { waitUntil: (work) => void waiting.push(work) },
+  });
+  await assert.rejects(answer, /connection lost/);
+  await Promise.all(waiting);
+  assert.equal(sent.length, 1);
+  assert.match(sent[0].text, /^Dear Rima,[^]*\/login/);
+});
+
+test("one part of the Health tab that cannot be read does not hide the others", async () => {
+  const admin = { id: "a", full_name: "Admin", roles: ["admin"], district_id: null };
+  const sql = (parts: TemplateStringsArray) => {
+    const text = parts.join("?");
+    if (text.includes("from sessions")) return Promise.resolve([admin]);
+    if (text.includes("from problems")) return Promise.reject(new Error("too slow"));
+    return Promise.resolve([{ bytes: 1, files: null, paiseYear: 0 }]);
+  };
+  const env = { DATABASE_URL: "x", FILES: { list: async () => ({ objects: [], truncated: false }) } };
+  const url = new URL("https://site.test/api/health");
+  const response = await healthRoutes["GET /api/health"]({
+    request: new Request(url, { headers: { cookie: `__Host-session=${"x".repeat(43)}` } }),
+    url,
+    env: env as unknown as Env,
+    sql: sql as unknown as Sql,
+    background: { waitUntil: () => {} },
+  });
+  const health = await response.json();
+  assert.equal(health.problems, null);
+  assert.ok(health.numbers.length > 0);
+  assert.match(health.checks.at(-1).detail, /too slow/);
+});
+
+test("a broken storage is reported once a minute, not once for each visitor", async (t) => {
+  const lines: string[] = [];
+  t.mock.method(console, "error", (...parts: unknown[]) => void lines.push(parts.join(" ")));
+  const fetchMock = t.mock.method(globalThis, "fetch", async () => Promise.reject(new Error("no database here")));
+  const env = {
+    DATABASE_URL: "postgresql://user:secret@db.test/x",
+    FILES: { get: () => Promise.reject(new Error("storage is down")), put: async () => null },
+  } as unknown as Env;
+  const waiting: Promise<unknown>[] = [];
+  const paths = ["/api/content", "/api/results", "/api/files/00000000-0000-4000-8000-000000000000.png"];
+  for (const path of paths) {
+    const request = new Request(`https://site.test${path}`);
+    const { status } = await worker.fetch(request, env, { waitUntil: (work) => void waiting.push(work) });
+    assert.equal(status, 500);
+  }
+  await Promise.all(waiting);
+  assert.equal(lines.filter((line) => line.includes("storage is down")).length, 1);
+  fetchMock.mock.restore();
 });
 
 test("a failed email is reported by its code, without the address", async (t) => {
@@ -386,11 +525,11 @@ test("a failed email is reported by its code, without the address", async (t) =>
   } as unknown as Env;
   const waiting: Promise<unknown>[] = [];
   const background = { waitUntil: (work: Promise<unknown>) => void waiting.push(work) };
-  const letter = { to: "rima@example.com", name: "Rima", subject: "Hello", lines: ["Text"] };
-  sendLater(env, background, "decision", async () => letter);
+  const letter = { to: "rima@example.com", about: "registration 7", subject: "Hello", lines: ["Text"] };
+  sendLater(env, background, "password link", async () => letter);
   // The report itself is added while the first one runs.
   for (const work of waiting) await work;
   assert.equal(kept.length, 1);
-  assert.match(kept[0], /email-failed.*E_RECIPIENT_SUPPRESSED/);
+  assert.match(kept[0], /email-failed.*password link for registration 7: E_RECIPIENT_SUPPRESSED/);
   assert.ok(!kept[0].includes("rima@example.com"));
 });

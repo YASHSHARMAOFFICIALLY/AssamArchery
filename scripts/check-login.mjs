@@ -4,6 +4,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { chromium } from "playwright-core";
 import { hashPassword } from "../worker/password.ts";
+import { createReset } from "../worker/password-reset.ts";
 import { accounts, BASE, check, findAccount, finish, post, readCookie, sql } from "./test-helpers.mjs";
 
 const COOKIE = "__Host-session";
@@ -118,12 +119,34 @@ await post("/api/forgot-password", { email: admin.login });
 await new Promise((resolve) => setTimeout(resolve, 2000));
 check("an admin gets no link", (await countLinks(admin.login)) === 0);
 const oldSession = readCookie(await post("/api/login", { login: forgetful.email, password: forgetful.password }));
+const named = await createReset(sql, forgetful.email);
+check("a failed email names the registration, not the person", /^registration [0-9a-f-]{36}$/.test(named.about), named.about);
+await Promise.all([1, 2].map(() => post("/api/forgot-password", { email: forgetful.email })));
+const fourth = await post("/api/forgot-password", { email: forgetful.email });
+check("a fourth link in 15 minutes is refused openly", fourth.status === 429, fourth.status);
+// As if 15 minutes went by after every third one. The count for the whole day stays.
+const endShortCounts = () => sql`delete from attempts where expires_at < now() + interval '1 hour'`;
+await endShortCounts();
+await Promise.all([1, 2, 3].map(() => post("/api/forgot-password", { email: forgetful.email })));
+await endShortCounts();
+const seventh = await post("/api/forgot-password", { email: forgetful.email });
+const seventhText = (await seventh.json()).message;
+check("a seventh link on one day is refused", seventh.status === 429 && seventhText.includes("today"), seventhText);
 check("an old link is refused", (await reset(await makeLink("-1 minute"), forgetful.newPassword)).status === 400);
 check("a made-up link is refused", (await reset("x".repeat(43), forgetful.newPassword)).status === 400);
 const link = await makeLink("1 hour");
 check("a short password is refused", (await reset(link, "short")).status === 400);
 
 // The same journey in a real browser.
+await sql`delete from attempts where expires_at > now() + interval '1 hour'`;
+
+await waitForNewMinute();
+// Someone who guessed too often, and then uses the link.
+const wrongGuesses = Array.from({ length: 9 }, () => post("/api/login", { login: forgetful.email, password: "wrong" }));
+await Promise.all(wrongGuesses);
+const locked = await post("/api/login", { login: forgetful.email, password: forgetful.password });
+check("nine wrong passwords lock the login", locked.status === 429, locked.status);
+
 const browser = await chromium.launch({ channel: "chrome", headless: true });
 const page = await browser.newPage({ viewport: { width: 1440, height: 850 } });
 const problems = [];

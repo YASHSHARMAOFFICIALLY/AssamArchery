@@ -38,6 +38,7 @@ function NewRoleMenu({ me }: { me: Me }) {
             <Link
               href={`/register/${roleSlug(role)}?add-role`}
               prefetch={false}
+              target="_top"
               className="flex min-h-11 items-center px-3 text-[15px] text-ink hover:bg-card-gray"
             >
               {roleLabels[role]}

@@ -6,6 +6,8 @@ import type { MemberRow } from "@/components/account/types";
 import { ActionButton } from "@/components/account/ui";
 import { postJson } from "@/lib/api";
 import { downloadCsv } from "@/lib/csv";
+import { readDay } from "@/lib/fees";
+import type { PublicRole } from "@/lib/registration";
 import { roleLabels } from "@/lib/roles";
 
 type MemberDetail = Pick<MemberRow, "fullName" | "role" | "status"> & Record<string, string | null>;
@@ -40,8 +42,14 @@ function toRow(member: MemberDetail) {
   return Object.keys(columns).map((name) => shown[name] ?? "");
 }
 
+/** For example "Archer list 2026-12-27", so files of different roles and days are easy to tell apart. */
+function nameFile(role: PublicRole | "") {
+  const people = role ? roleLabels[role] : "Member";
+  return `${people} list ${readDay()}`;
+}
+
 type DownloadMembersProps = {
-  filter: { status: string; role: string; search: string; gender: string; category: string };
+  filter: { status: string; role: PublicRole | ""; search: string; gender: string; category: string };
   onMessage: (message: { text: string; isError: boolean }) => void;
 };
 
@@ -57,13 +65,14 @@ export function DownloadMembers({ filter, onMessage }: DownloadMembersProps) {
       onMessage({ text: error, isError: true });
       return;
     }
-    downloadCsv("Members", [Object.values(columns), ...data.members.map(toRow)]);
+    const rows = data.members.map(toRow);
+    downloadCsv(nameFile(filter.role), [Object.values(columns), ...rows]);
     onMessage({ text: "Saved. The file has private details, so keep it safe.", isError: false });
   }
 
   return (
     <ActionButton look="plain" disabled={isBusy} onClick={handleDownload}>
-      Download list
+      Download list for Excel
     </ActionButton>
   );
 }

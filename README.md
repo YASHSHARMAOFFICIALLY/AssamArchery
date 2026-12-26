@@ -90,6 +90,11 @@ npx wrangler@4.175.0 secret put DATABASE_URL    # paste the pooled address of th
 If the Worker does not exist yet, the last command asks whether to create it. Say yes. The bucket must stay private:
 it holds identity documents.
 
+The website sends emails about decisions and links for a forgotten password. In the Cloudflare dashboard, open Email
+Sending and add your domain; it must be on the same account. Then change the sender in the two places under
+[Names to change](#names-to-change). Until then every email fails, and the Health tab lists it. `npm run dev:login`
+only pretends to send.
+
 ### 4. First admin
 
 ```bash
@@ -100,8 +105,8 @@ The password is saved in `.accounts.prod`. Hand it over safely, and change it af
 
 ### 5. Put it online
 
-1. Change the address of the website in the two places under [Names to change](#names-to-change), and commit. The
-   address is your domain. Without one, set `workers_dev` to `true` in `wrangler.jsonc` and use
+1. Change the address of the website and the sender of the emails in the places under [Names to change](#names-to-change), and
+   commit. The address is your domain. Without one, set `workers_dev` to `true` in `wrangler.jsonc` and use
    `https://<worker name>.<your subdomain>.workers.dev`; the subdomain is in the Cloudflare dashboard, under Workers.
 2. Run `npm run release`. It needs a clean Git state. It runs every check, changes the live database, uploads, and
    checks the live site. `npm run deploy` only builds and uploads, without any check.
@@ -117,6 +122,8 @@ The yearly fee stays off until its three Razorpay secrets exist. Follow [docs/pa
 | Name of the Worker | `archery-association-of-assam` | `wrangler.jsonc` |
 | R2 bucket | `archery-assam-files` | `wrangler.jsonc` |
 | Address of the website | `https://assamarchery.com` | `src/data/site.ts` and `scripts/check-site.mjs`; also written in this file |
+| Sender of emails | `noreply@assamarchery.com` | `SENDER` in `worker/email.ts` and `send_email` in `wrangler.jsonc`. Both must be the same |
+| Address for replies | the email of the association | `src/data/site.ts` |
 
 With a domain of your own, also:
 
@@ -201,7 +208,8 @@ its list. Approving, rejecting and suspending always ask once more.
 
 `/register` shows the roles, and each role has its own form, such as `/register/team-official`. The terms
 shown before a form, and on `/terms`, are in `src/data/terms.ts`. The privacy policy is in `src/data/privacy.ts`.
-Both say "Draft" until the association approves them: then remove that line in `src/components/shared/LegalPage.tsx`.
+Both say "Draft" until the association approves them: then remove that line in `src/components/shared/LegalPage.tsx`,
+remove `robots` in the `page.tsx` of the four legal pages, and add `legalLinks` in `src/app/sitemap.ts`.
 
 The form of a further role starts with the answers and files the person already gave. Each role gets its own copy
 of the files, so deleting one role never takes a file from another.
@@ -235,6 +243,9 @@ node --env-file=.dev.vars scripts/migrate.mjs
 node --env-file=.prod.vars scripts/migrate.mjs
 ```
 
+For a later file: `attempts.started_at` is not used since file 016. Drop it only after the release with 016 is live,
+because the older Worker still reads it until the upload.
+
 The yearly fee through Razorpay is explained in [docs/payments.md](docs/payments.md). `npm run check:payments` tests it
 with its own server and without keys.
 
@@ -242,7 +253,8 @@ Git ignores the secret files: `.dev.vars` (test `DATABASE_URL` and `TEST_DATABAS
 (live `DATABASE_URL`), and `.accounts.dev` / `.accounts.prod` (passwords made by the script).
 
 Members and district officers get a link by email from `/forgot-password`. It works once, for one hour. If that fails,
-confirm who they are, open them in the Members tab and press Reset password. An admin gets no link by email, because
+confirm who they are, open them in the Members tab and press Reset password. The same is needed after an admin corrects
+someone's email: the old password then stops working, because a stranger at the wrong address may know it. An admin gets no link by email, because
 one opened mailbox would give away every member's documents. For an admin, run:
 
 ```bash
@@ -274,11 +286,12 @@ To go back to an earlier time:
 3. Press Restore. This replaces **everything** in that branch, so later registrations are lost. Neon keeps the
    state from before as a branch named `..._old_...`.
 4. The address of the database stays the same, so nothing must be deployed. Log in and check a member.
-5. Save any member or content once as an admin, so the public lists are written again. They are also written
-   every night.
+5. As an admin, open the Health tab and press Publish everything again, so the public pages fit the database. They are
+   also written every night.
 
-When documents could not be deleted, the log line "files were not deleted" or "old files kept" has their names.
-Delete them by hand in the bucket.
+When files could not be deleted, the Health tab lists "Files are left in the storage" with their names, and the log at
+Cloudflare has a line that starts with `files-left`. Delete them by hand in the bucket. If it says "unknown whether
+saved", first check that no row of `user_roles` or `content` uses the file.
 
 Uploaded files are in the R2 bucket `archery-assam-files`. They have **no second copy**, and restoring the
 database does not bring back a deleted file.
@@ -297,8 +310,11 @@ first screen shows how many problems are open. The texts are in `src/lib/problem
 write its text there and call `reportProblem` where it happens.
 
 - The same error is one line that counts. After "Mark as solved" it comes back only if it happens again.
+  Solved ones are deleted after 90 days. Open ones stay, except errors from browsers, which are deleted after 30 days.
+- "Publish everything again" writes all public pages from the database, as the nightly job does. Use it when a page
+  still shows something old, above all the name of someone under 18.
 - If the database is down, nobody can log in, so nobody sees the tab. Errors of that time wait in the storage under
-  `problems/` and are listed afterwards.
+  `problems/`. They are listed when an admin opens the tab, or after the next nightly job.
 - Errors in the browser are reported only from the account page.
 - Nobody gets a message about a new problem.
 - Everything is also in the Cloudflare dashboard: Workers, `archery-association-of-assam`, Logs.

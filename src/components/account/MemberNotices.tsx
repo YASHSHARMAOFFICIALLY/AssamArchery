@@ -18,6 +18,7 @@ function Notice({ membership }: { membership: Membership }) {
         <Link
           href={`/register/${roleSlug(role)}?add-role`}
           prefetch={false}
+          target="_top"
           className="inline-flex min-h-11 items-center font-semibold text-brand-red-dark underline"
         >
           Register again

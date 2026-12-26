@@ -1,4 +1,4 @@
-import { clearAttempts, isOverAttempts } from "./attempts.ts";
+import { clearAttempts, isOverAttempts, loginKey } from "./attempts.ts";
 import { anyone, forUsers, isOverLimit, LOCKED, refuse, reply, TOO_MANY } from "./http.ts";
 import type { Handler, Routes } from "./http.ts";
 import { changePassword, listOwnRoles } from "./members.ts";
@@ -53,7 +53,7 @@ const logIn: Handler = async ({ request, env, sql }) => {
   // The id, so email and username share one count.
   const account = user?.id ?? login;
   // The strict count is per network, so a stranger cannot lock the real owner out.
-  const attemptKey = `login ${account} ${network}`;
+  const attemptKey = loginKey(account, network, user?.password_hash);
   if (await isOverAttempts(sql, attemptKey, MAX_LOGIN_TRIES)) return refuse(429, LOCKED);
   // This one slows down guessing from many networks at once. Networks already locked do not count.
   if (await isOverLimit(env.LOGIN_LIMIT_BY_ACCOUNT, account)) return refuse(429, TOO_MANY);
