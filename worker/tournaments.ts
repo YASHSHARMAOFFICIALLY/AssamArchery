@@ -1,6 +1,7 @@
 import { entryRoles } from "../src/lib/tournaments.ts";
 import type { Tournament } from "../src/lib/tournaments.ts";
 import type { Answers } from "../src/lib/registration.ts";
+import { readDistrictLimit } from "./session.ts";
 import type { SessionUser, Sql } from "./session.ts";
 
 const entryRoleList: string[] = [...entryRoles];
@@ -14,18 +15,15 @@ type RemovedEntry = {
   score: number | null;
 };
 
-/** Admins work with every district, officers only with their own. Null means every district. */
-const readDistrict = (user: SessionUser) => (user.roles.includes("admin") ? null : user.districtId);
-
 /** Lists all tournaments, or only the one whose id is given. */
 export async function listTournaments(sql: Sql, user: SessionUser, id: string | null = null) {
-  const districtId = readDistrict(user);
+  const districtId = readDistrictLimit(user);
   const rows = await sql`
     select id, name, level, venue, notes, categories, max_archers as "maxArchers",
       start_date::text as "startDate", end_date::text as "endDate", entry_deadline::text as "entryDeadline",
       entry_deadline >= (now() at time zone 'Asia/Kolkata')::date as "isOpen",
       start_date <= (now() at time zone 'Asia/Kolkata')::date as "hasStarted",
-      are_results_public as "areResultsPublic",
+      are_results_public as "areResultsPublic", md5(tournaments::text) as version,
       (
         select count(*)::int from entries
         where entries.tournament_id = tournaments.id
@@ -39,10 +37,13 @@ export async function listTournaments(sql: Sql, user: SessionUser, id: string | 
   return rows as Tournament[];
 }
 
-/** Adds a tournament, or changes the one whose id is given. Returns false if that one is gone. */
-export async function saveTournament(sql: Sql, userId: string, id: string | null, answers: Answers) {
+/** The tournament that was open in the form, as listTournaments gave it. */
+type SeenTournament = { id: string; version: string };
+
+/** Adds a tournament, or changes the one that was open. Returns false if that one is gone or was changed meanwhile. */
+export async function saveTournament(sql: Sql, userId: string, seen: SeenTournament | null, answers: Answers) {
   const { name, level, venue, startDate, endDate, entryDeadline, maxArchers, categories, notes = "" } = answers;
-  if (!id) {
+  if (!seen) {
     await sql`
       insert into tournaments
         (name, level, venue, start_date, end_date, entry_deadline, max_archers, categories, notes, created_by)
@@ -55,7 +56,7 @@ export async function saveTournament(sql: Sql, userId: string, id: string | null
     update tournaments
     set name = ${name}, level = ${level}, venue = ${venue}, start_date = ${startDate}, end_date = ${endDate},
       entry_deadline = ${entryDeadline}, max_archers = ${maxArchers}, categories = ${categories}, notes = ${notes}
-    where id = ${id}
+    where id = ${seen.id} and md5(tournaments::text) = ${seen.version}
     returning id
   `;
   return rows.length > 0;
@@ -76,7 +77,7 @@ export async function deleteTournament(sql: Sql, id: string) {
  * That district then no longer sees the member's birth date, phone number and sports IDs.
  */
 export async function listEntries(sql: Sql, user: SessionUser, tournamentId: string) {
-  const districtId = readDistrict(user);
+  const districtId = readDistrictLimit(user);
   return sql`
     select entries.id as "entryId", user_roles.id, users.full_name as "fullName",
       user_roles.member_id as "memberId", user_roles.role, district_associations.name as district,
@@ -104,7 +105,7 @@ export async function listEntries(sql: Sql, user: SessionUser, tournamentId: str
 
 /** Approved members who fit this tournament and are not entered yet. */
 export async function listCandidates(sql: Sql, user: SessionUser, tournamentId: string, search: string) {
-  const districtId = readDistrict(user);
+  const districtId = readDistrictLimit(user);
   const pattern = `%${search.replace(/[\\%_]/g, "\\$&")}%`;
   return sql`
     select user_roles.id, users.full_name as "fullName", user_roles.member_id as "memberId", user_roles.role,
@@ -132,7 +133,7 @@ export async function listCandidates(sql: Sql, user: SessionUser, tournamentId: 
  * or the district already has the most archers allowed in that category and gender.
  */
 export async function addEntry(sql: Sql, user: SessionUser, tournamentId: string, userRoleId: string) {
-  const districtId = readDistrict(user);
+  const districtId = readDistrictLimit(user);
   const [, rows] = await sql.transaction([
     // One entry at a time per tournament, so two people cannot both take the last place.
     sql`select id from tournaments where id = ${tournamentId} for update`,
@@ -172,7 +173,7 @@ export async function addEntry(sql: Sql, user: SessionUser, tournamentId: string
  * Returns whom and from where, or null.
  */
 export async function removeEntry(sql: Sql, user: SessionUser, entryId: string) {
-  const districtId = readDistrict(user);
+  const districtId = readDistrictLimit(user);
   const rows = await sql`
     delete from entries using tournaments, user_roles, users
     where entries.id = ${entryId} and tournaments.id = entries.tournament_id
@@ -190,7 +191,7 @@ export async function removeEntry(sql: Sql, user: SessionUser, entryId: string) 
 }
 
 export async function listTransport(sql: Sql, user: SessionUser, tournamentId: string) {
-  const districtId = readDistrict(user);
+  const districtId = readDistrictLimit(user);
   return sql`
     select district_associations.name as district, transport.answers
     from transport join district_associations on district_associations.id = transport.district_association_id

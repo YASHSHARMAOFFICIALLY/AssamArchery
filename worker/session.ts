@@ -13,6 +13,16 @@ export type SessionUser = {
   tokenHash: string;
 };
 
+/**
+ * The district this officer is limited to, or null for an admin, who sees them all. Anyone else has no limit to
+ * read: a route that forgot to check who is asking fails here, instead of showing every district.
+ */
+export function readDistrictLimit(user: SessionUser) {
+  if (user.roles.includes("admin")) return null;
+  if (!user.districtId) throw new Error("Neither an admin nor a district officer.");
+  return user.districtId;
+}
+
 // The __Host- prefix makes browsers insist on HTTPS and this exact site.
 const COOKIE_NAME = "__Host-session";
 // 32 random bytes in base64url. Anything else is refused without asking the database.

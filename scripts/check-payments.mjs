@@ -37,6 +37,8 @@ function answerAsRazorpay(url, body) {
   if (paymentId) return listFakePayments().find(({ id }) => id === paymentId);
   const orderId = url.match(/^\/orders\/(.+)\/payments$/)?.[1];
   if (orderId) return { items: orders.get(orderId)?.payments ?? [] };
+  const shownOrder = orders.get(url.match(/^\/orders\/(.+)$/)?.[1]);
+  if (shownOrder) return { id: shownOrder.id, status: shownOrder.isPaid ? "paid" : "attempted" };
   return createFakeOrder(JSON.parse(body));
 }
 
@@ -59,6 +61,8 @@ function payAtRazorpay(orderId, change = {}) {
     currency: "INR", status: "captured", created_at: nowInSeconds(), ...change,
   };
   order.payments = [payment];
+  // As at Razorpay, an order stays paid after a refund.
+  order.isPaid ||= payment.status === "captured";
   return payment;
 }
 
@@ -248,6 +252,26 @@ for (const isRefundFirst of [false, true]) {
   await sendMessage({ ...late, status: "captured" });
   check("and an older message about it does not count", (await readEnd(person)) === thisYear);
 }
+
+// The money went back before the site ever heard that it had arrived.
+for (const isTold of [true, false]) {
+  const person = await addMember(isTold ? "lea" : "max");
+  const { orderId } = await startOrder(person);
+  payAtRazorpay(orderId);
+  const returned = payAtRazorpay(orderId, { status: "refunded" });
+  if (isTold) await sendMessage(returned);
+  const fresh = await startOrder(person);
+  const isNew = fresh.state === "open" && fresh.orderId !== orderId;
+  check(`a member can pay again after an unseen payment was returned (${isTold ? "message" : "no message"})`, isNew, fresh);
+  await sendMessage({ ...returned, status: "captured" });
+  check("and the returned one never counts", (await readEnd(person)) === null && (await readRow(orderId)).status === "refunded");
+  await sendMessage(payAtRazorpay(fresh.orderId));
+  check("the new payment counts", (await readEnd(person)) === thisYear);
+}
+const ned = await addMember("ned");
+const { orderId: nedOrder } = await startOrder(ned);
+payAtRazorpay(nedOrder, { status: "refunded" });
+check("a returned late try alone keeps the order", (await startOrder(ned)).orderId === nedOrder);
 
 // The year is the one the member paid in, however late we hear about it.
 const ida = await addMember("ida");

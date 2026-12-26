@@ -31,7 +31,8 @@ const showTournament = forUsers(canManageMembers, async ({ url, sql }, user) => 
 
 /** Adds a tournament, or changes the one whose id is given. */
 const editTournament = forUsers(isAdmin, async ({ request, env, sql }, user) => {
-  const { id, ...fields } = await readFields(request);
+  const { id, version, ...fields } = await readFields(request);
+  if (id !== undefined && !isId(id)) return refuse(400, "Request not understood.");
   const answers = checkAnswers(tournamentFields, fields);
   if (typeof answers === "string") return refuse(400, answers);
   const { startDate, endDate, entryDeadline, maxArchers } = answers;
@@ -39,9 +40,10 @@ const editTournament = forUsers(isAdmin, async ({ request, env, sql }, user) => 
   if (entryDeadline > startDate) return refuse(400, "Entries must close on or before the first day.");
   if (Number(maxArchers) === 0) return refuse(400, "Allow at least one archer per district.");
 
-  const isSaved = await saveTournament(sql, user.id, isId(id) ? id : null, answers);
-  if (!isSaved) return refuse(404, "This tournament was deleted.");
-  await recordActivity(sql, user, isId(id) ? "Changed" : "Published", `Tournament: ${answers.name}`);
+  const seen = id ? { id, version: String(version) } : null;
+  const isSaved = await saveTournament(sql, user.id, seen, answers);
+  if (!isSaved) return refuse(409, "Someone else changed or deleted this tournament. Press Cancel and open it again.");
+  await recordActivity(sql, user, seen ? "Changed" : "Published", `Tournament: ${answers.name}`);
   return replySaved(await tryPublish(env, publishContent(sql, env.FILES), publishResults(sql, env.FILES)));
 });
 
@@ -95,6 +97,9 @@ const editTransport = forUsers((user) => Boolean(user.districtId), async ({ requ
 // Enough for the most results that readResults accepts.
 const MAX_RESULTS_BYTES = 250_000;
 
+const RESULTS_REFUSED = "Not saved. Someone else changed one of these results or removed an entry, or the "
+  + "tournament has not started. Go back to the tournaments and open this one again.";
+
 const editResults = forUsers(isAdmin, async ({ request, env, sql }, user) => {
   const { tournamentId, results: sent } = await readFields(request, MAX_RESULTS_BYTES);
   const results = readResults(sent);
@@ -102,7 +107,7 @@ const editResults = forUsers(isAdmin, async ({ request, env, sql }, user) => {
     return refuse(400, "Use whole numbers: a place from 1 to 999 and a score from 0 to 9999.");
   }
   const isSaved = await saveResults(sql, tournamentId, results);
-  if (!isSaved) return refuse(409, "Not saved. The tournament has not started, or an entry was removed.");
+  if (!isSaved) return refuse(409, RESULTS_REFUSED);
   const [tournament] = await listTournaments(sql, user, tournamentId);
   await recordActivity(sql, user, "Saved results", `${tournament.name}, ${results.length} changed`);
   return replySaved(await tryPublish(env, publishResults(sql, env.FILES)));

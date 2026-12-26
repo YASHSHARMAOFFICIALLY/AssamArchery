@@ -120,6 +120,19 @@ export function publishMembers(sql: Sql, bucket: Bucket) {
   return publish(bucket, MEMBERS_FILE, () => readPublicMembers(sql));
 }
 
+/**
+ * Whether everyone may read the name in this row of user_roles. One registration with a birth date under 18 is
+ * enough to hide a person everywhere, because the date in another one may be wrong.
+ */
+export const isAdult = (sql: Sql) => sql`(
+  (user_roles.details->>'dob')::date <= (now() at time zone 'Asia/Kolkata')::date - interval '18 years'
+  and not exists (
+    select 1 from user_roles same_person
+    where same_person.user_id = user_roles.user_id
+      and (same_person.details->>'dob')::date > (now() at time zone 'Asia/Kolkata')::date - interval '18 years'
+  )
+)`;
+
 async function readPublicMembers(sql: Sql) {
   const rows = await sql`
     select user_roles.role, user_roles.member_id as "memberId", users.full_name as "fullName",
@@ -130,7 +143,7 @@ async function readPublicMembers(sql: Sql) {
     left join district_associations on district_associations.id = user_roles.district_association_id
     where user_roles.status = 'active' and user_roles.member_id is not null
       and user_roles.role in ('archer', 'coach', 'technical_official')
-      and (user_roles.details->>'dob')::date <= current_date - interval '18 years'
+      and ${isAdult(sql)}
     order by users.full_name
   `;
   const members: Record<string, object[]> = {};

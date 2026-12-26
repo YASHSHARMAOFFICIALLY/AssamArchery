@@ -28,7 +28,12 @@ function TournamentForm({ tournament, onDone }: TournamentFormProps) {
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const entries = new FormData(event.currentTarget);
-    const answers = { ...Object.fromEntries(entries), categories: entries.getAll("categories"), id: tournament?.id };
+    const answers = {
+      ...Object.fromEntries(entries),
+      categories: entries.getAll("categories"),
+      id: tournament?.id,
+      version: tournament?.version,
+    };
     setIsSaving(true);
     const result = await postJson("/api/tournaments", answers);
     setIsSaving(false);

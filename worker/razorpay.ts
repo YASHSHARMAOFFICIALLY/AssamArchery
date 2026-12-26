@@ -53,6 +53,12 @@ export async function listOrderPayments(env: PayingEnv, orderId: string): Promis
   return answer.items;
 }
 
+/** Once a payment was captured, an order stays paid and takes no other payment, also after a refund. */
+export async function isOrderPaid(env: PayingEnv, orderId: string) {
+  const order = await callRazorpay(env, `/orders/${orderId}`) as { status: "created" | "attempted" | "paid" };
+  return order.status === "paid";
+}
+
 export async function readPayment(env: PayingEnv, paymentId: string) {
   return await callRazorpay(env, `/payments/${paymentId}`) as RazorpayPayment;
 }

@@ -11,6 +11,7 @@ import { neon } from "@neondatabase/serverless";
 import { randomBytes } from "node:crypto";
 import { appendFileSync } from "node:fs";
 import { parseArgs } from "node:util";
+import { districts } from "../src/lib/registration.ts";
 import { hashPassword } from "../worker/password.ts";
 
 const { values: options } = parseArgs({
@@ -114,5 +115,8 @@ if (options["reset-password"]) {
   }
 } else {
   if (!options.email || !options.name || !options.role) throw new Error("Needs --email, --name and --role");
+  if (options.district && !districts.includes(options.district)) {
+    throw new Error(`Unknown district. Use one of: ${districts.join(", ")}`);
+  }
   await createUser({ ...options, roles: options.role });
 }

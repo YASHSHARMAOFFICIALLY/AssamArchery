@@ -277,6 +277,9 @@ To go back to an earlier time:
 5. Save any member or content once as an admin, so the public lists are written again. They are also written
    every night.
 
+When documents could not be deleted, the log line "files were not deleted" or "old files kept" has their names.
+Delete them by hand in the bucket.
+
 Uploaded files are in the R2 bucket `archery-assam-files`. They have **no second copy**, and restoring the
 database does not bring back a deleted file.
 

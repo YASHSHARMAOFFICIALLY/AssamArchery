@@ -10,7 +10,7 @@ import { MemberDetails } from "@/components/account/MemberDetails";
 import { MemberEditForm } from "@/components/account/MemberEditForm";
 import { useMember } from "@/components/account/queries";
 import { fileUrl, statusLabels } from "@/components/account/types";
-import type { MemberRow, Status } from "@/components/account/types";
+import type { Member, MemberRow, Status } from "@/components/account/types";
 import { ActionButton, Message } from "@/components/account/ui";
 import { postJson } from "@/lib/api";
 import { roleLabels } from "@/lib/roles";
@@ -36,6 +36,12 @@ function RowPhoto({ row }: { row: MemberRow }) {
   return <img src={fileUrl(row, "photo")} alt="" loading="lazy" className={`${box} object-cover`} />;
 }
 
+function describeArcher({ archerName, isArcherElsewhere }: Member) {
+  if (archerName) return `This member ID belongs to the archer ${archerName}.`;
+  if (isArcherElsewhere) return "This member ID belongs to an archer of another district.";
+  return "No approved archer has this member ID.";
+}
+
 type ApplicationProps = MemberItemProps & { onClose: () => void };
 
 /** The whole registration, and what an officer or admin can do with it. */
@@ -59,7 +65,8 @@ function Application({ row, isAdmin, onDecided, onClose }: ApplicationProps) {
   }
 
   const decide = (decision: Status, reason: string) => {
-    return send("/api/members", { id: row.id, decision, reason }, `${row.fullName} was ${doneWords[decision]}.`);
+    const body = { id: row.id, decision, reason, version: member?.version };
+    return send("/api/members", body, `${row.fullName} was ${doneWords[decision]}.`);
   };
   const deleteMember = () => {
     return send("/api/member/delete", { id: row.id }, `${row.fullName} was deleted.`);
@@ -94,11 +101,7 @@ function Application({ row, isAdmin, onDecided, onClose }: ApplicationProps) {
             </div>
           )}
           {row.role === "escort_attendant" && (
-            <p className="mt-3 text-sm text-ink">
-              {member.archerName
-                ? `This member ID belongs to the archer ${member.archerName}.`
-                : "No approved archer has this member ID."}
-            </p>
+            <p className="mt-3 text-sm text-ink">{describeArcher(member)}</p>
           )}
           {member.rejectReason && <p className="mt-3 text-sm text-body">Reason given: {member.rejectReason}</p>}
           <div className="mt-4 flex flex-wrap gap-2">

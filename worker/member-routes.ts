@@ -1,5 +1,5 @@
 import { districts, isShown, listFields, listOwnEditableFields } from "../src/lib/registration.ts";
-import type { PublicRole } from "../src/lib/registration.ts";
+import type { Answers, PublicRole } from "../src/lib/registration.ts";
 import { listActivity, recordActivity } from "./activity.ts";
 import { checkAnswers } from "./answers.ts";
 import { isOverAttempts } from "./attempts.ts";
@@ -11,6 +11,7 @@ import type { Bucket, StoredFiles } from "./files.ts";
 import { anyone, forUsers, isAdmin, LOCKED, refuse, reply, replySaved, tryPublish } from "./http.ts";
 import type { Env, Handler, Routes } from "./http.ts";
 import { listOwnRecords, mergeKnown, pickReused } from "./known.ts";
+import type { OwnRecord } from "./known.ts";
 import {
   addRole, canManageMembers, changeMember, changeOwnArcher, countMembers, createDistrictAccount, decide, deleteMember, exportMembers, findMember,
   findRejectedFiles, listDistrictAccounts, listMembers, registerAccount, resetPassword,
@@ -72,6 +73,16 @@ const showKnown = forUsers(anyone, async ({ url, sql }, user) => {
   });
 });
 
+const OTHER_BIRTH_DATE = "This date of birth is not the one in your other registration. "
+  + "If the other one is wrong, please ask the association to correct it.";
+
+/** A registration that was sent back does not count: its date may be what was wrong. */
+function hasOtherBirthDate(records: OwnRecord[], role: PublicRole, { dob }: Answers) {
+  return records.some(({ role: other, status, details }) => {
+    return other !== role && status !== "rejected" && details.dob !== undefined && details.dob !== dob;
+  });
+}
+
 /** Registers a new person, or adds a role to the person who is signed in. */
 const register: Handler = async ({ request, env, sql }) => {
   const attemptKey = `register ${readNetwork(request)}`;
@@ -88,10 +99,12 @@ const register: Handler = async ({ request, env, sql }) => {
   if (isAddingRole && !user) return refuse(401, "Please log in again.");
   const account = user ? null : readAccount(body.data);
   if (typeof account === "string") return refuse(400, account);
-  const known = user ? mergeKnown(listFields(role), await listOwnRecords(sql, user.id, role)).files : {};
+  const records = user ? await listOwnRecords(sql, user.id, role) : [];
+  const known = mergeKnown(listFields(role), records).files;
   const reused = pickReused(known, body.data.reusedFiles);
   const checked = await readApplication(env.FILES, { role, ...body }, reused);
   if (typeof checked === "string") return refuse(400, checked);
+  if (hasOtherBirthDate(records, role, checked.answers)) return refuse(400, OTHER_BIRTH_DATE);
 
   const applicant = { userId: user?.id ?? null, email: account?.email ?? null };
   const replacedFiles = await findRejectedFiles(sql, applicant, role);
@@ -256,6 +269,9 @@ const editOwn = forUsers(anyone, async ({ request, env, sql }, user) => {
   return replySaved(await tryPublish(env, publishMembers(sql, env.FILES)));
 });
 
+const FILES_LEFT = "The registration is deleted, but its documents are still in the storage. "
+  + "Tell the person who looks after the website: the log names the files.";
+
 const removeMember = forUsers(isAdmin, async ({ request, env, sql }, user) => {
   const { id } = await readFields(request);
   const member = isId(id) ? await findMember(sql, user, id) : null;
@@ -270,8 +286,9 @@ const removeMember = forUsers(isAdmin, async ({ request, env, sql }, user) => {
   if (!files) return refuse(409, "This person is entered in a tournament. Remove the entry first.");
   // The name is left out: the person's details are meant to be gone.
   await recordActivity(sql, user, "Deleted registration", member.memberId ?? roleLabels[member.role as Role]);
-  await deleteFiles(env.FILES, files);
-  return replySaved(await tryPublish(env, publishMembers(sql, env.FILES)));
+  const areFilesGone = await deleteFiles(env.FILES, files);
+  const warning = await tryPublish(env, publishMembers(sql, env.FILES));
+  return replySaved(areFilesGone ? warning : FILES_LEFT);
 });
 
 const showMemberFile = forUsers(anyone, async ({ url, env, sql }, user) => {
@@ -289,14 +306,17 @@ const decisionWords: Record<Decision, string> = {
   suspended: "Suspended",
 };
 
+const NOT_DECIDED = "Not saved. This was already decided, changed meanwhile, or is not yours to decide. "
+  + "Please close this person and open them again.";
+
 const decideMember = forUsers(canManageMembers, async ({ request, env, sql }, user) => {
-  const { id, decision, reason } = await readFields(request);
+  const { id, decision, reason, version } = await readFields(request);
   const isDecision = decision === "active" || decision === "rejected" || decision === "suspended";
   if (!isId(id) || !isDecision) return refuse(400, "Request not understood.");
   const cleanReason = cleanLine(reason, 300) ?? "";
   if (decision === "rejected" && !cleanReason) return refuse(400, "Write a reason, so the person can correct it.");
 
-  const isDecided = await decide(sql, user, id, decision as Decision, cleanReason);
+  const isDecided = await decide(sql, user, { id, decision, reason: cleanReason, version: String(version) });
   if (isDecided) {
     const member = await findMember(sql, user, id);
     // District logins are decided here too, but they are not members.
@@ -305,7 +325,7 @@ const decideMember = forUsers(canManageMembers, async ({ request, env, sql }, us
   }
   // Also after a refusal: an earlier try may have saved the decision but failed to publish it.
   const warning = await publishPeople(sql, env);
-  if (!isDecided) return refuse(409, "This was already decided, or it is not yours to decide.");
+  if (!isDecided) return refuse(409, NOT_DECIDED);
   return replySaved(warning);
 });
 

@@ -196,9 +196,10 @@ export function TournamentView({ id, isAdmin, onClose }: TournamentViewProps) {
   async function send(path: string, body: object, success: string) {
     setIsBusy(true);
     const { error, warning } = await postJson(path, body);
+    if (!error) await refresh();
     setIsBusy(false);
     setMessage({ text: error ?? warning ?? success, isError: Boolean(error) });
-    if (!error) refresh();
+    return !error;
   }
 
   const addEntry = (member: Candidate) => {

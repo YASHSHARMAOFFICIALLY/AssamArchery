@@ -55,6 +55,7 @@ export const contentForms = {
   },
   news: {
     label: "News",
+    note: NO_MINORS,
     fields: [
       title,
       date,
@@ -64,6 +65,7 @@ export const contentForms = {
   },
   event: {
     label: "Events and calendar",
+    note: NO_MINORS,
     fields: [
       title,
       { name: "level", label: "Level", kind: "select", options: ["District", "State", "National", "International", "Training camp", "Meeting"] },
@@ -96,6 +98,7 @@ export const contentForms = {
   },
   photo: {
     label: "Photo gallery",
+    note: NO_MINORS,
     fields: [
       { name: "caption", label: "What the photo shows", kind: "text" },
       { name: "image", label: "Photo", kind: "image" },
@@ -125,7 +128,7 @@ export const contentForms = {
         label: "Medal winners",
         kind: "textarea",
         isOptional: true,
-        hint: "One on each line. Do not name anyone under 18 without permission from a parent.",
+        hint: `One on each line. ${NO_MINORS}`,
       },
     ],
   },

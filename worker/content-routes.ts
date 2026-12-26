@@ -9,6 +9,7 @@ import {
 import {
   checkFiles, deleteFiles, keepFiles, listDropped, saveWithFiles, sendFile, storeFiles,
 } from "./files.ts";
+import type { StoredFiles } from "./files.ts";
 import { forUsers, isAdmin, refuse, reply, replySaved, tryPublish } from "./http.ts";
 import type { Env, Routes } from "./http.ts";
 import { isId, readFields, readForm } from "./request.ts";
@@ -53,6 +54,13 @@ const showContent = forUsers(isAdmin, async ({ url, sql }) => {
   return reply(200, { items: await listContent(sql, kind) });
 });
 
+/** After a failed publish the website still shows these files, so they stay. */
+async function deleteUnshown(env: Env, files: StoredFiles, warning?: string) {
+  if (!warning) return deleteFiles(env.FILES, files);
+  const keys = Object.values(files).map(({ key }) => key);
+  if (keys.length > 0) console.error("not published, old files kept", keys.join());
+}
+
 /** Adds an item, or changes the one whose id is given. */
 const saveContent = forUsers(isAdmin, async ({ request, env, sql }, user) => {
   const body = await readForm(request);
@@ -86,7 +94,7 @@ const saveContent = forUsers(isAdmin, async ({ request, env, sql }, user) => {
   if (!isSaved) return refuse(409, "Someone else just changed this item. Please open it again.");
   await recordActivity(sql, user, isId(id) ? "Changed" : "Published", describe(kind, answers));
   const warning = await tryPublish(env, publishContent(sql, env.FILES));
-  await deleteFiles(env.FILES, listDropped(existing, files));
+  await deleteUnshown(env, listDropped(existing, files), warning);
   return replySaved(warning);
 });
 
@@ -97,7 +105,7 @@ const removeContent = forUsers(isAdmin, async ({ request, env, sql }, user) => {
   // Also when nothing was deleted: an earlier try may have failed to publish.
   const warning = await tryPublish(env, publishContent(sql, env.FILES));
   if (!deleted) return refuse(404, "This item was already deleted.");
-  await deleteFiles(env.FILES, deleted.files);
+  await deleteUnshown(env, deleted.files, warning);
   return replySaved(warning);
 });
 

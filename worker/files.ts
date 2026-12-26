@@ -95,14 +95,16 @@ export async function storeFiles(bucket: Bucket, folder: "members" | "public", f
   return stored;
 }
 
-/** The work itself is already saved, so a failure here must not hide it. */
+/** The work itself is already saved, so a failure is not an error. Returns whether the files are gone. */
 export async function deleteFiles(bucket: Bucket, files: StoredFiles) {
   const keys = Object.values(files).map(({ key }) => key);
-  if (keys.length === 0) return;
+  if (keys.length === 0) return true;
   try {
     await bucket.delete(keys);
+    return true;
   } catch (error) {
     console.error("files were not deleted", keys.join(), String(error));
+    return false;
   }
 }
 

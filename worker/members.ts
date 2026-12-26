@@ -4,6 +4,7 @@ import { publicRoles } from "../src/lib/roles.ts";
 import type { Answers, PublicRole } from "../src/lib/registration.ts";
 import type { StoredFiles } from "./files.ts";
 import { hashPassword, verifyPassword } from "./password.ts";
+import { readDistrictLimit } from "./session.ts";
 import type { SessionUser, Sql } from "./session.ts";
 
 export type Account = { fullName: string; email: string; password: string };
@@ -21,20 +22,29 @@ export type MemberFilter = {
 const PAGE_SIZE = 25;
 const publicRoleList: string[] = [...publicRoles];
 
-/** Saves an application. Returns false if this person already has the role or is waiting for it. */
-async function saveRole(sql: Sql, userId: string, { role, answers, files }: Application) {
+/**
+ * Saves an application, and the person's name if one is given. Both or nothing: saveWithFiles deletes the new
+ * files after an error. Returns false if this person already has the role or is waiting for it.
+ */
+async function saveRole(sql: Sql, userId: string, application: Application, fullName: string | null = null) {
+  const { role, answers, files } = application;
   const rows = await sql`
-    insert into user_roles (user_id, role, details, files, district_association_id)
-    values (
-      ${userId}, ${role}, ${JSON.stringify(answers)}, ${JSON.stringify(files)},
-      (select id from district_associations where name = ${String(answers.district ?? "")})
+    with saved as (
+      insert into user_roles (user_id, role, details, files, district_association_id)
+      values (
+        ${userId}, ${role}, ${JSON.stringify(answers)}, ${JSON.stringify(files)},
+        (select id from district_associations where name = ${String(answers.district ?? "")})
+      )
+      on conflict (user_id, role) do update
+        set details = excluded.details, files = excluded.files, status = 'pending',
+          district_association_id = excluded.district_association_id,
+          reject_reason = null, reviewed_by = null, reviewed_at = null, created_at = now()
+        where user_roles.status = 'rejected'
+      returning user_id
     )
-    on conflict (user_id, role) do update
-      set details = excluded.details, files = excluded.files, status = 'pending',
-        district_association_id = excluded.district_association_id,
-        reject_reason = null, reviewed_by = null, reviewed_at = null, created_at = now()
-      where user_roles.status = 'rejected'
-    returning id
+    update users set full_name = coalesce(${fullName}::text, full_name)
+    from saved where users.id = saved.user_id
+    returning users.id
   `;
   return rows.length > 0;
 }
@@ -73,10 +83,8 @@ export async function registerAccount(sql: Sql, account: Account, application: A
 
   const isOwner = await verifyPassword(account.password, known.password_hash);
   if (!isOwner || !known.isRejected) return false;
-  const isSaved = await saveRole(sql, known.id, application);
   // The name may be what had to be corrected.
-  if (isSaved) await sql`update users set full_name = ${account.fullName} where id = ${known.id}`;
-  return isSaved;
+  return saveRole(sql, known.id, application, account.fullName);
 }
 
 type Applicant = { userId: string | null; email: string | null };
@@ -96,16 +104,11 @@ export async function addRole(sql: Sql, userId: string, application: Application
 }
 
 /** Admins see everyone who can register. District officers see only their own district. */
-function readScope(user: SessionUser) {
-  if (user.roles.includes("admin")) return { isAllowed: true, districtId: null };
-  return { isAllowed: Boolean(user.districtId), districtId: user.districtId };
-}
-
-export const canManageMembers = (user: SessionUser) => readScope(user).isAllowed;
+export const canManageMembers = (user: SessionUser) => user.roles.includes("admin") || Boolean(user.districtId);
 
 /** The people this user may see and who fit the filter. The list and the download both use it. */
 function matchMembers(sql: Sql, user: SessionUser, filter: MemberFilter) {
-  const { districtId } = readScope(user);
+  const districtId = readDistrictLimit(user);
   const pattern = `%${filter.search.replace(/[\\%_]/g, "\\$&")}%`;
   return sql`
     from user_roles
@@ -157,7 +160,7 @@ export async function listMembers(sql: Sql, user: SessionUser, filter: MemberFil
 
 /** How many people each role has, and how many wait for approval. */
 export async function countMembers(sql: Sql, user: SessionUser) {
-  const { districtId } = readScope(user);
+  const districtId = readDistrictLimit(user);
   const [roles, [tournaments]] = await Promise.all([
     sql`
       select role, count(*) filter (where status = 'active')::int as approved,
@@ -198,27 +201,43 @@ export async function exportMembers(sql: Sql, user: SessionUser, filter: MemberF
   `;
 }
 
+/** Changes with everything an officer checks before a decision: the name, the answers and the files. */
+const readVersion = (sql: Sql) => sql`
+  md5(concat_ws('|', users.full_name, user_roles.details::text, user_roles.files::text))
+`;
+
 /** One application with its details. People may open their own; managers those in their scope. */
 export async function findMember(sql: Sql, user: SessionUser, id: string) {
-  const { isAllowed, districtId } = readScope(user);
+  const isAllowed = canManageMembers(user);
+  const districtId = isAllowed ? readDistrictLimit(user) : null;
   const rows = await sql`
     select user_roles.id, user_roles.user_id as "userId", users.full_name as "fullName", users.email,
       user_roles.role, user_roles.status, user_roles.member_id as "memberId", user_roles.details,
-      user_roles.files, left(md5(user_roles.files::text), 8) as "filesVersion", user_roles.reject_reason as "rejectReason", user_roles.created_at as "createdAt",
+      user_roles.files, left(md5(user_roles.files::text), 8) as "filesVersion",
+      ${readVersion(sql)} as version,
+      user_roles.reject_reason as "rejectReason", user_roles.created_at as "createdAt",
       user_roles.member_since as "memberSince", user_roles.paid_until::text as "paidUntil",
       district_associations.name as district,
-      -- Applicants see it only after approval, so nobody can look up names by typing member numbers into
-      -- the form. Whoever approves the escort has to see it before.
-      case when user_roles.role = 'escort_attendant'
-        and (user_roles.status = 'active' or (${isAllowed} and user_roles.user_id <> ${user.id})) then (
-        select archers.full_name from user_roles archer_roles
-        join users archers on archers.id = archer_roles.user_id
-        where archer_roles.role = 'archer' and archer_roles.status = 'active'
-          and archer_roles.member_id = upper(trim(user_roles.details->>'archerMemberId'))
-      ) end as "archerName"
+      -- An officer does not get the names of other districts, only that there is such an archer.
+      case when archer.is_in_scope then archer.full_name end as "archerName",
+      coalesce(not archer.is_in_scope, false) as "isArcherElsewhere"
     from user_roles
     join users on users.id = user_roles.user_id
     left join district_associations on district_associations.id = user_roles.district_association_id
+    left join lateral (
+      select archers.full_name, (
+        user_roles.user_id = ${user.id} or ${districtId}::uuid is null
+        or archer_roles.district_association_id is not distinct from ${districtId}::uuid
+      ) as is_in_scope
+      from user_roles archer_roles
+      join users archers on archers.id = archer_roles.user_id
+      where archer_roles.role = 'archer' and archer_roles.status = 'active'
+        and archer_roles.member_id = upper(trim(user_roles.details->>'archerMemberId'))
+        -- Applicants see it only after approval, so nobody can look up names by typing member numbers into
+        -- the form. Whoever approves the escort has to see it before.
+        and user_roles.role = 'escort_attendant'
+        and (user_roles.status = 'active' or (${isAllowed} and user_roles.user_id <> ${user.id}))
+    ) archer on true
     where user_roles.id = ${id} and (
       user_roles.user_id = ${user.id}
       or (${isAllowed} and user_roles.role = any(${publicRoleList}::text[])
@@ -250,11 +269,13 @@ export type MemberChange = {
 };
 
 /**
- * Corrects a member's name, email, answers and files. Returns false if someone else changed them
- * in the meantime, or if it is the account of another admin.
+ * Corrects a member's name, email, answers and files. The birth date belongs to the person, so it is corrected in
+ * their other registrations too. Returns false if someone else changed them in the meantime, or if it is the
+ * account of another admin.
  */
 export async function changeMember(sql: Sql, user: SessionUser, change: MemberChange) {
   const { id, fullName, email, answers, files, seen } = change;
+  const dob = answers.dob ?? null;
   const rows = await sql`
     with changed as (
       update user_roles
@@ -273,6 +294,11 @@ export async function changeMember(sql: Sql, user: SessionUser, change: MemberCh
           select 1 from user_roles other where other.user_id = user_roles.user_id and other.role = 'admin'
         ))
       returning user_id
+    ), other_roles as (
+      update user_roles set details = jsonb_set(user_roles.details, '{dob}', to_jsonb(${dob}::text))
+      from changed
+      where user_roles.user_id = changed.user_id and user_roles.id <> ${id}
+        and user_roles.details->>'dob' <> ${dob}::text
     )
     update users set full_name = ${fullName}, email = ${email}
     from changed where users.id = changed.user_id
@@ -350,12 +376,20 @@ const ALLOWED_FROM: Record<Decision, string[]> = {
   suspended: ["active"],
 };
 
+export type DecisionRequest = {
+  id: string;
+  decision: Decision;
+  reason: string;
+  /** The version on the screen. District logins have none: they hold no answers and no files. */
+  version: string;
+};
+
 /**
- * Returns false when it is out of scope, someone's own application, or already decided. Only an
- * admin can end a suspension that an admin made.
+ * Returns false when it is out of scope, someone's own application, already decided, or no longer what was on the
+ * screen: someone sent back may have applied again meanwhile. Only an admin can end a suspension that an admin made.
  */
-export async function decide(sql: Sql, user: SessionUser, id: string, decision: Decision, reason: string) {
-  const { districtId } = readScope(user);
+export async function decide(sql: Sql, user: SessionUser, { id, decision, reason, version }: DecisionRequest) {
+  const districtId = readDistrictLimit(user);
   const isAdmin = user.roles.includes("admin");
   const rows = await sql`
     update user_roles
@@ -366,6 +400,9 @@ export async function decide(sql: Sql, user: SessionUser, id: string, decision: 
         else member_id end,
       member_since = case when ${decision} = 'active' then coalesce(member_since, now()) else member_since end
     where id = ${id} and user_id <> ${user.id}
+      and (role = 'district_association' or ${version} = (
+        select ${readVersion(sql)} from users where users.id = user_roles.user_id
+      ))
       and (
         role = any(${publicRoleList}::text[])
         or (${isAdmin} and role = 'district_association' and ${decision} <> 'rejected')

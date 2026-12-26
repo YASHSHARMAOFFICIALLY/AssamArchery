@@ -58,6 +58,10 @@ export type Member = Omit<MemberRow, "dob" | "category" | "hasPhoto"> & {
   memberSince: string | null;
   /** For an approved escort: the archer they attend. */
   archerName: string | null;
+  /** The archer is in another district, so this officer does not see the name. */
+  isArcherElsewhere: boolean;
+  /** Sent with a decision, so nobody decides about something they did not see. */
+  version: string;
   /** The last day that is paid for. */
   paidUntil: string | null;
   hasFee: boolean;

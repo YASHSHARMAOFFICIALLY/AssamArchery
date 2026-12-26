@@ -1,6 +1,6 @@
 import { yearlyFees } from "../src/lib/fees.ts";
 import type { PublicRole } from "../src/lib/registration.ts";
-import { createOrder, listOrderPayments, listRefundedIds, readPayment } from "./razorpay.ts";
+import { createOrder, isOrderPaid, listOrderPayments, listRefundedIds, readPayment } from "./razorpay.ts";
 import type { PayingEnv, RazorpayPayment } from "./razorpay.ts";
 import type { Sql } from "./session.ts";
 
@@ -119,12 +119,34 @@ export async function settle(sql: Sql, payment: RazorpayPayment) {
   if (!isCounted) console.error("payment does not fit any order", payment.id, payment.order_id);
 }
 
+const findStatus = (payments: RazorpayPayment[], wanted: RazorpayPayment["status"]) => {
+  return payments.find(({ status }) => status === wanted);
+};
+
+/**
+ * Closes an order whose payment was returned before we heard that it was paid. Nobody can pay it any more, so an
+ * open one would stop the member from ever paying. A returned late try alone does not end an order: only
+ * Razorpay's own status of the order tells the two apart.
+ */
+async function closeReturnedOrder(sql: Sql, env: PayingEnv, orderId: string) {
+  if (!await isOrderPaid(env, orderId)) return;
+  // Asked again, because the good payment may have arrived since the first look.
+  const payments = await listOrderPayments(env, orderId);
+  const returned = findStatus(payments, "refunded");
+  if (!returned || findStatus(payments, "captured")) return;
+  await sql`
+    update payments set status = 'refunded', payment_id = ${returned.id}, paid_at = to_timestamp(${returned.created_at})
+    where order_id = ${orderId} and status in ('open', 'replaced')
+  `;
+}
+
 /** Asks Razorpay how an order ended. "isWaiting" means that the bank has not confirmed the money yet. */
 async function checkOrder(sql: Sql, env: PayingEnv, orderId: string) {
   const payments = await listOrderPayments(env, orderId);
   for (const payment of payments) await settle(sql, payment);
-  const has = (wanted: RazorpayPayment["status"]) => payments.some(({ status }) => status === wanted);
-  return { isWaiting: has("authorized") && !has("captured") };
+  const isCaptured = Boolean(findStatus(payments, "captured"));
+  if (!isCaptured && findStatus(payments, "refunded")) await closeReturnedOrder(sql, env, orderId);
+  return { isWaiting: Boolean(findStatus(payments, "authorized")) && !isCaptured };
 }
 
 /** Asks about every order of this registration that could still be paid, also one from before a new fee or key. */

@@ -130,12 +130,17 @@ const plain = findAccount("coach");
 const { cookie: memberCookie } = await logIn(plain.login, plain.password);
 const fileOf = (row, name = "identityFront") => `${BASE}/api/member/file?id=${row.id}&name=${name}`;
 const get = (url, cookie = "") => fetch(url, { headers: { cookie } });
+const readVersion = (id) => get(`${BASE}/api/member?id=${id}`, adminCookie).then((r) => r.json()).then((r) => r.version);
+/** Decides as someone who has the newest version on the screen, unless "body" says otherwise. */
+async function decide(body, cookie) {
+  return post("/api/members", { version: await readVersion(body.id), ...body }, { cookie });
+}
 
 check("visitors cannot open private files", (await get(fileOf(archer))).status === 401);
 check("other members cannot open private files", (await get(fileOf(archer), memberCookie)).status === 404);
 check("other members cannot read an application", (await get(`${BASE}/api/member?id=${archer.id}`, memberCookie)).status === 404);
 check("other members cannot list people", (await get(`${BASE}/api/members`, memberCookie)).status === 403);
-check("other members cannot approve", (await post("/api/members", { id: archer.id, decision: "active" }, { cookie: memberCookie })).status === 403);
+check("other members cannot approve", (await decide({ id: archer.id, decision: "active" }, memberCookie)).status === 403);
 const opened = await get(fileOf(archer), adminCookie);
 check("the admin can open the document", opened.status === 200 && (await opened.text()).startsWith("%PDF"), opened.status);
 check("private files are never cached", opened.headers.get("cache-control") === "private, no-store");
@@ -196,7 +201,7 @@ const listed = JSON.stringify(await get(`${BASE}/api/public-members`).then((r) =
 check("approved archers are in the public list", listed.includes(approved.member_id));
 check("the public list can be filtered by gender", /"gender":"(Male|Female|Other)"/.test(listed));
 check("the public list has no private details", !/@|9876543210|2000-01-31/.test(listed));
-await post("/api/members", { id: child.id, decision: "active" }, { cookie: adminCookie });
+await decide({ id: child.id, decision: "active" }, adminCookie);
 const relisted = await get(`${BASE}/api/public-members`).then((r) => r.json());
 const [{ member_id: childId }] = await sql`select member_id from user_roles where id = ${child.id}`;
 check("children are not in the public list", Boolean(childId) && !JSON.stringify(relisted).includes(childId));
@@ -208,11 +213,18 @@ const thief = await sendForm({ ...fan, email: emailOf("coach"), password: "attac
 check("a stranger cannot take over a rejected account", thief.status === 200 && !(await findRow("coach", "fan")));
 const stillOwner = await logIn(emailOf("coach"), PASSWORD);
 check("the rejected person keeps their password", stillOwner.status === 403, stillOwner.status);
-const oldFile = (await findRow("coach", "coach")).files.photo.key;
+const sentBackCoach = await findRow("coach", "coach");
+const oldFile = sentBackCoach.files.photo.key;
+const oldVersion = await readVersion(sentBackCoach.id);
+await sql`update users set full_name = 'Wrong name' where id = ${sentBackCoach.uid}`;
 await register("coach");
 const renewed = await findRow("coach", "coach");
+const [{ full_name: renewedName }] = await sql`select full_name from users where id = ${renewed.uid}`;
+check("the new form also corrects the name", renewedName === `Test coach ${run}`, renewedName);
+const blind = await decide({ id: renewed.id, decision: "active", version: oldVersion }, adminCookie);
+check("an old screen cannot approve a newer application", blind.status === 409 && (await findRow("coach", "coach")).status === "pending");
 check("a rejected person can register again", renewed.status === "pending" && renewed.files.photo.key !== oldFile);
-const noReason = await post("/api/members", { id: renewed.id, decision: "rejected" }, { cookie: adminCookie });
+const noReason = await decide({ id: renewed.id, decision: "rejected" }, adminCookie);
 check("rejecting needs a reason", noReason.status === 400, noReason.status);
 
 // A district officer.
@@ -238,23 +250,30 @@ check("only admins see executive members", (await get(`${BASE}/api/member?id=${e
 const countPost = (post) => readList(`status=active&role=executive_member&category=${post}&search=${emailOf("executive_member")}`);
 const [presidents, treasurers] = [await countPost("President"), await countPost("Treasurer")];
 check("executive members can be filtered by post", presidents.total === 1 && treasurers.total === 0);
-const outside = await post("/api/members", { id: child.id, decision: "active" }, { cookie: officerCookie });
+const outside = await decide({ id: child.id, decision: "active" }, officerCookie);
 check("nor approve them", outside.status === 409, outside.status);
-const inside = await post("/api/members", { id: renewed.id, decision: "active" }, { cookie: officerCookie });
+const inside = await decide({ id: renewed.id, decision: "active" }, officerCookie);
 check("an officer approves their own district", inside.status === 200, inside.status);
 // A suspension by an admin stays until an admin ends it. An officer may end one made by officers.
-await post("/api/members", { id: renewed.id, decision: "suspended" }, { cookie: adminCookie });
-const undone = await post("/api/members", { id: renewed.id, decision: "active" }, { cookie: officerCookie });
-const sentBack = await post("/api/members", { id: renewed.id, decision: "rejected", reason: "X" }, { cookie: officerCookie });
+await decide({ id: renewed.id, decision: "suspended" }, adminCookie);
+const undone = await decide({ id: renewed.id, decision: "active" }, officerCookie);
+const sentBack = await decide({ id: renewed.id, decision: "rejected", reason: "X" }, officerCookie);
 check("an officer cannot end an admin's suspension", undone.status === 409 && sentBack.status === 409, undone.status);
 await sql`insert into user_roles (user_id, role, status, reject_reason) values (${renewed.user_id}, 'fan', 'rejected', 'Blurred')`;
 const mixed = await logIn(emailOf("coach"), PASSWORD);
 check("a suspended person is not told to register again", mixed.status === 403 && mixed.message.includes("contact the association"), mixed.message);
 await sql`delete from user_roles where user_id = ${renewed.user_id} and role = 'fan'`;
-await post("/api/members", { id: renewed.id, decision: "active" }, { cookie: adminCookie });
-await post("/api/members", { id: renewed.id, decision: "suspended" }, { cookie: officerCookie });
-const ended = await post("/api/members", { id: renewed.id, decision: "active" }, { cookie: officerCookie });
+await decide({ id: renewed.id, decision: "active" }, adminCookie);
+await decide({ id: renewed.id, decision: "suspended" }, officerCookie);
+const ended = await decide({ id: renewed.id, decision: "active" }, officerCookie);
 check("an officer can end their own suspension", ended.status === 200, ended.status);
+// The archer of this escort is from Jorhat.
+const visiting = await findRow("escort_attendant", "escort_attendant");
+await sql`update user_roles set details = details || ${JSON.stringify({ archerMemberId: childId })}::jsonb where id = ${visiting.id}`;
+const readVisiting = (cookie) => get(`${BASE}/api/member?id=${visiting.id}`, cookie).then((r) => r.json());
+const [officerView, adminView] = [await readVisiting(officerCookie), await readVisiting(adminCookie)];
+check("an officer does not get the name of another district's archer", officerView.archerName === null && officerView.isArcherElsewhere === true, officerView);
+check("the admin does", adminView.archerName === `Test archer ${run}` && adminView.isArcherElsewhere === false, adminView);
 check("an officer cannot create officers", (await post("/api/districts", {}, { cookie: officerCookie })).status === 403);
 check("an officer cannot reset passwords", (await post("/api/member/password", { userId: child.uid }, { cookie: officerCookie })).status === 403);
 
@@ -290,7 +309,7 @@ const { cookie: escortCookie } = await logIn(emailOf("escort_attendant"), PASSWO
 const readArcherName = (cookie) => get(`${BASE}/api/member?id=${escort.id}`, cookie).then((r) => r.json()).then((r) => r.archerName);
 check("an escort's archer is not named before approval", (await readArcherName(escortCookie)) === null);
 check("whoever approves the escort sees the archer", (await readArcherName(adminCookie)) === `Test archer ${run}`);
-await post("/api/members", { id: escort.id, decision: "active" }, { cookie: adminCookie });
+await decide({ id: escort.id, decision: "active" }, adminCookie);
 check("the escort sees the archer after approval", (await readArcherName(escortCookie)) === `Test archer ${run}`);
 
 // A suspended officer who is also a member, and an officer who is one.
@@ -465,12 +484,15 @@ check("the new password works", (await logIn(emailOf("archer"), "second password
 await memberPage.goto(`${BASE}/register?add-role`);
 await memberPage.getByText("You are adding a role").waitFor();
 const correction = { id: archer.id, decision: "rejected", reason: "New district" };
-const third = await post("/api/members", correction, { cookie: adminCookie });
+const third = await decide(correction, adminCookie);
 check("an approved member can be sent back for correction", third.status === 200, third.status);
-await post("/api/members", { id: archer.id, decision: "active" }, { cookie: adminCookie });
+await decide({ id: archer.id, decision: "active" }, adminCookie);
 check("a sent back member is not approved without a new form", (await findRow("archer", "archer")).status === "rejected");
 await sql`update user_roles set status = 'active' where id = ${archer.id}`;
-const second = await sendForm({ ...fan, isAddingRole: true }, fanFiles, (await memberPage.context().cookies()).map(({ name, value }) => `${name}=${value}`).join("; "));
+const ownCookie = (await memberPage.context().cookies()).map(({ name, value }) => `${name}=${value}`).join("; ");
+const otherDate = await sendForm({ ...fan, isAddingRole: true }, fanFiles, ownCookie);
+check("a second role cannot have another birth date", otherDate.status === 400 && !(await findRow("archer", "fan")), otherDate.status);
+const second = await sendForm({ ...fan, dob: samples.date, isAddingRole: true }, fanFiles, ownCookie);
 check("a member can add a second role", second.status === 200 && Boolean(await findRow("archer", "fan")), second.status);
 
 await memberPage.goto(`${BASE}/account`);
@@ -566,6 +588,31 @@ check("officers cannot change registrations", (await edit(change, officerCookie)
 check("visitors cannot change registrations", (await edit(change, "")) === 401);
 check("a refused change saves nothing", (await findRow("archer", "archer")).details.pin === "781007");
 
+// The same wrong birth date in two registrations. Correcting one must hide the child everywhere.
+await sql`update user_roles set details = details || '{"dob":"2000-01-31"}'::jsonb where id = ${child.id}`;
+const [childCoach] = await sql`
+  insert into user_roles (user_id, role, status, member_id, details)
+  values (${child.uid}, 'coach', 'active', ${`T-${run}`}, '{"dob":"2000-01-31"}'::jsonb) returning id`;
+const wrongChild = await get(`${BASE}/api/member?id=${child.id}`, adminCookie).then((r) => r.json());
+const seenChild = { seenDetails: JSON.stringify(wrongChild.details), seenName: wrongChild.fullName, seenEmail: wrongChild.email };
+const childChange = { ...wrongChild.details, ...seenChild, id: child.id, fullName: wrongChild.fullName, email: wrongChild.email };
+const isNamed = async () => (await get(`${BASE}/api/public-members`).then((r) => r.text())).includes(`T-${run}`);
+/** Any decision writes the public list again. */
+async function publishAgain() {
+  await decide({ id: childCoach.id, decision: "suspended" }, adminCookie);
+  await decide({ id: childCoach.id, decision: "active" }, adminCookie);
+}
+await publishAgain();
+check("with an adult date in both, the coach is public", await isNamed());
+const isDateCorrected = (await edit({ ...childChange, dob: childDob })) === 200;
+const [{ dob: coachDob }] = await sql`select details->>'dob' as dob from user_roles where id = ${childCoach.id}`;
+check("a corrected birth date is corrected in every role", isDateCorrected && coachDob === childDob, coachDob);
+check("and the child leaves the public list", !(await isNamed()));
+await sql`update user_roles set details = details || '{"dob":"2000-01-31"}'::jsonb where id = ${childCoach.id}`;
+await publishAgain();
+check("one birth date under 18 hides a person, whatever the others say", !(await isNamed()));
+await sql`delete from user_roles where id = ${childCoach.id}`;
+
 const [left, right] = await Promise.all(["Left", "Right"].map((motherName) => edit({ ...change, motherName })));
 check("of two changes at the same moment, one is refused", [left, right].toSorted().join() === "200,409", `${left}, ${right}`);
 const latest = await get(`${BASE}/api/member?id=${archer.id}`, adminCookie).then((r) => r.json());
@@ -594,6 +641,8 @@ const [cup] = await sql`
   values (${`Cup ${run}`}, 'State', 'X', '2099-01-02', '2099-01-02', '2099-01-01', array['Recurve'], 4) returning id`;
 await sql`insert into entries (tournament_id, user_role_id) values (${cup.id}, ${archer.id})`;
 check("a person entered in a tournament is not deleted", (await remove(archer.id)) === 409);
+const isKept = await sql`delete from user_roles where id = ${archer.id}`.then(() => false, ({ code }) => code === "23503");
+check("not even when the entry is made at that very moment", isKept);
 await sql`delete from entries where tournament_id = ${cup.id}`;
 await sql`delete from tournaments where id = ${cup.id}`;
 check("members cannot delete registrations", (await remove(archer.id, memberCookie)) === 403);

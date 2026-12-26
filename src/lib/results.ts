@@ -1,4 +1,11 @@
-export type SavedResult = { entryId: string; place: number | null; score: number | null };
+export type SavedResult = {
+  entryId: string;
+  place: number | null;
+  score: number | null;
+  /** What was saved when the admin started typing. */
+  seenPlace: number | null;
+  seenScore: number | null;
+};
 
 export type PublicResult = {
   place: number | null;
@@ -35,11 +42,14 @@ export function readResults(value: unknown): SavedResult[] | null {
   if (!Array.isArray(value) || value.length === 0 || value.length > MAX_RESULTS) return null;
   const results: SavedResult[] = [];
   for (const item of value) {
-    const { entryId, place, score } = Object(item);
-    const cleanPlace = readNumber(place, 1, MAX_PLACE);
-    const cleanScore = readNumber(score, 0, MAX_SCORE);
-    if (typeof entryId !== "string" || cleanPlace === undefined || cleanScore === undefined) return null;
-    results.push({ entryId, place: cleanPlace, score: cleanScore });
+    const { entryId, ...sent } = Object(item);
+    const place = readNumber(sent.place, 1, MAX_PLACE);
+    const score = readNumber(sent.score, 0, MAX_SCORE);
+    const seenPlace = readNumber(sent.seenPlace, 1, MAX_PLACE);
+    const seenScore = readNumber(sent.seenScore, 0, MAX_SCORE);
+    if (typeof entryId !== "string" || place === undefined || score === undefined) return null;
+    if (seenPlace === undefined || seenScore === undefined) return null;
+    results.push({ entryId, place, score, seenPlace, seenScore });
   }
   const ids = new Set(results.map(({ entryId }) => entryId));
   return ids.size === results.length ? results : null;

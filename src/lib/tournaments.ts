@@ -48,6 +48,8 @@ export type Tournament = {
   isOpen: boolean;
   hasStarted: boolean;
   areResultsPublic: boolean;
+  /** Changes with every save, so an old form cannot overwrite a newer change. */
+  version: string;
   /** Entries this person may see: their district's, or all for an admin. */
   entryCount: number;
 };

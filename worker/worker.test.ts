@@ -9,6 +9,7 @@ import { districts, isMinor, isShown, listFields } from "../src/lib/registration
 import { publicRoles, roleLabels } from "../src/lib/roles.ts";
 import { hashPassword, verifyPassword } from "./password.ts";
 import { checkAnswers } from "./answers.ts";
+import { contentRoutes } from "./content-routes.ts";
 import { detectType, saveWithFiles } from "./files.ts";
 import type { Bucket } from "./files.ts";
 import type { Env } from "./http.ts";
@@ -16,6 +17,8 @@ import { mergeKnown, pickReused } from "./known.ts";
 import { receiveMessage } from "./payment-routes.ts";
 import { isSignedByRazorpay } from "./razorpay.ts";
 import { readAccount, readCredentials, readNetwork, readRole } from "./request.ts";
+import { registerAccount } from "./members.ts";
+import { readDistrictLimit } from "./session.ts";
 import type { Sql } from "./session.ts";
 import { tournamentRoutes } from "./tournament-routes.ts";
 
@@ -160,10 +163,11 @@ test("Excel keeps every digit of a long number or one that starts with zero", ()
 });
 
 test("results must be whole numbers in range, once per entry", () => {
-  const good = { entryId: "a", place: 1, score: 0 };
+  const good = { entryId: "a", place: 1, score: 0, seenPlace: null, seenScore: null };
   assert.deepEqual(readResults([good]), [good]);
-  assert.deepEqual(readResults([{ ...good, place: null, score: null }]), [{ entryId: "a", place: null, score: null }]);
-  const bad = [{ place: 0 }, { place: 1.5 }, { place: "1" }, { score: -1 }, { score: 10000 }, { score: undefined }];
+  const emptied = { ...good, place: null, score: null, seenPlace: 1, seenScore: 0 };
+  assert.deepEqual(readResults([emptied]), [emptied]);
+  const bad = [{ place: 0 }, { place: 1.5 }, { place: "1" }, { score: -1 }, { score: 10000 }, { score: undefined }, { seenPlace: undefined }];
   for (const part of bad) assert.equal(readResults([{ ...good, ...part }]), null, JSON.stringify(part));
   for (const list of [null, [], [null], [good, good]]) assert.equal(readResults(list), null);
 });
@@ -175,15 +179,19 @@ test("archers are grouped by category and gender", () => {
 });
 
 /** Calls a route as an admin. "rows" is the answer of the database to every question but the login. */
-function callAsAdmin(route: string, body: object, rows: object[]) {
+function callAsAdmin(route: string, body: object, rows: object[], deleted: string[] = []) {
   const admin = { id: "a", full_name: "Admin", roles: ["admin"], district_id: null };
   const sql = async (parts: TemplateStringsArray) => (parts.join().includes("from sessions") ? [admin] : rows);
-  const brokenStorage = { get: () => Promise.reject(new Error("storage is down")) };
+  const brokenStorage = {
+    get: () => Promise.reject(new Error("storage is down")),
+    delete: async (keys: string[]) => void deleted.push(...keys),
+  };
   const env = { DATABASE_URL: "x", FILES: brokenStorage } as unknown as Env;
   const url = new URL("https://site.test/api");
   const headers = { cookie: `__Host-session=${"x".repeat(43)}` };
   const request = new Request(url, { method: "POST", headers, body: JSON.stringify(body) });
-  return tournamentRoutes[route]({ request, url, env, sql: sql as unknown as Sql });
+  const routes = { ...tournamentRoutes, ...contentRoutes };
+  return routes[route]({ request, url, env, sql: sql as unknown as Sql });
 }
 
 test("a saved change is a success with a warning when the website cannot be updated", async (t) => {
@@ -194,6 +202,38 @@ test("a saved change is a success with a warning when the website cannot be upda
   assert.match((await saved.json()).warning, /^Saved, but/);
   const refused = await callAsAdmin("POST /api/tournaments/delete", { id }, []);
   assert.equal(refused.status, 409);
+});
+
+test("a file stays while the website could not be updated and still shows it", async (t) => {
+  t.mock.method(console, "error", () => {});
+  const id = "00000000-0000-4000-8000-000000000000";
+  const item = { kind: "news", answers: { title: "Camp" }, files: { image: { key: "public/a.png", type: "image/png" } } };
+  const deleted: string[] = [];
+  const response = await callAsAdmin("POST /api/content/delete", { id }, [item], deleted);
+  assert.match((await response.json()).warning, /^Saved, but/);
+  assert.deepEqual(deleted, []);
+});
+
+test("only admins and district officers have a district limit", () => {
+  const user = { id: "a", fullName: "A", tokenHash: "", districtId: null };
+  assert.equal(readDistrictLimit({ ...user, roles: ["admin"] }), null);
+  assert.equal(readDistrictLimit({ ...user, roles: ["district_association"], districtId: "d" }), "d");
+  assert.throws(() => readDistrictLimit({ ...user, roles: ["archer"] }));
+});
+
+test("a new try after a rejection saves the role and the name in one statement", async () => {
+  const known = { id: "a", password_hash: await hashPassword("right"), isRejected: true };
+  const writes: string[] = [];
+  const sql = async (parts: TemplateStringsArray) => {
+    const text = parts.join("?");
+    if (/\b(insert|update)\b/.test(text)) writes.push(text);
+    return [known];
+  };
+  const account = { fullName: "New", email: "a@b.com", password: "right" };
+  const isSaved = await registerAccount(sql as unknown as Sql, account, { role: "fan", answers: {}, files: {} });
+  assert.equal(isSaved, true);
+  assert.equal(writes.length, 1);
+  assert.match(writes[0], /full_name/);
 });
 
 test("documents are deleted only when it is known that no record uses them", async (t) => {

@@ -68,6 +68,12 @@ This step is required before going live, because the automatic checks use a stan
 browser console open: a line about "Content Security Policy" means that `RAZORPAY_SOURCES` in `worker/index.ts` needs
 one more address. Also close the window once, pay again, and refund that payment.
 
+Two things rest only on Razorpay's documentation, so try them here too:
+
+- Send `POST /v1/orders` twice with the same `receipt` and `unique_receipt: true`. Both answers must have the same
+  order id. Otherwise a member whose first answer was lost cannot pay.
+- Pay while the site is stopped, refund it in the dashboard, start the site and press Pay. A new order must open.
+
 ## 3. Go live
 
 1. Dashboard, **Live Mode**, Account & Settings, Payment Capture: automatic. Otherwise payments are sent back.
@@ -101,5 +107,9 @@ refunds already on their way are then still recorded.
 
 - Fees paid in cash or by bank transfer cannot be entered.
 - Reminders by email. They need a domain first.
+- The ID card is drawn in the member's browser, so someone skilled can print one without paying, or change it. The
+  card has nothing an official could check. The list "Fee due" in the office is what counts.
+- If the fee or key changes while a member has the payment window open, and they also pay in a second tab, both
+  payments count: the second one for the next year. Refund one in the dashboard.
 - Someone whose year ended stays in the public lists and can be entered in tournaments.
 - Browsers inside apps such as Instagram may not show the window. Open the site in Chrome or Safari.

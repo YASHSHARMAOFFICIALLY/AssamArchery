@@ -1,19 +1,19 @@
 import type { SavedResult } from "../src/lib/results.ts";
-import { publish } from "./content.ts";
+import { isAdult, publish } from "./content.ts";
 import type { Bucket } from "./files.ts";
 import type { Sql } from "./session.ts";
 
 export const RESULTS_FILE = "public/results.json";
 
 /**
- * Saves places and scores of archers. If one of them does not belong to this tournament, or it has
- * not started, nothing is saved and the answer is false.
+ * Saves places and scores of archers. If one of them does not belong to this tournament, was changed by someone
+ * else meanwhile, or the tournament has not started, nothing is saved and the answer is false.
  */
 export async function saveResults(sql: Sql, tournamentId: string, results: SavedResult[]) {
   const rows = await sql`
     with sent as (
       select * from jsonb_to_recordset(${JSON.stringify(results)}::jsonb)
-        as sent ("entryId" uuid, place int, score int)
+        as sent ("entryId" uuid, place int, score int, "seenPlace" int, "seenScore" int)
     ),
     fitting as (
       select entries.id, sent.place, sent.score
@@ -23,6 +23,10 @@ export async function saveResults(sql: Sql, tournamentId: string, results: Saved
       join user_roles on user_roles.id = entries.user_role_id
       where tournaments.id = ${tournamentId} and user_roles.role = 'archer'
         and tournaments.start_date <= (now() at time zone 'Asia/Kolkata')::date
+        and entries.place is not distinct from sent."seenPlace"
+        and entries.score is not distinct from sent."seenScore"
+      -- Of two people saving at the same moment, the second one waits here and then no longer fits.
+      for update of entries
     )
     update entries
     set place = fitting.place, score = fitting.score
@@ -71,7 +75,7 @@ async function readPublicResults(sql: Sql) {
           'district', district_associations.name,
           'fullName', case
             when user_roles.status in ('active', 'suspended')
-              and (user_roles.details->>'dob')::date <= current_date - interval '18 years'
+              and ${isAdult(sql)}
             then users.full_name
           end
         )

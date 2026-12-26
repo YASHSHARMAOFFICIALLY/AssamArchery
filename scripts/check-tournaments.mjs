@@ -137,6 +137,17 @@ await adminPage.getByText(warning).waitFor();
 check("a warning closes the form, so nobody saves twice", (await adminPage.getByRole("button", { name: "Save tournament" }).count()) === 0);
 await adminPage.unroute("**/api/tournaments");
 
+// An old form of the tournament.
+const readCup = async () => {
+  const { tournaments } = await fetch(`${BASE}/api/tournaments`, { headers: { cookie: adminCookie } }).then((r) => r.json());
+  return tournaments.find((tournament) => tournament.id === id);
+};
+const seenCup = await readCup();
+const saveCup = (change) => post("/api/tournaments", { ...seenCup, maxArchers: "1", ...change }, { cookie: adminCookie }).then(statusOf);
+check("a tournament can be changed", (await saveCup({ venue: "Tezpur" })) === 200 && (await readCup()).venue === "Tezpur");
+check("an old form cannot overwrite a newer change", (await saveCup({ venue: "Jorhat" })) === 409 && (await readCup()).venue === "Tezpur");
+check("a broken id does not make a new tournament", (await saveCup({ id: "x" })) === 400);
+
 const otherCup = { ...answers, name: `Other Cup ${run}`, endDate: "2099-02-12", level: "State", categories: ["Compound"] };
 await post("/api/tournaments", otherCup, { cookie: adminCookie });
 await adminPage.getByRole("button", { name: "Districts", exact: true }).click();
@@ -222,7 +233,13 @@ check("a tournament with entries cannot be deleted", (await post("/api/tournamen
 await sql`update tournaments set entry_deadline = current_date - 2 where id = ${id}`;
 
 // Results. The woman is made a child here: her name must never be public.
-const sendResults = (results, cookie = adminCookie) => post("/api/results", { tournamentId: id, results }, { cookie });
+/** Sends results as someone who has the newest ones on the screen. */
+async function sendResults(results, cookie = adminCookie) {
+  const rows = await sql`select id, place, score from entries where tournament_id = ${id}`;
+  const seen = new Map(rows.map(({ id: entryId, place, score }) => [entryId, { seenPlace: place, seenScore: score }]));
+  const sent = results.map((result) => ({ ...seen.get(result.entryId), ...result }));
+  return post("/api/results", { tournamentId: id, results: sent }, { cookie });
+}
 const show = (isPublic, cookie = adminCookie) => post("/api/results/public", { tournamentId: id, isPublic }, { cookie });
 const readPublic = () => fetch(`${BASE}/api/results`).then((r) => r.json());
 const findPublic = async () => (await readPublic()).tournaments?.find((tournament) => tournament.id === id);
@@ -254,6 +271,25 @@ await resultsForm.getByLabel(`Place of ${child.fullName}`).fill("1");
 await resultsForm.getByRole("button", { name: "Save results" }).click();
 await adminPage.getByText("Results saved.").waitFor();
 check("saved results are not public yet", !(await findPublic()));
+
+// Someone else corrects a result while this admin has the form open.
+const readMan = async () => (await sql`select place, score from entries where id = ${man.entryId}`)[0];
+await sql`update entries set score = 655 where id = ${man.entryId}`;
+await resultsForm.getByLabel(`Score of ${child.fullName}`).fill("500");
+await resultsForm.getByRole("button", { name: "Save results" }).click();
+await resultsForm.getByLabel(`Score of ${man.fullName}`).and(adminPage.locator('[value="655"]')).waitFor();
+check("a saved draft does not hide the correction of someone else", (await readMan()).score === 655);
+await sql`update entries set score = 656 where id = ${man.entryId}`;
+await resultsForm.getByLabel(`Score of ${man.fullName}`).fill("600");
+await resultsForm.getByRole("button", { name: "Save results" }).click();
+await adminPage.getByText("Someone else changed one of these results").waitFor();
+check("nor can it be overwritten unseen", (await readMan()).score === 656);
+const twoResults = [600, 601].map((score) => ({ ...resultOf(man, 1, score), seenPlace: 1, seenScore: 656 }));
+const race = (await Promise.all(twoResults.map((result) => sendResults([result])))).map(statusOf).sort();
+check("of two results at the same moment, one is refused", race.join() === "200,409", race.join());
+await sql`update entries set score = 650 where id = ${man.entryId}`;
+await adminPage.getByRole("button", { name: "Back to tournaments" }).click();
+await adminPage.getByRole("button", { name: `Entries of ${name}` }).click();
 const draft = await read(otherOfficer.cookie).then((r) => r.json());
 check("officers do not see them yet", draft.entries[0].place === null && draft.entries[0].score === null);
 
@@ -264,6 +300,13 @@ const shownMan = shown.results.find(({ fullName }) => fullName === man.fullName)
 check("the public file has the result", shownMan?.place === 1 && shownMan.score === 650 && shownMan.district === "Bajali");
 const isChildHidden = shown.results.length === 2 && !JSON.stringify(await readPublic()).includes(child.fullName);
 check("a child's place is shown without the name", isChildHidden, JSON.stringify(shown.results));
+await sql`
+  insert into user_roles (user_id, role, status, details)
+  select user_id, 'fan', 'pending', ${JSON.stringify({ dob: childDob })}::jsonb from user_roles where id = ${outsider}`;
+await show(true);
+check("a birth date under 18 in another role hides the name too", !JSON.stringify(await findPublic()).includes(man.fullName));
+await sql`delete from user_roles where role = 'fan' and user_id = (select user_id from user_roles where id = ${outsider})`;
+await show(true);
 check("the public file has no private details", !/@|9876543210|2000-01-31/.test(JSON.stringify(shown)));
 
 const publicPage = await browser.newPage({ viewport: { width: 390, height: 900 } });
