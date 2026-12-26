@@ -11,6 +11,7 @@ arrives, and where nothing is published, pages show what is in `src/data`.
 |---|---|
 | `/` | published content, `src/data` until then |
 | `/about` | `site.ts` |
+| `/contact` | the published office contact, `site.ts` until then |
 | `/office-bearers`, `/executive-committee` | `committee.ts` |
 | `/news`, `/events`, `/calendar`, `/gallery`, `/achievements`, `/rankings`, `/documents` | published content |
 | `/article?id=...` | the full text of one published news item, event or achievement |

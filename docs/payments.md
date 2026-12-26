@@ -42,9 +42,9 @@ The account must belong to the association, not to a developer. As a society it 
 Upload these only in the Razorpay dashboard. Never put them in this repository, which is public.
 
 Razorpay also checks the website before it allows real payments. It asks for these links:
-About us `/about`, contact, prices `/fees`, terms `/terms`, privacy `/privacy-policy`, refunds `/refund-policy`,
+About us `/about`, contact `/contact`, prices `/fees`, terms `/terms`, privacy `/privacy-policy`, refunds `/refund-policy`,
 a sample invoice, and a test login, because paying needs a login. The fee, refund, terms and privacy pages still say
-"Draft": the association must approve them first. There is no contact page of its own yet.
+"Draft": the association must approve them first.
 
 ## 2. Try it with test keys
 

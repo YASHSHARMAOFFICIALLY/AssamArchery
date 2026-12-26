@@ -79,6 +79,7 @@ export const footerLinks: NavLink[] = [
   { label: "Achievements", href: "/achievements" },
   { label: "Calendar", href: "/calendar" },
   { label: "Rules", href: "/rules" },
+  { label: "Contact Us", href: "/contact" },
 ];
 
 export const legalLinks: NavLink[] = [
