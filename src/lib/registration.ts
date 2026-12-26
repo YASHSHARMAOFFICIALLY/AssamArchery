@@ -1,3 +1,4 @@
+import { readDay } from "./fees.ts";
 import type { publicRoles } from "./roles.ts";
 
 export type PublicRole = (typeof publicRoles)[number];
@@ -330,11 +331,12 @@ export function listOwnEditableFields() {
 
 export const isFile = (field: Field) => field.kind === "image" || field.kind === "document";
 
+/** A birthday starts at midnight in India, wherever the computer is. */
 export function isMinor(dateOfBirth: unknown, today = new Date()) {
   if (typeof dateOfBirth !== "string" || !dateOfBirth) return false;
   const birthday18 = new Date(dateOfBirth);
   birthday18.setUTCFullYear(birthday18.getUTCFullYear() + 18);
-  return birthday18 > today;
+  return birthday18 > new Date(readDay(today.getTime()));
 }
 
 export function isShown(field: Field, answers: Record<string, unknown>) {

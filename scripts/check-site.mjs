@@ -159,6 +159,13 @@ async function checkSitemap() {
   }
   const page = await fetch(`${BASE}/terms`).then((r) => r.text());
   check("a shared page shows its own title", /og:title" content="Terms/.test(page));
+  const about = await fetch(`${BASE}/about`);
+  const aboutPage = await about.text();
+  check("Google may list the site", !about.headers.has("x-robots-tag") && !aboutPage.includes("noindex"));
+  check("a draft legal text stays out of Google", /name="robots" content="noindex/.test(page));
+  check("a page names its own address", /rel="canonical" href="[^"]*\/about"/.test(aboutPage));
+  const article = await fetch(`${BASE}/article`).then((r) => r.text());
+  check("articles do not share one address", !/rel="canonical"|og:url/.test(article));
 }
 
 async function checkMobileMenu(browser) {

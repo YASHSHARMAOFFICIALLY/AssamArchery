@@ -45,8 +45,10 @@ async function handleApi(context: Context) {
   const { request, url } = context;
   // Razorpay's server is not a browser and sends no Origin. Its signature is checked instead.
   if (request.method === "POST" && url.pathname === "/api/payment/webhook") return receiveMessage(context);
-  if (request.method !== "GET" && !isFromThisSite(context)) return refuse(403, "Request not allowed.");
-  const route = `${request.method} ${url.pathname}`;
+  // HEAD asks for the same answer as GET, without its text. The text is left out by Cloudflare.
+  const method = request.method === "HEAD" ? "GET" : request.method;
+  if (method !== "GET" && !isFromThisSite(context)) return refuse(403, "Request not allowed.");
+  const route = `${method} ${url.pathname}`;
   if (!Object.hasOwn(routes, route)) return refuse(404, "Not found.");
   return routes[route](context);
 }

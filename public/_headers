@@ -1,7 +1,4 @@
-# Remove the X-Robots-Tag line when the real domain is connected. Until then it keeps
-# the temporary workers.dev address out of Google.
 /*
-  X-Robots-Tag: noindex, nofollow
   X-Content-Type-Options: nosniff
   X-Frame-Options: DENY
   Referrer-Policy: strict-origin-when-cross-origin

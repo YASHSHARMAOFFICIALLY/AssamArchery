@@ -101,8 +101,8 @@ The password is saved in `.accounts.prod`. Hand it over safely, and change it af
 ### 5. Put it online
 
 1. Change the address of the website in the two places under [Names to change](#names-to-change), and commit. The
-   address is `https://<worker name>.<your subdomain>.workers.dev`; the subdomain is in the Cloudflare dashboard, under
-   Workers.
+   address is your domain. Without one, set `workers_dev` to `true` in `wrangler.jsonc` and use
+   `https://<worker name>.<your subdomain>.workers.dev`; the subdomain is in the Cloudflare dashboard, under Workers.
 2. Run `npm run release`. It needs a clean Git state. It runs every check, changes the live database, uploads, and
    checks the live site. `npm run deploy` only builds and uploads, without any check.
 3. Log in as the admin, open the Website tab and publish something. Until then `/api/content` answers `{}`. The lists
@@ -121,10 +121,8 @@ The yearly fee stays off until its three Razorpay secrets exist. Follow [docs/pa
 With a domain of your own, also:
 
 1. Connect it to the Worker in Cloudflare and turn on "Always Use HTTPS".
-2. Change the address in the places above.
-3. Remove the `X-Robots-Tag` line in `public/_headers`, which hides the temporary address from Google.
-4. Release. Once visitors use the domain, set `workers_dev` to `false` in `wrangler.jsonc` and release again.
-5. If the fee is on, change the webhook address in the Razorpay dashboard.
+2. Change the address in the places above, and release.
+3. If the fee is on, change the webhook address in the Razorpay dashboard.
 
 ## What it costs
 

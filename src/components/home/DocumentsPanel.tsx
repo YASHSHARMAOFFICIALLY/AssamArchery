@@ -41,7 +41,7 @@ export function DocumentsPanel() {
   return (
     <section
       aria-label="Important documents"
-      className="flex h-[501px] min-w-0 flex-col rounded-[10px] border border-line bg-card shadow-soft"
+      className="flex h-[501px] min-w-0 xl:h-0 xl:min-h-full flex-col rounded-[10px] border border-line bg-card shadow-soft"
     >
       <div className="flex gap-2.5 overflow-x-auto border-b border-line p-2.5">
         {documentTabs.map((name) => (

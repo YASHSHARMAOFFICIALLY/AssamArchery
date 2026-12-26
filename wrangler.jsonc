@@ -4,8 +4,8 @@
   "main": "worker/index.ts",
   // The domain is connected in the Cloudflare dashboard, which also redirects "www". Do not add it here as "routes":
   // the local test server would then act as the domain, and send http://localhost to https.
-  // The old workers.dev address still works. Turn it off once visitors use the domain. Older versions get no address.
-  "workers_dev": true,
+  // Only the domain opens the site. The workers.dev address would be a second copy of it.
+  "workers_dev": false,
   "preview_urls": false,
   "compatibility_date": "2026-12-01",
   "compatibility_flags": ["nodejs_compat"],

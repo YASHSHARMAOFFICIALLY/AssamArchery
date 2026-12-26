@@ -14,7 +14,7 @@ function QuickLinksPanel() {
   return (
     <nav
       aria-labelledby="quick-links-title"
-      className="flex h-[501px] flex-col rounded-[10px] border border-line bg-card p-4"
+      className="flex min-h-[501px] flex-col rounded-[10px] border border-line bg-card p-4"
     >
       <h3
         id="quick-links-title"
@@ -22,7 +22,7 @@ function QuickLinksPanel() {
       >
         Quick Links
       </h3>
-      <ul className="flex-1 space-y-2.5 overflow-y-auto">
+      <ul className="flex-1 space-y-2.5">
         {links.map((link) => (
           <li key={link.label + link.href}>
             <Link

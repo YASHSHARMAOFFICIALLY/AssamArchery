@@ -60,7 +60,10 @@ export const metadata: Metadata = {
   },
   description: site.about,
   metadataBase: new URL(site.url),
+  // "./" is the address of each page itself.
+  alternates: { canonical: "./" },
   openGraph: {
+    url: "./",
     type: "website",
     siteName: site.name,
     // The title and description of each page are used here too.

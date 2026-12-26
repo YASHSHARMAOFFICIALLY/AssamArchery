@@ -108,6 +108,8 @@ test("people under 18 must name a guardian", () => {
   const today = new Date("2026-12-23");
   assert.equal(isMinor("2008-12-24", today), true);
   assert.equal(isMinor("2008-12-23", today), false);
+  const afterMidnightInIndia = new Date("2026-12-23T19:00:00Z");
+  assert.equal(isMinor("2008-12-24", afterMidnightInIndia), false);
   for (const role of publicRoles) {
     const child = { ...fillIn(role), dob: `${new Date().getFullYear() - 10}-01-01` };
     assert.equal(typeof checkAnswers(listFields(role), child), "object", role);

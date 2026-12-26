@@ -41,6 +41,8 @@ check("wrong password is refused", wrong.status === 401 && !readCookie(wrong), w
 check("unknown email gives the same answer", (await wrong.text()) === (await unknown.text()));
 
 const crossSite = await post("/api/login", { login: admin.login, password: admin.password }, { Origin: "https://evil.example" });
+const head = await fetch(`${BASE}/api/me`, { method: "HEAD" });
+check("HEAD answers like GET", head.status === 401, head.status);
 check("other websites cannot log in", crossSite.status === 403, crossSite.status);
 check("broken request is refused", (await post("/api/login", { login: ["x"], password: 1 })).status === 400);
 
