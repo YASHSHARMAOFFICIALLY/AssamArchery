@@ -1,6 +1,6 @@
 // Tests login for every role against the test database.
 // 1. npm run dev:login        2. in a second terminal: npm run check:login
-// Takes about a minute. Wait a minute between runs, because the login limits are part of the test.
+// Takes about two minutes. Wait a minute between runs, because the login limits are part of the test.
 import { createHash, randomBytes } from "node:crypto";
 import { chromium } from "playwright-core";
 import { hashPassword } from "../worker/password.ts";
@@ -9,6 +9,8 @@ import { accounts, BASE, check, findAccount, finish, post, readCookie, sql } fro
 const COOKIE = "__Host-session";
 // Counts from an earlier run would otherwise still apply.
 await sql`delete from attempts`;
+/** The rough limit per minute counts every login and every try to reset a password. */
+const waitForNewMinute = () => new Promise((resolve) => setTimeout(resolve, 60_500 - (Date.now() % 60_000)));
 const openAccount = (cookie) => fetch(`${BASE}/account`, { headers: { cookie }, redirect: "manual" });
 
 // Every active account signs in and gets exactly its own roles.
@@ -75,6 +77,7 @@ try {
 await sql`update sessions set expires_at = now() - interval '1 second' where user_id = (select id from users where email = ${admin.login})`;
 check("expired session is refused", (await openAccount(cookie)).status === 302);
 
+await waitForNewMinute();
 // A forgotten password. The email itself is only simulated here, so the link is made by hand.
 const forgetful = { email: `forgot-${Date.now()}@example.test`, password: "old password", newPassword: "new password" };
 const [{ id: forgetfulId }] = await sql`
@@ -172,7 +175,7 @@ check("no page errors", problems.length === 0, problems.join());
 await browser.close();
 
 // The rough limit per minute counts every login above, so start this in a new minute.
-await new Promise((resolve) => setTimeout(resolve, 60_500 - (Date.now() % 60_000)));
+await waitForNewMinute();
 const target = `guess-${Date.now()}@example.test`;
 const guesses = Array.from({ length: 10 }, () => post("/api/login", { login: target, password: "x" }));
 const statuses = (await Promise.all(guesses)).map((response) => response.status);

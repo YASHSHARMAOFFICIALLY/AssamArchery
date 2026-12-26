@@ -5,6 +5,9 @@ import { contentForms } from "../src/lib/content.ts";
 import { BASE, check, findAccount, finish, logIn, post, sql } from "./test-helpers.mjs";
 
 const run = Date.now();
+// Left by a tournament check that was interrupted. They would still be on the website.
+await sql`delete from entries using tournaments where tournaments.id = tournament_id and name ~ '^(Test|Other) Cup [0-9]{13}$'`;
+await sql`delete from tournaments where name ~ '^(Test|Other) Cup [0-9]{13}$'`;
 await sql`delete from attempts`;
 // Only this script adds content to the test database.
 await sql`delete from content`;
