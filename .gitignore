@@ -39,10 +39,11 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
-!.env.example
 /.wrangler/
 
 # local secrets and test logins
 .dev.vars*
 .prod.vars*
+!.dev.vars.example
+!.prod.vars.example
 .accounts*

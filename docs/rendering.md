@@ -20,7 +20,7 @@ arrives, and where nothing is published, pages show what is in `src/data`.
 | `/forgot-password` | static page with the office email |
 | `/register` | static page, moved to `https` like `/login`; the form calls `/api/register` |
 | `/account` | static page; the worker sends signed-out visitors to `/login`. Data is loaded in the browser |
-| `/privacy-policy`, `/terms` | `src/data/privacy.ts`, `src/data/terms.ts` |
+| `/privacy-policy`, `/terms`, `/fees`, `/refund-policy` | `privacy.ts`, `terms.ts` and `fees.ts` in `src/data` |
 | `/sitemap.xml`, `/robots.txt` | written during the build from `navigation.ts` and `site.ts` |
 
 Inside `/account` everything is one page with tabs. TanStack Query keeps what was loaded, so going back to a tab

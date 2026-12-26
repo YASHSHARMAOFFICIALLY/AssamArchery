@@ -100,6 +100,6 @@ refunds already on their way are then still recorded.
 ## Not built
 
 - Fees paid in cash or by bank transfer cannot be entered.
-- Reminders by email wait for the domain (E8 in `build-plan.md`).
+- Reminders by email. They need a domain first.
 - Someone whose year ended stays in the public lists and can be entered in tournaments.
 - Browsers inside apps such as Instagram may not show the window. Open the site in Chrome or Safari.

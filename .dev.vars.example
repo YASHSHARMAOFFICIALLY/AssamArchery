@@ -1,0 +1,5 @@
+# Copy to .dev.vars. The pooled address of the Neon branch for TESTS ("dev").
+# Never put the live database here: npm run check:content deletes all content in it.
+DATABASE_URL=postgresql://user:password@ep-your-dev-branch-pooler.region.aws.neon.tech/neondb?sslmode=require
+# Marks this as a test database. The checks refuse to run without it, and create-user.mjs treats it as the live one.
+TEST_DATABASE=1

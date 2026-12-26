@@ -2,6 +2,9 @@
   "name": "assamarchery",
   "version": "0.1.0",
   "private": true,
+  "engines": {
+    "node": "22.x"
+  },
   "scripts": {
     "dev": "NEXT_PUBLIC_SHOW_SAMPLES=1 next dev",
     "build": "next build",

@@ -1,12 +1,16 @@
 # Archery Association of Assam website
 
-Public website, registration for six roles, approval by admins and district officers, member ID cards,
-publishing of content, and tournament entries. Emails are not built: they need a domain.
+Public website, registration for seven roles, approval by admins and district officers, member ID cards,
+publishing of content, and tournament entries. A yearly fee through Razorpay is built and switched off. Emails are not
+built: they need a domain.
+
+New here? Start with [Set it up from nothing](#set-it-up-from-nothing). To take over the running website, read
+[Names to change](#names-to-change) and [What it costs](#what-it-costs) too.
 
 ## Commands
 
 ```bash
-npm install
+npm ci                            # needs Node 22
 npm run dev                       # http://localhost:3000, with sample content
 npm run lint
 npm run build && npm run check    # production: real content only
@@ -20,14 +24,128 @@ It also fails if a private phone number or sample text reaches the production si
 
 | Folder | Contents |
 |---|---|
-| `src/app` | Pages. `(site)` holds every page that shows the header and footer |
+| `src/app` | Pages (Next.js 16, exported as plain files). `(site)` holds every page that shows the header and footer |
 | `src/components/layout` | Top bar, menu, ticker, footer, page banner |
 | `src/components/home` | Homepage sections |
 | `src/components/shared` | Cards, ranking table, scroll animation |
 | `src/components/ui` | Buttons, inputs, headings |
+| `src/components/account`, `src/components/auth` | The logged-in area, and the login and registration forms |
 | `src/data` | All website text and lists |
-| `public/images` | Photos and logo |
-| `public/files` | PDFs |
+| `src/lib` | Rules and helpers that the pages and the worker share: roles, forms, fees, dates |
+| `worker` | The Cloudflare Worker: login, registration, files, publishing, fees, the nightly job, and `worker.test.ts` |
+| `db` | The database structure, in numbered files that are applied in order |
+| `scripts` | Database changes, creating accounts, the checks, and the release |
+| `public` | Photos and logo in `images`, and the security headers in `_headers` |
+| `docs` | [How each route is built](docs/rendering.md) and [the yearly fee](docs/payments.md) |
+| `.github/workflows` | Checks on every push, and an hourly look at the live site |
+
+## Set it up from nothing
+
+For a new Cloudflare and Neon account. Run everything in the folder of this repository.
+
+### 1. What you need
+
+- Node 22 (`node -v`) and Google Chrome, which the checks open
+- Free ports 3199, 8797, 8798 and 8799 for the checks
+- A Neon account, and a Cloudflare account with the Workers Paid plan and R2 switched on (see
+  [What it costs](#what-it-costs))
+
+```bash
+npm ci
+```
+
+### 2. Database
+
+1. In Neon, create a project with Postgres. The current one is in Singapore, close to India. Its first branch is the
+   live database.
+2. Create a second branch named `dev`, for tests.
+3. Copy the two example files, and put the **pooled** connection string of the right branch in each:
+
+   ```bash
+   cp .dev.vars.example .dev.vars     # the dev branch
+   cp .prod.vars.example .prod.vars   # the live branch
+   ```
+
+   **Never put the live address in `.dev.vars`.** `npm run check:content` deletes all content in that database. Keep the
+   line `TEST_DATABASE=1` in `.dev.vars`, and never add it to `.prod.vars`.
+4. Create the tables in both, and the test accounts in the test database:
+
+   ```bash
+   node --env-file=.dev.vars scripts/migrate.mjs
+   node --env-file=.prod.vars scripts/migrate.mjs
+   node --env-file=.dev.vars scripts/create-user.mjs --test-accounts
+   ```
+
+The passwords of the test accounts are now in `.accounts.dev`. Try the whole site with `npm run dev:login`, on
+http://localhost:8799.
+
+### 3. Cloudflare
+
+```bash
+npx wrangler@4.175.0 login
+npx wrangler@4.175.0 r2 bucket create archery-assam-files
+npx wrangler@4.175.0 secret put DATABASE_URL    # paste the pooled address of the live branch
+```
+
+If the Worker does not exist yet, the last command asks whether to create it. Say yes. The bucket must stay private:
+it holds identity documents.
+
+### 4. First admin
+
+```bash
+node --env-file=.prod.vars scripts/create-user.mjs --email admin@example.com --name "Full Name" --role admin
+```
+
+The password is saved in `.accounts.prod`. Hand it over safely, and change it after the first login, in the tab My account.
+
+### 5. Put it online
+
+1. Change the address of the website in the two places under [Names to change](#names-to-change), and commit. The
+   address is `https://<worker name>.<your subdomain>.workers.dev`; the subdomain is in the Cloudflare dashboard, under
+   Workers.
+2. Run `npm run release`. It needs a clean Git state. It runs every check, changes the live database, uploads, and
+   checks the live site. `npm run deploy` only builds and uploads, without any check.
+3. Log in as the admin, open the Website tab and publish something. Until then `/api/content` answers `{}`. The lists
+   of members and results are written after the first approval or result, and every night.
+
+The yearly fee stays off until its three Razorpay secrets exist. Follow [docs/payments.md](docs/payments.md).
+
+## Names to change
+
+| What | Now | Where |
+|---|---|---|
+| Name of the Worker | `archery-association-of-assam` | `wrangler.jsonc` |
+| R2 bucket | `archery-assam-files` | `wrangler.jsonc` |
+| Address of the website | `https://archery-association-of-assam.storage-site.workers.dev` | `src/data/site.ts` and `scripts/check-site.mjs`; also written in this file |
+
+With a domain of your own, also:
+
+1. Connect it to the Worker in Cloudflare and turn on "Always Use HTTPS".
+2. Change the address in the places above.
+3. Remove the `X-Robots-Tag` line in `public/_headers`, which hides the temporary address from Google.
+4. Release. Once visitors use the domain, set `workers_dev` to `false` in `wrangler.jsonc` and release again.
+5. If the fee is on, change the webhook address in the Razorpay dashboard.
+
+## What it costs
+
+Checked in December 2026. Prices change, so look at the pages of each company.
+
+| Service | A month | Why |
+|---|---|---|
+| Cloudflare Workers | $5 (Workers Paid) | One login needs about 400 ms of computing, because passwords are stored with scrypt. The free plan stops at 10 ms. Do not weaken the passwords to save this. Public pages are plain files, which are free. `limits.cpu_ms` in `wrangler.jsonc` stops a request that runs too long |
+| Neon Postgres | $0 (Free) | 1 GB and 100 hours of computing. The database holds only text, and sleeps when nobody is logged in. Public pages and the hourly look at the live site never wake it |
+| Cloudflare R2 | $0 up to 10 GB | Photos and documents. About 6 GB for 5,000 members, estimated |
+| GitHub Actions | $0 | Free for a public repository. A private one has a monthly limit of free minutes, and the hourly look at the live site uses about 720 of them |
+| Razorpay | A part of each fee | Only once the yearly fee is switched on. The percentage is on Razorpay's website |
+
+A domain and an email service are not included.
+
+### When there are more than a few thousand members
+
+- `exportMembers` in `worker/members.ts` loads all profiles at once. Split the download into parts if it gets slow.
+- The member list of the office loads 25 full photos for each page, and each one asks the database. Save small copies
+  if the office uses it a lot.
+- Search has not been tried with 5,000 members. Test it before promising that it is fast.
 
 ## Change colors
 
@@ -94,7 +212,7 @@ person, their district officer and admins can open them. The full Aadhaar number
 
 ## Login
 
-Eight roles, listed in `src/lib/roles.ts`. The database structure is in `db/` (Neon Postgres,
+Nine roles, listed in `src/lib/roles.ts`. The database structure is in `db/` (Neon Postgres,
 Singapore). The `dev` branch holds test accounts; the main branch is the live database.
 
 ```bash
@@ -184,15 +302,13 @@ Live site: https://archery-association-of-assam.storage-site.workers.dev
 npm run release  # tests, live database changes, upload, and a check of the live site
 ```
 
-It also runs the checks with accounts, which delete all content in the test database. Nothing else may use
-port 8799 meanwhile.
+It also runs the checks with accounts, which delete all content in the test database. Nothing else may use the ports
+8797 to 8799 meanwhile.
 
 Every night at 2:00 in India the website writes its public lists again. This repairs anything that could not be
 published during the day, and adds people who turned 18.
 
 To see the full design with sample content, run `npm run dev` on your own computer.
 
-Login needs the Workers Paid plan and the `DATABASE_URL` secret (`npx wrangler secret put DATABASE_URL`).
-
-When the real domain is connected: turn on "Always Use HTTPS" in Cloudflare, change `url` in `src/data/site.ts` and remove the
-`X-Robots-Tag` line in `public/_headers`, which hides the temporary address from Google.
+Login needs the Workers Paid plan and the `DATABASE_URL` secret. For a domain of your own, see
+[Names to change](#names-to-change).

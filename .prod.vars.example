@@ -1,0 +1,3 @@
+# Copy to .prod.vars. The pooled address of the LIVE Neon branch, used by the migration and release scripts.
+# The website itself reads it from Cloudflare: npx wrangler@4.175.0 secret put DATABASE_URL
+DATABASE_URL=postgresql://user:password@ep-your-live-branch-pooler.region.aws.neon.tech/neondb?sslmode=require
