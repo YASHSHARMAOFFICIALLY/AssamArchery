@@ -42,6 +42,11 @@ export const problemTexts = {
     meaning: "The change is saved, but visitors still see the old text or list.",
     action: "Save any item in the Website tab again. It is also repaired every night by itself.",
   },
+  "email-failed": {
+    title: "An email could not be sent",
+    meaning: "A member did not get a link for a new password, or was not told about a decision. The rest was saved.",
+    action: `Tell the person by phone, or reset their password in the Members tab. ${TELL_DEVELOPER}`,
+  },
   "files-left": {
     title: "Files are left in the storage",
     meaning: "Files that are no longer needed could not be deleted. They may be documents of a deleted member.",

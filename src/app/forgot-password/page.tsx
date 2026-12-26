@@ -1,16 +1,17 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { ForgotPasswordForm } from "@/components/auth/ForgotPasswordForm";
 import { AuthShell } from "@/components/layout/AuthShell";
 import { PasswordResetLink } from "@/components/shared/OfficeContact";
 
 export const metadata: Metadata = { title: "Forgot password" };
 
-// Becomes a reset form once the site can send email.
 export default function ForgotPasswordPage() {
   return (
     <AuthShell title="Forgot password">
-      <p className="text-center text-sm/[24px] text-body">
-        To reset your password, email the association office from your registered email address:
+      <ForgotPasswordForm />
+      <p className="mt-6 border-t border-line pt-4 text-center text-sm/[24px] text-body">
+        No email after a few minutes? Write to the association office from your registered email address:
       </p>
       <PasswordResetLink />
       <p className="mt-6 text-center font-heading text-sm">

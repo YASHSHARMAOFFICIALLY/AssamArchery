@@ -77,7 +77,7 @@ async function findRoutes(browser) {
   const hrefs = await page.$$eval('a[href^="/"]', (links) => links.map((a) => a.getAttribute("href")));
   await page.close();
   // The home page does not link to these, so they are listed by hand.
-  return [...new Set(["/", "/forgot-password", "/register/archer", "/register/fan", ...unlinked, ...hrefs])].filter((href) => !href.includes("."));
+  return [...new Set(["/", "/forgot-password", "/reset-password", "/register/archer", "/register/fan", ...unlinked, ...hrefs])].filter((href) => !href.includes("."));
 }
 
 async function checkRoute(browser, route, width) {

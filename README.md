@@ -1,8 +1,8 @@
 # Archery Association of Assam website
 
 Public website, registration for seven roles, approval by admins and district officers, member ID cards,
-publishing of content, and tournament entries. A yearly fee through Razorpay is built and switched off. Emails are not
-built: they need a domain.
+publishing of content, and tournament entries. A yearly fee through Razorpay is built and switched off. Members get
+an email about a decision and a link when they forgot their password.
 
 New here? Start with [Set it up from nothing](#set-it-up-from-nothing). To take over the running website, read
 [Names to change](#names-to-change) and [What it costs](#what-it-costs) too.
@@ -137,8 +137,9 @@ Checked in December 2026. Prices change, so look at the pages of each company.
 | Cloudflare R2 | $0 up to 10 GB | Photos and documents. About 6 GB for 5,000 members, estimated |
 | GitHub Actions | $0 | Free for a public repository. A private one has a monthly limit of free minutes, and the hourly look at the live site uses about 720 of them |
 | Razorpay | A part of each fee | Only once the yearly fee is switched on. The percentage is on Razorpay's website |
+| Emails | $0 up to 3,000 a month | Cloudflare Email Sending, part of Workers Paid. Then $0.35 for each 1,000 |
 
-A domain and an email service are not included.
+The domain is not included.
 
 ### When there are more than a few thousand members
 
@@ -242,8 +243,9 @@ with its own server and without keys.
 Git ignores the secret files: `.dev.vars` (test `DATABASE_URL` and `TEST_DATABASE=1`), `.prod.vars`
 (live `DATABASE_URL`), and `.accounts.dev` / `.accounts.prod` (passwords made by the script).
 
-When someone emails the office about a forgotten password, confirm who they are, then open them
-in the Members tab and press Reset password. For an admin, run:
+Members and district officers get a link by email from `/forgot-password`. It works once, for one hour. If that fails,
+confirm who they are, open them in the Members tab and press Reset password. An admin gets no link by email, because
+one opened mailbox would give away every member's documents. For an admin, run:
 
 ```bash
 node --env-file=.prod.vars scripts/create-user.mjs --email person@example.com --reset-password
@@ -300,7 +302,7 @@ write its text there and call `reportProblem` where it happens.
 - If the database is down, nobody can log in, so nobody sees the tab. Errors of that time wait in the storage under
   `problems/` and are listed afterwards.
 - Errors in the browser are reported only from the account page.
-- Nobody gets a message about a new problem. That needs a domain and email first.
+- Nobody gets a message about a new problem.
 - Everything is also in the Cloudflare dashboard: Workers, `archery-association-of-assam`, Logs.
 
 `.github/workflows/live-site.yml` opens the home page, `/login` and the published lists of the live site every hour.

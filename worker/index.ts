@@ -9,6 +9,7 @@ import type { Context, Env, Routes } from "./http.ts";
 import { recordNight } from "./health.ts";
 import { healthRoutes } from "./health-routes.ts";
 import { memberRoutes } from "./member-routes.ts";
+import { passwordResetRoutes } from "./password-reset.ts";
 import { checkPayments } from "./payments.ts";
 import { paymentRoutes, receiveMessage } from "./payment-routes.ts";
 import { collectProblems, removeOldProblems, reportProblem, solvePublishing } from "./problems.ts";
@@ -21,6 +22,7 @@ import { tournamentRoutes } from "./tournament-routes.ts";
 
 const routes: Routes = {
   ...authRoutes, ...memberRoutes, ...contentRoutes, ...tournamentRoutes, ...paymentRoutes, ...healthRoutes,
+  ...passwordResetRoutes,
 };
 
 /** The payment window comes from Razorpay. Only the account page may load it. */
@@ -90,7 +92,7 @@ async function runNight(env: Env) {
   }
 }
 
-async function handleRequest(request: Request, env: Env) {
+async function handleRequest(request: Request, env: Env, background: Background) {
   const url = new URL(request.url);
   const isApi = url.pathname.startsWith("/api/");
   if (isUnencrypted(url)) {
@@ -99,13 +101,13 @@ async function handleRequest(request: Request, env: Env) {
     return Response.redirect(url.toString(), 301);
   }
   // These pages are public. They pass through here only for the https check above.
-  if (/^\/(login|register)(\/|$)/.test(url.pathname)) return env.ASSETS.fetch(request);
+  if (/^\/(login|register|reset-password)(\/|$)/.test(url.pathname)) return env.ASSETS.fetch(request);
   try {
     // Read by every visitor, so it must not touch the database or the limit per network.
     const published = await servePublic(request, url, env);
     if (published) return published;
     if (await isOverLimit(env.REQUEST_LIMIT, readNetwork(request))) return refuse(429, TOO_MANY);
-    const context = { request, url, env, sql: neon(env.DATABASE_URL) };
+    const context = { request, url, env, sql: neon(env.DATABASE_URL), background };
     return await answer(context, isApi);
   } catch (error) {
     const kind = url.pathname.startsWith("/api/payment") ? "payment-request" : "request-failed";
@@ -122,7 +124,7 @@ const worker = {
   },
 
   fetch(request: Request, env: Env, background: Background) {
-    return collectProblems(env, background, () => handleRequest(request, env));
+    return collectProblems(env, background, () => handleRequest(request, env, background));
   },
 };
 

@@ -12,6 +12,7 @@ import { checkAnswers } from "./answers.ts";
 import { contentRoutes } from "./content-routes.ts";
 import { detectType, saveWithFiles } from "./files.ts";
 import type { Bucket } from "./files.ts";
+import { describeDecision, sendLater } from "./email.ts";
 import type { Env } from "./http.ts";
 import { mergeKnown, pickReused } from "./known.ts";
 import { receiveMessage } from "./payment-routes.ts";
@@ -193,7 +194,7 @@ function callAsAdmin(route: string, body: object, rows: object[], deleted: strin
   const headers = { cookie: `__Host-session=${"x".repeat(43)}` };
   const request = new Request(url, { method: "POST", headers, body: JSON.stringify(body) });
   const routes = { ...tournamentRoutes, ...contentRoutes };
-  return routes[route]({ request, url, env, sql: sql as unknown as Sql });
+  return routes[route]({ request, url, env, sql: sql as unknown as Sql, background: { waitUntil: () => {} } });
 }
 
 test("a saved change is a success with a warning when the website cannot be updated", async (t) => {
@@ -354,9 +355,40 @@ test("messages from Razorpay are still read after the fee was switched off", asy
     const url = new URL("https://site.test/api/payment/webhook");
     const headers = { "x-razorpay-signature": signature };
     const request = new Request(url, { method: "POST", body: text, headers });
-    return receiveMessage({ request, url, env: env as Env, sql: null as unknown as Sql });
+    const background = { waitUntil: () => {} };
+    return receiveMessage({ request, url, env: env as Env, sql: null as unknown as Sql, background });
   };
   assert.equal((await send(body, { RAZORPAY_WEBHOOK_SECRET: "secret" })).status, 200);
   assert.equal((await send(body, {})).status, 503);
   assert.equal((await send("x".repeat(100_001), { RAZORPAY_WEBHOOK_SECRET: "secret" })).status, 413);
+});
+
+test("a decision email names the role, the member ID or the reason, and where to go next", () => {
+  const member = { fullName: "Rima Das", role: "team_official", memberId: "AAA-00001", reason: null } as const;
+  const approved = describeDecision("active", member).lines.join(" ");
+  assert.match(approved, /Team Official is approved.*AAA-00001.*\/login/);
+  const sentBack = describeDecision("rejected", { ...member, reason: "Photo is dark" }).lines.join(" ");
+  assert.match(sentBack, /Reason: Photo is dark.*\/register\/team-official/);
+  assert.doesNotMatch(describeDecision("suspended", member).lines.join(" "), /Reason/);
+});
+
+test("a failed email is reported by its code, without the address", async (t) => {
+  t.mock.method(console, "error", () => {});
+  t.mock.method(globalThis, "fetch", async () => Promise.reject(new Error("down")));
+  const kept: string[] = [];
+  const failure = Object.assign(new Error("rima@example.com is suppressed"), { code: "E_RECIPIENT_SUPPRESSED" });
+  const env = {
+    DATABASE_URL: "postgresql://user:secret@db.test/x",
+    EMAIL: { send: () => Promise.reject(failure) },
+    FILES: { put: async (_key: string, value: string) => void kept.push(value) },
+  } as unknown as Env;
+  const waiting: Promise<unknown>[] = [];
+  const background = { waitUntil: (work: Promise<unknown>) => void waiting.push(work) };
+  const letter = { to: "rima@example.com", name: "Rima", subject: "Hello", lines: ["Text"] };
+  sendLater(env, background, "decision", async () => letter);
+  // The report itself is added while the first one runs.
+  for (const work of waiting) await work;
+  assert.equal(kept.length, 1);
+  assert.match(kept[0], /email-failed.*E_RECIPIENT_SUPPRESSED/);
+  assert.ok(!kept[0].includes("rima@example.com"));
 });

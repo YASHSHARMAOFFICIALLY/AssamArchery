@@ -1,7 +1,9 @@
 // Tests login for every role against the test database.
 // 1. npm run dev:login        2. in a second terminal: npm run check:login
 // Takes about a minute. Wait a minute between runs, because the login limits are part of the test.
+import { createHash, randomBytes } from "node:crypto";
 import { chromium } from "playwright-core";
+import { hashPassword } from "../worker/password.ts";
 import { accounts, BASE, check, findAccount, finish, post, readCookie, sql } from "./test-helpers.mjs";
 
 const COOKIE = "__Host-session";
@@ -73,11 +75,72 @@ try {
 await sql`update sessions set expires_at = now() - interval '1 second' where user_id = (select id from users where email = ${admin.login})`;
 check("expired session is refused", (await openAccount(cookie)).status === 302);
 
+// A forgotten password. The email itself is only simulated here, so the link is made by hand.
+const forgetful = { email: `forgot-${Date.now()}@example.test`, password: "old password", newPassword: "new password" };
+const [{ id: forgetfulId }] = await sql`
+  insert into users (email, full_name, password_hash)
+  values (${forgetful.email}, 'Forgetful Test', ${await hashPassword(forgetful.password)}) returning id
+`;
+await sql`
+  insert into user_roles (user_id, role, status) values (${forgetfulId}, 'fan', 'active')
+`;
+const countLinks = async (email) => {
+  const [{ count }] = await sql`
+    select count(*)::int as count from password_resets join users on users.id = user_id where email = ${email}
+  `;
+  return count;
+};
+/** The link is saved after the answer, so it may take a moment. */
+async function waitForLink(email) {
+  for (let i = 0; i < 20 && await countLinks(email) === 0; i++) await new Promise((r) => setTimeout(r, 250));
+  return countLinks(email);
+}
+async function makeLink(age) {
+  const token = randomBytes(32).toString("base64url");
+  const hash = createHash("sha256").update(token).digest("hex");
+  await sql`
+    insert into password_resets (token_hash, user_id, expires_at)
+    values (${hash}, ${forgetfulId}, now() + ${age}::interval)
+  `;
+  return token;
+}
+const reset = (token, password) => post("/api/reset-password", { token, password });
+const asked = await post("/api/forgot-password", { email: forgetful.email });
+const askedUnknown = await post("/api/forgot-password", { email: `nobody-${Date.now()}@example.test` });
+check("an unknown email gets the same answer", asked.status === 200 && (await asked.text()) === (await askedUnknown.text()));
+check("a link is made for a member", (await waitForLink(forgetful.email)) === 1);
+await post("/api/forgot-password", { email: admin.login });
+await new Promise((resolve) => setTimeout(resolve, 2000));
+check("an admin gets no link", (await countLinks(admin.login)) === 0);
+const oldSession = readCookie(await post("/api/login", { login: forgetful.email, password: forgetful.password }));
+check("an old link is refused", (await reset(await makeLink("-1 minute"), forgetful.newPassword)).status === 400);
+check("a made-up link is refused", (await reset("x".repeat(43), forgetful.newPassword)).status === 400);
+const link = await makeLink("1 hour");
+check("a short password is refused", (await reset(link, "short")).status === 400);
+
 // The same journey in a real browser.
 const browser = await chromium.launch({ channel: "chrome", headless: true });
 const page = await browser.newPage({ viewport: { width: 1440, height: 850 } });
 const problems = [];
 page.on("pageerror", (error) => problems.push(error.message));
+await page.goto(`${BASE}/forgot-password`);
+await page.getByLabel("Email of your account").fill(forgetful.email);
+await page.getByRole("button", { name: "Send me a link" }).click();
+await page.getByText("a link is on its way").waitFor();
+if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/forgot.png` });
+await page.goto(`${BASE}/reset-password#${link}`);
+await page.getByLabel("New password").fill(forgetful.newPassword);
+if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/reset.png` });
+await page.getByRole("button", { name: "Save new password" }).click();
+await page.getByText("Your new password is saved").waitFor();
+check("a link works in the browser", true);
+check("a link works only once", (await reset(link, "another password")).status === 400);
+check("every other link ends too", (await countLinks(forgetful.email)) === 0);
+check("the old session is closed", (await openAccount(oldSession)).status === 302);
+const oldTry = await post("/api/login", { login: forgetful.email, password: forgetful.password });
+const newTry = await post("/api/login", { login: forgetful.email, password: forgetful.newPassword });
+check("only the new password works", oldTry.status === 401 && newTry.status === 200, `${oldTry.status} ${newTry.status}`);
+await sql`delete from users where id = ${forgetfulId}`;
 const coach = findAccount("coach");
 await page.goto(`${BASE}/login`);
 await page.getByLabel("Email / Username").fill(coach.login);

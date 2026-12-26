@@ -18,7 +18,8 @@ arrives, and where nothing is published, pages show what is in `src/data`.
 | `/[slug]` | pages listed in `publishedPages`; "Coming soon" until something is published; other addresses return 404 |
 | `/registered-archers`, `/coaches`, `/technical-officials` | `/api/public-members`, a file in R2 rewritten after each approval. People under 18 are left out |
 | `/login` | static page; the worker only moves `http` visitors to `https`. The form calls `/api/login` |
-| `/forgot-password` | static page with the office email |
+| `/forgot-password` | static page; the form calls `/api/forgot-password`, which emails a link |
+| `/reset-password` | static page, opened from that email; the form calls `/api/reset-password` |
 | `/register` | static page, moved to `https` like `/login`; the form calls `/api/register` |
 | `/account` | static page; the worker sends signed-out visitors to `/login`. Data is loaded in the browser |
 | `/privacy-policy`, `/terms`, `/fees`, `/refund-policy` | `privacy.ts`, `terms.ts` and `fees.ts` in `src/data` |

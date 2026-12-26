@@ -431,6 +431,7 @@ export async function resetPassword(sql: Sql, userId: string) {
         returning id`,
     sql`delete from sessions where user_id = ${userId}
           and not exists (select 1 from user_roles where user_id = ${userId} and role = 'admin')`,
+    sql`delete from password_resets where user_id = ${userId}`,
   ]);
   return rows.length > 0 ? password : null;
 }
@@ -441,6 +442,7 @@ export async function changePassword(sql: Sql, userId: string, password: string,
   await sql.transaction([
     sql`update users set password_hash = ${passwordHash} where id = ${userId}`,
     sql`delete from sessions where user_id = ${userId} and token_hash <> ${keepTokenHash}`,
+    sql`delete from password_resets where user_id = ${userId}`,
   ]);
 }
 

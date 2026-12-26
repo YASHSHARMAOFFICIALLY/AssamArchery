@@ -1,5 +1,7 @@
+import type { EmailService } from "./email.ts";
 import type { Bucket } from "./files.ts";
 import { reportProblem } from "./problems.ts";
+import type { Background } from "./problems.ts";
 import { readSession } from "./session.ts";
 import type { SessionUser, Sql } from "./session.ts";
 
@@ -11,6 +13,7 @@ export type Env = {
   DATABASE_URL: string;
   ASSETS: { fetch(request: Request): Promise<Response> };
   FILES: Bucket;
+  EMAIL: EmailService;
   REQUEST_LIMIT: RateLimiter;
   LOGIN_LIMIT_BY_NETWORK: RateLimiter;
   LOGIN_LIMIT_BY_ACCOUNT: RateLimiter;
@@ -22,7 +25,7 @@ export type Env = {
   RAZORPAY_URL?: string;
 };
 
-export type Context = { request: Request; url: URL; env: Env; sql: Sql };
+export type Context = { request: Request; url: URL; env: Env; sql: Sql; background: Background };
 export type Handler = (context: Context) => Promise<Response>;
 export type Routes = Record<string, Handler>;
 

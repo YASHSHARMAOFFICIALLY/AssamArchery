@@ -17,6 +17,7 @@ import {
   findRejectedFiles, listDistrictAccounts, listMembers, registerAccount, resetPassword,
 } from "./members.ts";
 import type { Application, Decision, MemberFilter } from "./members.ts";
+import { sendDecision } from "./email.ts";
 import { countOpenProblems } from "./problems.ts";
 import { hasPayments } from "./razorpay.ts";
 import {
@@ -311,7 +312,7 @@ const decisionWords: Record<Decision, string> = {
 const NOT_DECIDED = "Not saved. This was already decided, changed meanwhile, or is not yours to decide. "
   + "Please close this person and open them again.";
 
-const decideMember = forUsers(canManageMembers, async ({ request, env, sql }, user) => {
+const decideMember = forUsers(canManageMembers, async ({ request, env, sql, background }, user) => {
   const { id, decision, reason, version } = await readFields(request);
   const isDecision = decision === "active" || decision === "rejected" || decision === "suspended";
   if (!isId(id) || !isDecision) return refuse(400, "Request not understood.");
@@ -324,6 +325,7 @@ const decideMember = forUsers(canManageMembers, async ({ request, env, sql }, us
     // District logins are decided here too, but they are not members.
     const subject = member ? describe(member as NamedMember) : "District login";
     await recordActivity(sql, user, decisionWords[decision as Decision], subject, id);
+    sendDecision(sql, env, background, id, decision);
   }
   // Also after a refusal: an earlier try may have saved the decision but failed to publish it.
   const warning = await publishPeople(sql, env);
