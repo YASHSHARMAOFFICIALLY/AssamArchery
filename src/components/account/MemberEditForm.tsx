@@ -11,7 +11,7 @@ import { postForm } from "@/lib/api";
 import { isFile, isShown, registrationForms } from "@/lib/registration";
 import type { Field, PublicRole } from "@/lib/registration";
 
-type MemberEditFormProps = { member: Member; onSaved: () => void; onCancel: () => void };
+type MemberEditFormProps = { member: Member; onSaved: (warning?: string) => void; onCancel: () => void };
 
 /** Lets an admin correct every answer and replace every document of one registration. */
 export function MemberEditForm({ member: latest, onSaved, onCancel }: MemberEditFormProps) {
@@ -30,13 +30,20 @@ export function MemberEditForm({ member: latest, onSaved, onCancel }: MemberEdit
     const form = event.currentTarget;
     setIsSaving(true);
     const { answers, files, problem } = await readRegistration(form, role);
-    // Lets the server refuse if someone else changed the answers since this form was opened.
     const removedFiles = new FormData(form).getAll(REMOVED_FILES);
-    const data = { ...answers, removedFiles, id: member.id, seenDetails: JSON.stringify(member.details) };
-    const result = problem ? { error: problem } : await postForm("/api/member", data, files);
+    // Lets the server refuse if someone else changed the person since this form was opened.
+    const seen = {
+      seenDetails: JSON.stringify(member.details),
+      seenName: member.fullName,
+      seenEmail: member.email,
+    };
+    const data = { ...answers, ...seen, removedFiles, id: member.id };
+    const { error: refusal, warning } = problem
+      ? { error: problem }
+      : await postForm("/api/member", data, files);
     setIsSaving(false);
-    setError(result.error ?? "");
-    if (!result.error) onSaved();
+    setError(refusal ?? "");
+    if (!refusal) onSaved(warning);
   }
 
   // A saved file only has to be known to exist, so that no new one is demanded.

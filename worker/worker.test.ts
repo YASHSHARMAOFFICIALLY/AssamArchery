@@ -8,8 +8,13 @@ import { districts, isMinor, isShown, listFields } from "../src/lib/registration
 import { publicRoles, roleLabels } from "../src/lib/roles.ts";
 import { hashPassword, verifyPassword } from "./password.ts";
 import { checkAnswers } from "./answers.ts";
-import { detectType } from "./files.ts";
+import { detectType, saveWithFiles } from "./files.ts";
+import type { Bucket } from "./files.ts";
+import type { Env } from "./http.ts";
+import { mergeKnown, pickReused } from "./known.ts";
 import { readAccount, readCredentials, readNetwork, readRole } from "./request.ts";
+import type { Sql } from "./session.ts";
+import { tournamentRoutes } from "./tournament-routes.ts";
 
 const loginRequest = (body: string) => new Request("https://site.test", { method: "POST", body });
 const requestFrom = (ip: string) => new Request("https://site.test", { headers: { "cf-connecting-ip": ip } });
@@ -164,4 +169,57 @@ test("archers are grouped by category and gender", () => {
   const man = { category: "Recurve", gender: "Male" };
   const woman = { category: "Recurve", gender: "Female" };
   assert.deepEqual(groupByEvent([woman, man, man]), [["Recurve Men", [man, man]], ["Recurve Women", [woman]]]);
+});
+
+/** Calls a route as an admin. "rows" is the answer of the database to every question but the login. */
+function callAsAdmin(route: string, body: object, rows: object[]) {
+  const admin = { id: "a", full_name: "Admin", roles: ["admin"], district_id: null };
+  const sql = async (parts: TemplateStringsArray) => (parts.join().includes("from sessions") ? [admin] : rows);
+  const brokenStorage = { get: () => Promise.reject(new Error("storage is down")) };
+  const env = { DATABASE_URL: "x", FILES: brokenStorage } as unknown as Env;
+  const url = new URL("https://site.test/api");
+  const headers = { cookie: `__Host-session=${"x".repeat(43)}` };
+  const request = new Request(url, { method: "POST", headers, body: JSON.stringify(body) });
+  return tournamentRoutes[route]({ request, url, env, sql: sql as unknown as Sql });
+}
+
+test("a saved change is a success with a warning when the website cannot be updated", async (t) => {
+  t.mock.method(console, "error", () => {});
+  const id = "00000000-0000-4000-8000-000000000000";
+  const saved = await callAsAdmin("POST /api/results/public", { tournamentId: id, isPublic: true }, [{ name: "Cup" }]);
+  assert.equal(saved.status, 200);
+  assert.match((await saved.json()).warning, /^Saved, but/);
+  const refused = await callAsAdmin("POST /api/tournaments/delete", { id }, []);
+  assert.equal(refused.status, 409);
+});
+
+test("documents are deleted only when it is known that no record uses them", async (t) => {
+  t.mock.method(console, "error", () => {});
+  const added = { photo: { key: "new", type: "image/png" } };
+  const replaced = { photo: { key: "old", type: "image/png" } };
+  async function listDeleted(save: () => Promise<boolean>) {
+    const deleted: string[] = [];
+    const bucket = { delete: async (keys: string[]) => void deleted.push(...keys) } as unknown as Bucket;
+    await saveWithFiles(bucket, { added, replaced }, save).catch(() => {});
+    return deleted.join();
+  }
+  assert.equal(await listDeleted(async () => true), "old");
+  assert.equal(await listDeleted(async () => false), "new");
+  assert.equal(await listDeleted(() => Promise.reject(Object.assign(new Error(), { code: "23505" }))), "new");
+  assert.equal(await listDeleted(() => Promise.reject(new Error("connection lost"))), "");
+});
+
+test("a new role reuses the first known answer, and identity papers from one record only", () => {
+  const record = (id: string, details: object, names: string[]) => ({
+    id, role: "x", status: "active", rejectReason: null, filesVersion: "v", details: { ...details },
+    files: Object.fromEntries(names.map((name) => [name, { key: `${id}-${name}`, type: "image/png" }])),
+  });
+  const newest = record("new", { identityType: "Passport", phone: "1" }, ["identityFront"]);
+  const oldest = record("old", { identityType: "Voter ID card", phone: "2", dob: "2000-01-31" }, ["identityBack", "photo"]);
+  const { answers, files } = mergeKnown(listFields("archer"), [newest, oldest]);
+  assert.deepEqual([answers.phone, answers.dob, answers.identityType], ["1", "2000-01-31", "Passport"]);
+  assert.equal(files.identityFront.key, "new-identityFront");
+  assert.ok(!("identityBack" in files), "the back of another document");
+  assert.deepEqual(pickReused(files, ["photo", "password"]), { photo: { key: "old-photo", type: "image/png" } });
+  assert.deepEqual(pickReused(files, "photo"), {});
 });

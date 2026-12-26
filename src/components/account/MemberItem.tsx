@@ -53,7 +53,7 @@ function Application({ row, isAdmin, onDecided, onClose }: ApplicationProps) {
       setError(result.error);
       return;
     }
-    onDecided(success);
+    onDecided(result.warning ?? success);
     onClose();
   }
 
@@ -64,9 +64,9 @@ function Application({ row, isAdmin, onDecided, onClose }: ApplicationProps) {
     return send("/api/member/delete", { id: row.id }, `${row.fullName} was deleted.`);
   };
 
-  function handleSaved() {
+  function handleSaved(warning?: string) {
     setIsEditing(false);
-    onDecided(`The details of ${row.fullName} were changed.`);
+    onDecided(warning ?? `The details of ${row.fullName} were changed.`);
   }
 
   async function resetPassword() {
@@ -87,6 +87,13 @@ function Application({ row, isAdmin, onDecided, onClose }: ApplicationProps) {
             <CardDownloads member={member} />
           </div>
           <MemberDetails member={member} />
+          {row.role === "escort_attendant" && (
+            <p className="mt-3 text-sm text-ink">
+              {member.archerName
+                ? `This member ID belongs to the archer ${member.archerName}.`
+                : "No approved archer has this member ID."}
+            </p>
+          )}
           {member.rejectReason && <p className="mt-3 text-sm text-body">Reason given: {member.rejectReason}</p>}
           <div className="mt-4 flex flex-wrap gap-2">
             <MemberDecisions key={row.status} row={row} isSaving={isSaving} onDecide={decide} />

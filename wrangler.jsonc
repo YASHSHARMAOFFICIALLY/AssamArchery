@@ -2,6 +2,9 @@
   // Public pages are plain files and never run code. The worker handles login only.
   "name": "archery-association-of-assam",
   "main": "worker/index.ts",
+  // The live site is on workers.dev until there is a domain. Older versions get no address of their own.
+  "workers_dev": true,
+  "preview_urls": false,
   "compatibility_date": "2026-12-01",
   "compatibility_flags": ["nodejs_compat"],
   "assets": {

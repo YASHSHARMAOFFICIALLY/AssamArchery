@@ -27,7 +27,7 @@ function ResultRow({ place, score, fullName, district }: PublicResult) {
         {medal && <span className="ml-2 font-medium text-primary">{medal}</span>}
       </td>
       <td className="p-3">
-        <span className="block font-medium wrap-anywhere text-ink">{fullName ?? "Archer under 18"}</span>
+        <span className="block font-medium wrap-anywhere text-ink">{fullName ?? "Name not shown"}</span>
         {district}
       </td>
       <td className="p-3 text-right font-semibold text-ink tabular-nums">{score ?? "-"}</td>

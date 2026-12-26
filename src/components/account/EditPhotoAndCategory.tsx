@@ -10,7 +10,7 @@ import { postForm } from "@/lib/api";
 import { listOwnEditableFields, MAX_FILE_MEGABYTES } from "@/lib/registration";
 import { shrinkImage } from "@/lib/shrink-image";
 
-type EditPhotoAndCategoryProps = { member: Member; onSaved: () => void; onClose: () => void };
+type EditPhotoAndCategoryProps = { member: Member; onSaved: (warning?: string) => void; onClose: () => void };
 
 /** The two things an archer may change without asking the association. */
 export function EditPhotoAndCategory({ member, onSaved, onClose }: EditPhotoAndCategoryProps) {
@@ -34,7 +34,7 @@ export function EditPhotoAndCategory({ member, onSaved, onClose }: EditPhotoAndC
       setError(result.error);
       return;
     }
-    onSaved();
+    onSaved("warning" in result ? result.warning : undefined);
     form.closest("dialog")?.close();
   }
 

@@ -123,6 +123,7 @@ function matchMembers(sql: Sql, user: SessionUser, filter: MemberFilter) {
   `;
 }
 
+/** Gives the last page when "page" is past the end, for example after the only person on it was approved. */
 export async function listMembers(sql: Sql, user: SessionUser, filter: MemberFilter, page: number) {
   const rows = await sql`
     select user_roles.id, users.full_name as "fullName", users.email, user_roles.role, user_roles.status,
@@ -141,7 +142,12 @@ export async function listMembers(sql: Sql, user: SessionUser, filter: MemberFil
     order by user_roles.created_at desc, user_roles.id
     limit ${PAGE_SIZE} offset ${(page - 1) * PAGE_SIZE}
   `;
-  return { members: rows, total: rows[0]?.total ?? 0, pageSize: PAGE_SIZE };
+  if (rows.length === 0 && page > 1) {
+    const [{ total }] = await sql`select count(*)::int as total ${matchMembers(sql, user, filter)}`;
+    const lastPage = Math.max(1, Math.ceil(total / PAGE_SIZE));
+    return listMembers(sql, user, filter, Math.min(lastPage, page - 1));
+  }
+  return { members: rows, total: rows[0]?.total ?? 0, page, pageSize: PAGE_SIZE };
 }
 
 /** How many people each role has, and how many wait for approval. */
@@ -194,8 +200,10 @@ export async function findMember(sql: Sql, user: SessionUser, id: string) {
       user_roles.role, user_roles.status, user_roles.member_id as "memberId", user_roles.details,
       user_roles.files, left(md5(user_roles.files::text), 8) as "filesVersion", user_roles.reject_reason as "rejectReason", user_roles.created_at as "createdAt",
       user_roles.member_since as "memberSince", district_associations.name as district,
-      -- Only after approval, so nobody can look up names by typing member numbers into the form.
-      case when user_roles.role = 'escort_attendant' and user_roles.status = 'active' then (
+      -- Applicants see it only after approval, so nobody can look up names by typing member numbers into
+      -- the form. Whoever approves the escort has to see it before.
+      case when user_roles.role = 'escort_attendant'
+        and (user_roles.status = 'active' or (${isAllowed} and user_roles.user_id <> ${user.id})) then (
         select archers.full_name from user_roles archer_roles
         join users archers on archers.id = archer_roles.user_id
         where archer_roles.role = 'archer' and archer_roles.status = 'active'
@@ -231,7 +239,7 @@ export type MemberChange = {
   answers: Answers;
   files: StoredFiles;
   /** What the admin saw before this change. */
-  seen: { details: Answers; files: StoredFiles };
+  seen: { fullName: string; email: string; details: Answers; files: StoredFiles };
 };
 
 /**
@@ -250,6 +258,10 @@ export async function changeMember(sql: Sql, user: SessionUser, change: MemberCh
       where id = ${id} and files = ${JSON.stringify(seen.files)}::jsonb
         and details = ${JSON.stringify(seen.details)}::jsonb
         and role = any(${publicRoleList}::text[])
+        and exists (
+          select 1 from users
+          where users.id = user_id and full_name = ${seen.fullName} and email = ${seen.email}
+        )
         and (user_id = ${user.id} or not exists (
           select 1 from user_roles other where other.user_id = user_roles.user_id and other.role = 'admin'
         ))
@@ -291,28 +303,37 @@ type LeavingMember = {
 /**
  * Deletes one registration, and the account too when it was the only one. The activity list keeps
  * what was done, but no longer the name.
- * Returns false for a person who is entered in a tournament, so no entry list loses them silently.
+ * Returns the files that are no longer needed, or null for a person who is entered in a tournament, so no
+ * entry list loses them silently.
  */
-export async function deleteMember(sql: Sql, { id, userId, memberId, names }: LeavingMember) {
+export async function deleteMember(
+  sql: Sql, { id, userId, memberId, names }: LeavingMember,
+): Promise<StoredFiles | null> {
   const [rows] = await sql.transaction([
     sql`
       delete from user_roles
       where id = ${id} and role = any(${publicRoleList}::text[])
         and not exists (select 1 from entries where user_role_id = ${id})
-      returning id
+      returning files
     `,
     sql`
       delete from users
       where id = ${userId} and not exists (select 1 from user_roles where user_id = ${userId})
     `,
-    // The number finds older entries too, from before a name was corrected.
+    // A line about the person goes with the role whose number it shows, or with the account.
+    // Lines from before file 009 have no id. Only those are found by their name.
     sql`
-      update activity set subject = ${memberId ?? "Deleted person"}
+      update activity set subject = ${memberId ?? "Deleted person"}, subject_id = null
       where not exists (select 1 from user_roles where id = ${id})
-        and (subject = any(${names}::text[]) or subject like '%, ' || ${memberId}::text)
+        and (
+          subject_id = ${id}
+          or (subject_id = ${userId} and not exists (select 1 from users where id = ${userId}))
+          or ((subject_id is null or subject_id = ${userId}) and subject like '%, ' || ${memberId}::text)
+          or (subject_id is null and subject = any(${names}::text[]))
+        )
     `,
   ]);
-  return rows.length > 0;
+  return rows[0]?.files ?? null;
 }
 
 const ALLOWED_FROM: Record<Decision, string[]> = {

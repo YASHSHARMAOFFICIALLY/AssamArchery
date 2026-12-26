@@ -6,7 +6,7 @@ export type PublicResult = {
   category: string | null;
   gender: string | null;
   district: string | null;
-  /** Missing for people under 18. */
+  /** Missing for people under 18, and for those who are not approved now. */
   fullName: string | null;
 };
 

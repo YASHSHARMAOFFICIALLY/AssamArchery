@@ -148,6 +148,8 @@ async function checkWidths(browser) {
 async function checkSitemap() {
   const robots = await fetch(`${BASE}/robots.txt`).then((r) => r.text());
   check("robots.txt keeps accounts out and names the sitemap", /Disallow: \/account[^]*Sitemap: .*\/sitemap\.xml/.test(robots), robots);
+  const isDataOpen = ["content$", "public-members$", "results$", "files/"].every((path) => robots.includes(`Allow: /api/${path}`));
+  check("robots.txt lets Google read the published content", isDataOpen, robots);
   const sitemap = await fetch(`${BASE}/sitemap.xml`).then((r) => r.text());
   const paths = [...sitemap.matchAll(/<loc>(.*?)<\/loc>/g)].map(([, address]) => new URL(address).pathname);
   check("the sitemap lists the public pages", paths.length > 25 && paths.includes("/privacy-policy"), paths.length);

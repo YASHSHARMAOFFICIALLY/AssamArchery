@@ -99,13 +99,13 @@ export function DistrictsPanel() {
                 subject={`of ${account.fullName}`}
                 onConfirm={() => resetPassword(account)}
               />
-              <ActionButton
-                look="danger"
-                aria-label={`${account.status === "active" ? "Suspend" : "Activate again"} ${account.fullName}`}
-                onClick={() => changeStatus(account)}
-              >
-                {account.status === "active" ? "Suspend" : "Activate again"}
-              </ActionButton>
+              <ConfirmButton
+                key={account.status}
+                label={account.status === "active" ? "Suspend" : "Activate again"}
+                confirmLabel={account.status === "active" ? "Yes, suspend" : "Yes, activate"}
+                subject={account.fullName}
+                onConfirm={() => changeStatus(account)}
+              />
             </div>
           </li>
         ))}

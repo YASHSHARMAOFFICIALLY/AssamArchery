@@ -4,10 +4,12 @@ import { listActivity, recordActivity } from "./activity.ts";
 import { checkAnswers } from "./answers.ts";
 import { isOverAttempts } from "./attempts.ts";
 import { publishMembers } from "./content.ts";
-import { checkFiles, deleteFiles, keepFiles, listDropped, readStored, sendFile, storeFiles } from "./files.ts";
+import {
+  checkFiles, deleteFiles, keepFiles, listDropped, readStored, saveWithFiles, sendFile, storeFiles,
+} from "./files.ts";
 import type { Bucket, StoredFiles } from "./files.ts";
-import { anyone, forUsers, isAdmin, LOCKED, refuse, reply } from "./http.ts";
-import type { Handler, Routes } from "./http.ts";
+import { anyone, forUsers, isAdmin, LOCKED, refuse, reply, replySaved, tryPublish } from "./http.ts";
+import type { Env, Handler, Routes } from "./http.ts";
 import { listOwnRecords, mergeKnown, pickReused } from "./known.ts";
 import {
   addRole, canManageMembers, changeMember, changeOwnArcher, countMembers, createDistrictAccount, decide, deleteMember, exportMembers, findMember,
@@ -25,6 +27,8 @@ import type { Role } from "../src/lib/roles.ts";
 
 // Per network, every 15 minutes. A club may register many people from one place.
 const MAX_REGISTRATIONS = 20;
+// Per person, every 15 minutes. Each change writes files and the public lists again.
+const MAX_OWN_CHANGES = 10;
 const statuses = ["latest", "pending", "active", "rejected", "suspended"];
 
 type ApplicationForm = { role: PublicRole; data: Record<string, unknown>; form: FormData };
@@ -92,13 +96,10 @@ const register: Handler = async ({ request, env, sql }) => {
   const replacedFiles = await findRejectedFiles(sql, applicant, role);
   const files = await storeFiles(env.FILES, "members", checked.files);
   const application: Application = { role, answers: checked.answers, files };
-  let isSaved = false;
-  try {
-    if (account) isSaved = await registerAccount(sql, account, application);
-    else if (user) isSaved = await addRole(sql, user.id, application);
-  } finally {
-    await deleteFiles(env.FILES, isSaved ? replacedFiles : files);
-  }
+  const isSaved = await saveWithFiles(env.FILES, { added: files, replaced: replacedFiles }, async () => {
+    if (account) return registerAccount(sql, account, application);
+    return user ? addRole(sql, user.id, application) : false;
+  });
   if (user && !isSaved) return refuse(409, "You already have this role, or it is waiting for approval.");
   // The same answer for new and known emails, so nobody can find out who has an account.
   return reply(200, { ok: true });
@@ -152,8 +153,8 @@ const showMember = forUsers(anyone, async ({ url, sql }, user) => {
 const CHANGED_MEANWHILE = "Someone else just changed this person, or they are an admin. Please open them again.";
 
 /** Public lists and results both show names, and both leave out people under 18. */
-async function publishPeople(sql: Sql, bucket: Bucket) {
-  await Promise.all([publishMembers(sql, bucket), publishResults(sql, bucket)]);
+function publishPeople(sql: Sql, env: Env) {
+  return tryPublish(env, publishMembers(sql, env.FILES), publishResults(sql, env.FILES));
 }
 
 type NamedMember = { fullName: string; role: Role; memberId: string | null };
@@ -173,7 +174,10 @@ const editMember = forUsers(isAdmin, async ({ request, env, sql }, user) => {
   const role = readRole(member?.role);
   if (!isId(id) || !member || !role) return refuse(404, "Not found.");
 
-  if (body.data.seenDetails !== JSON.stringify(member.details)) return refuse(409, CHANGED_MEANWHILE);
+  const { seenDetails, seenName, seenEmail } = body.data;
+  const isUnchanged = seenDetails === JSON.stringify(member.details)
+    && seenName === member.fullName && seenEmail === member.email;
+  if (!isUnchanged) return refuse(409, CHANGED_MEANWHILE);
 
   const fullName = readName(body.data.fullName);
   const email = readEmail(body.data.email);
@@ -192,26 +196,26 @@ const editMember = forUsers(isAdmin, async ({ request, env, sql }, user) => {
   const files = { ...keepFiles(fields, applying, added, body.data.removedFiles), ...added };
   const { consentAt } = member.details;
 
+  const change = {
+    id,
+    fullName,
+    email,
+    answers: consentAt ? { ...answers, consentAt } : answers,
+    files,
+    seen: { fullName: member.fullName, email: member.email, details: member.details, files: existing },
+  };
   let isSaved = false;
   try {
-    isSaved = await changeMember(sql, user, {
-      id,
-      fullName,
-      email,
-      answers: consentAt ? { ...answers, consentAt } : answers,
-      files,
-      seen: { details: member.details, files: existing },
-    });
+    const fileChange = { added, replaced: listDropped(existing, files) };
+    isSaved = await saveWithFiles(env.FILES, fileChange, () => changeMember(sql, user, change));
   } catch (error) {
     if (isEmailTaken(error)) return refuse(409, "Another account already uses this email.");
     throw error;
-  } finally {
-    await deleteFiles(env.FILES, isSaved ? listDropped(existing, files) : added);
   }
   if (!isSaved) return refuse(409, CHANGED_MEANWHILE);
-  await recordActivity(sql, user, "Changed member details", describe({ fullName, role, memberId: member.memberId }));
-  await publishPeople(sql, env.FILES);
-  return reply(200, { ok: true });
+  const subject = describe({ fullName, role, memberId: member.memberId });
+  await recordActivity(sql, user, "Changed member details", subject, id);
+  return replySaved(await publishPeople(sql, env));
 });
 
 /** Archers change their own photo and category without a new approval. */
@@ -222,6 +226,9 @@ const editOwn = forUsers(anyone, async ({ request, env, sql }, user) => {
   const member = isId(id) ? await findMember(sql, user, id) : null;
   const isOwnArcher = member?.userId === user.id && member.role === "archer" && member.status === "active";
   if (!isId(id) || !member || !isOwnArcher) return refuse(404, "Not found.");
+  if (await isOverAttempts(sql, `own change ${user.id}`, MAX_OWN_CHANGES)) {
+    return refuse(429, "Too many changes. Please wait 15 minutes and try again.");
+  }
 
   const fields = listOwnEditableFields();
   const answers = checkAnswers(fields, body.data);
@@ -233,22 +240,19 @@ const editOwn = forUsers(anyone, async ({ request, env, sql }, user) => {
   const added = await storeFiles(env.FILES, "members", checked);
   const files = { ...existing, ...added };
   const category = String(answers.playingCategory);
-  let isSaved = false;
-  try {
-    isSaved = await changeOwnArcher(sql, user, { id, category, files, seenFiles: existing });
-  } finally {
-    await deleteFiles(env.FILES, isSaved ? listDropped(existing, files) : added);
-  }
+  const fileChange = { added, replaced: listDropped(existing, files) };
+  const isSaved = await saveWithFiles(env.FILES, fileChange, () => {
+    return changeOwnArcher(sql, user, { id, category, files, seenFiles: existing });
+  });
   if (!isSaved) return refuse(409, "Your details were changed meanwhile. Please refresh the page and try again.");
   const changes = [
     added.photo && "Changed own photo",
     category !== member.details.playingCategory && `Changed own category to ${category}`,
   ];
   for (const change of changes.filter(Boolean)) {
-    await recordActivity(sql, user, String(change), describe(member as NamedMember));
+    await recordActivity(sql, user, String(change), describe(member as NamedMember), id);
   }
-  await publishMembers(sql, env.FILES);
-  return reply(200, { ok: true });
+  return replySaved(await tryPublish(env, publishMembers(sql, env.FILES)));
 });
 
 const removeMember = forUsers(isAdmin, async ({ request, env, sql }, user) => {
@@ -256,21 +260,17 @@ const removeMember = forUsers(isAdmin, async ({ request, env, sql }, user) => {
   const member = isId(id) ? await findMember(sql, user, id) : null;
   if (!isId(id) || !member) {
     // An earlier try may have deleted the person but failed to publish it.
-    await publishMembers(sql, env.FILES);
+    await tryPublish(env, publishMembers(sql, env.FILES));
     return refuse(404, "Not found.");
   }
   // How the activity list names this person, before and after they got a number.
   const names = [describe(member as NamedMember), describe({ ...(member as NamedMember), memberId: null })];
-  const isDeleted = await deleteMember(sql, { id, userId: member.userId, memberId: member.memberId, names });
-  if (!isDeleted) return refuse(409, "This person is entered in a tournament. Remove the entry first.");
+  const files = await deleteMember(sql, { id, userId: member.userId, memberId: member.memberId, names });
+  if (!files) return refuse(409, "This person is entered in a tournament. Remove the entry first.");
   // The name is left out: the person's details are meant to be gone.
   await recordActivity(sql, user, "Deleted registration", member.memberId ?? roleLabels[member.role as Role]);
-  try {
-    await publishMembers(sql, env.FILES);
-  } finally {
-    await deleteFiles(env.FILES, member.files);
-  }
-  return reply(200, { ok: true });
+  await deleteFiles(env.FILES, files);
+  return replySaved(await tryPublish(env, publishMembers(sql, env.FILES)));
 });
 
 const showMemberFile = forUsers(anyone, async ({ url, env, sql }, user) => {
@@ -300,26 +300,25 @@ const decideMember = forUsers(canManageMembers, async ({ request, env, sql }, us
     const member = await findMember(sql, user, id);
     // District logins are decided here too, but they are not members.
     const subject = member ? describe(member as NamedMember) : "District login";
-    await recordActivity(sql, user, decisionWords[decision as Decision], subject);
+    await recordActivity(sql, user, decisionWords[decision as Decision], subject, id);
   }
   // Also after a refusal: an earlier try may have saved the decision but failed to publish it.
-  await publishPeople(sql, env.FILES);
+  const warning = await publishPeople(sql, env);
   if (!isDecided) return refuse(409, "This was already decided, or it is not yours to decide.");
-  return reply(200, { ok: true });
+  return replySaved(warning);
 });
 
 const giveNewPassword = forUsers(isAdmin, async ({ request, sql }, user) => {
   const { userId } = await readFields(request);
   const password = isId(userId) ? await resetPassword(sql, userId) : null;
   if (!password) return refuse(400, "The password of this account cannot be reset here.");
-  // With the member number, so that deleting the person also finds this line.
   const [person] = await sql`
     select concat_ws(', ', full_name, (
       select min(member_id) from user_roles where user_id = users.id
     )) as subject
     from users where id = ${String(userId)}
   `;
-  await recordActivity(sql, user, "Reset password", person.subject);
+  await recordActivity(sql, user, "Reset password", person.subject, String(userId));
   return reply(200, { password });
 });
 

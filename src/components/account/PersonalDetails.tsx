@@ -73,8 +73,8 @@ export function PersonalDetails({ member, onChanged }: PersonalDetailsProps) {
   const [message, setMessage] = useState("");
   const canEdit = member.role === "archer" && member.status === "active";
 
-  function handleSaved() {
-    setMessage("Your changes are saved.");
+  function handleSaved(warning?: string) {
+    setMessage(warning ?? "Your changes are saved.");
     onChanged();
   }
 

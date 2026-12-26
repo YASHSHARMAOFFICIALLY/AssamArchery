@@ -91,17 +91,17 @@ export function ContentPanel() {
     const removedFiles = entries.getAll(REMOVED_FILES);
     // The version lets the server refuse if someone else changed the item since it was opened.
     const data = { ...Object.fromEntries(entries), removedFiles, kind, id: editing?.id, version: editing?.version };
-    const { error } = await postForm("/api/content/items", data, files);
+    const { error, warning } = await postForm("/api/content/items", data, files);
     setIsSaving(false);
-    showResult(error, "Published. The website shows it within a minute.");
+    showResult(error, warning ?? "Published. The website shows it within a minute.");
     if (error) return;
     setEditing(null);
     setFormVersion((current) => current + 1);
   }
 
   async function handleDelete(item: ContentItem) {
-    const { error } = await postJson("/api/content/delete", { id: item.id });
-    showResult(error, "Deleted. It leaves the website within a minute.");
+    const { error, warning } = await postJson("/api/content/delete", { id: item.id });
+    showResult(error, warning ?? "Deleted. It leaves the website within a minute.");
     if (!error && editing?.id === item.id) setEditing(null);
   }
 

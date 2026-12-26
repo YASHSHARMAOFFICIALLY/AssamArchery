@@ -33,7 +33,7 @@ function TournamentForm({ tournament, onDone }: TournamentFormProps) {
     const result = await postJson("/api/tournaments", answers);
     setIsSaving(false);
     if (result.error) setError(result.error);
-    else onDone("Saved. It is also shown in the calendar on the website.");
+    else onDone(result.warning ?? "Saved. It is also shown in the calendar on the website.");
   }
 
   return (
@@ -79,9 +79,9 @@ export function TournamentsPanel({ isAdmin }: { isAdmin: boolean }) {
   }
 
   async function deleteTournament(id: string) {
-    const { error } = await postJson("/api/tournaments/delete", { id });
+    const { error, warning } = await postJson("/api/tournaments/delete", { id });
     if (error) setMessage({ text: error, isError: true });
-    else handleDone("Deleted.");
+    else handleDone(warning ?? "Deleted.");
   }
 
   if (openId) {

@@ -11,7 +11,13 @@ import { listCategories } from "@/lib/registration";
 import type { PublicRole } from "@/lib/registration";
 import { publicRoles, roleLabels } from "@/lib/roles";
 
-type MemberList = { members: MemberRow[]; total: number; pageSize: number };
+type MemberList = {
+  members: MemberRow[];
+  total: number;
+  /** The page that was sent. It is an earlier one when the list has become shorter. */
+  page: number;
+  pageSize: number;
+};
 
 const lists = [
   { name: "latest", label: "Latest" },
@@ -136,16 +142,16 @@ export function MembersPanel({ isAdmin, firstRole }: MembersPanelProps) {
               <MemberItem key={row.id} row={row} isAdmin={isAdmin} onDecided={handleDecided} />
             ))}
           </ul>
-          {(pages > 1 || filter.page > 1) && (
+          {pages > 1 && (
             <div className="mt-4 flex items-center gap-3 text-sm text-body">
-              <ActionButton look="plain" disabled={filter.page <= 1} onClick={() => change({ page: filter.page - 1 })}>
+              <ActionButton look="plain" disabled={list.page <= 1} onClick={() => change({ page: list.page - 1 })}>
                 Previous
               </ActionButton>
-              Page {filter.page} of {pages}
+              Page {list.page} of {pages}
               <ActionButton
                 look="plain"
-                disabled={filter.page >= pages}
-                onClick={() => change({ page: filter.page + 1 })}
+                disabled={list.page >= pages}
+                onClick={() => change({ page: list.page + 1 })}
               >
                 Next
               </ActionButton>

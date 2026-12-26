@@ -35,5 +35,6 @@ kill $server
 # Before the upload: new code may need the new tables, and old code ignores them.
 node --env-file=.prod.vars scripts/migrate.mjs
 npm run deploy
+node --env-file=.prod.vars scripts/fill-entries.mjs
 npm run check -- --live
 echo "Live: $(git rev-parse --short HEAD)"

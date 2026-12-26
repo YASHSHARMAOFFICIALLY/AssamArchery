@@ -13,15 +13,20 @@ import { TabBar } from "@/components/account/TabBar";
 import type { Tab } from "@/components/account/TabBar";
 import type { Me } from "@/components/account/types";
 import { Message } from "@/components/account/ui";
-import { roleLabels } from "@/lib/roles";
+import { publicRoles, roleLabels } from "@/lib/roles";
 import { entryRoles } from "@/lib/tournaments";
 
 const TOURNAMENTS = "Tournaments";
 const enteredRoles: string[] = [...entryRoles];
 
-/** What a member sees after login. Officers and admins have their own tabs in AccountView. */
+/** The roles that have a registration. Admins and district officers have none. */
+export function listRegistered({ memberships }: Me) {
+  return memberships.filter(({ role }) => publicRoles.some((name) => name === role));
+}
+
+/** What a member sees after login. Officers and admins who are also members find it in a tab. */
 export function MemberHome({ me }: { me: Me }) {
-  const { memberships } = me;
+  const memberships = listRegistered(me);
   const firstActive = memberships.find(({ status }) => status === "active") ?? memberships[0];
   const [currentId, setCurrentId] = useState(firstActive.id);
   const [tabName, setTabName] = useState("Personal Details");
@@ -57,9 +62,9 @@ export function MemberHome({ me }: { me: Me }) {
 
   return (
     <>
-      <MemberHeader me={me} currentId={currentId} onChoose={setCurrentId} />
-      <MemberNotices memberships={memberships} />
-      <TabBar label="Account" tabs={tabs} currentName={current.name} onChoose={setTabName} />
+      <MemberHeader me={{ ...me, memberships }} currentId={currentId} onChoose={setCurrentId} />
+      <MemberNotices memberships={me.memberships} />
+      <TabBar label="Membership" tabs={tabs} currentName={current.name} onChoose={setTabName} />
       {error && <Message text="Could not load your details. Please refresh the page." isError />}
       {current.content}
     </>

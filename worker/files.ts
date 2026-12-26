@@ -1,14 +1,13 @@
 import { isFile, isShown, MAX_FILE_MEGABYTES } from "../src/lib/registration.ts";
 import type { Answers, Field } from "../src/lib/registration.ts";
 
-type StoredObject = { body: ReadableStream };
+type StoredObject = { body: ReadableStream; etag: string };
 type PutOptions = { httpMetadata?: { contentType?: string }; onlyIf?: { etagMatches: string } };
 
 /** The part of a Cloudflare R2 bucket this site uses. */
 export type Bucket = {
   /** Gives null when the onlyIf condition fails. */
   put(key: string, value: ArrayBuffer | string, options?: PutOptions): Promise<object | null>;
-  head(key: string): Promise<{ etag: string } | null>;
   get(key: string): Promise<StoredObject | null>;
   delete(keys: string | string[]): Promise<void>;
 };
@@ -96,9 +95,36 @@ export async function storeFiles(bucket: Bucket, folder: "members" | "public", f
   return stored;
 }
 
+/** The work itself is already saved, so a failure here must not hide it. */
 export async function deleteFiles(bucket: Bucket, files: StoredFiles) {
   const keys = Object.values(files).map(({ key }) => key);
-  if (keys.length > 0) await bucket.delete(keys);
+  if (keys.length === 0) return;
+  try {
+    await bucket.delete(keys);
+  } catch (error) {
+    console.error("files were not deleted", keys.join(), String(error));
+  }
+}
+
+type FileChange = { /** Belong to the new record. */ added: StoredFiles; /** The new record drops them. */ replaced: StoredFiles };
+
+/**
+ * Saves a record, then deletes the files that no record uses. "save" returns false when it changed nothing.
+ * If the connection broke, nobody knows whether it was saved. Then every file stays: an unused private
+ * file does less harm than a lost document.
+ */
+export async function saveWithFiles(bucket: Bucket, { added, replaced }: FileChange, save: () => Promise<boolean>) {
+  let isSaved = false;
+  try {
+    isSaved = await save();
+  } catch (error) {
+    // Postgres gives a code when it refused the change, so nothing was saved.
+    if ((error as { code?: string }).code) await deleteFiles(bucket, added);
+    else console.error("outcome unknown, files kept", Object.values(added).map(({ key }) => key).join());
+    throw error;
+  }
+  await deleteFiles(bucket, isSaved ? replaced : added);
+  return isSaved;
 }
 
 /** Sends a stored file. The policy stops an uploaded file from ever running code. */

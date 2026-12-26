@@ -1,9 +1,9 @@
-import { readResults } from "../src/lib/results.ts";
+import { describeResult, readResults } from "../src/lib/results.ts";
 import { tournamentFields, transportFields } from "../src/lib/tournaments.ts";
 import { recordActivity } from "./activity.ts";
 import { checkAnswers } from "./answers.ts";
 import { publishContent } from "./content.ts";
-import { forUsers, isAdmin, refuse, reply } from "./http.ts";
+import { forUsers, isAdmin, refuse, reply, replySaved, tryPublish } from "./http.ts";
 import type { Routes } from "./http.ts";
 import { canManageMembers } from "./members.ts";
 import { cleanLine, isId, readFields } from "./request.ts";
@@ -42,18 +42,17 @@ const editTournament = forUsers(isAdmin, async ({ request, env, sql }, user) => 
   const isSaved = await saveTournament(sql, user.id, isId(id) ? id : null, answers);
   if (!isSaved) return refuse(404, "This tournament was deleted.");
   await recordActivity(sql, user, isId(id) ? "Changed" : "Published", `Tournament: ${answers.name}`);
-  await Promise.all([publishContent(sql, env.FILES), publishResults(sql, env.FILES)]);
-  return reply(200, { ok: true });
+  return replySaved(await tryPublish(env, publishContent(sql, env.FILES), publishResults(sql, env.FILES)));
 });
 
 const removeTournament = forUsers(isAdmin, async ({ request, env, sql }, user) => {
   const { id } = await readFields(request);
   const isDeleted = isId(id) && await deleteTournament(sql, id);
   // Also after a refusal: an earlier try may have failed to publish.
-  await publishContent(sql, env.FILES);
+  const warning = await tryPublish(env, publishContent(sql, env.FILES));
   if (!isDeleted) return refuse(409, "A tournament with entries cannot be deleted. Remove the entries first.");
   await recordActivity(sql, user, "Deleted", `Tournament: ${isDeleted.name}`);
-  return reply(200, { ok: true });
+  return replySaved(warning);
 });
 
 const showCandidates = forUsers(canManageMembers, async ({ url, sql }, user) => {
@@ -72,11 +71,14 @@ const enterMember = forUsers(canManageMembers, async ({ request, sql }, user) =>
 
 const withdrawMember = forUsers(canManageMembers, async ({ request, env, sql }, user) => {
   const { entryId } = await readFields(request);
-  const isRemoved = isId(entryId) && await removeEntry(sql, user, entryId);
+  const removed = isId(entryId) ? await removeEntry(sql, user, entryId) : null;
   // Only admins can remove an entry that has a result.
-  if (isAdmin(user)) await publishResults(sql, env.FILES);
-  if (!isRemoved) return refuse(409, "Not removed. Entries may be closed. Please ask the association.");
-  return reply(200, { ok: true });
+  const warning = isAdmin(user) ? await tryPublish(env, publishResults(sql, env.FILES)) : undefined;
+  if (!removed) return refuse(409, "Not removed. Entries may be closed. Please ask the association.");
+  // With the result, because it is gone from everywhere else.
+  const subject = [removed.person, removed.tournament, describeResult(removed)].filter(Boolean).join(", ");
+  await recordActivity(sql, user, "Removed entry", subject, removed.roleId);
+  return replySaved(warning);
 });
 
 const editTransport = forUsers((user) => Boolean(user.districtId), async ({ request, sql }, user) => {
@@ -103,8 +105,7 @@ const editResults = forUsers(isAdmin, async ({ request, env, sql }, user) => {
   if (!isSaved) return refuse(409, "Not saved. The tournament has not started, or an entry was removed.");
   const [tournament] = await listTournaments(sql, user, tournamentId);
   await recordActivity(sql, user, "Saved results", `${tournament.name}, ${results.length} changed`);
-  await publishResults(sql, env.FILES);
-  return reply(200, { ok: true });
+  return replySaved(await tryPublish(env, publishResults(sql, env.FILES)));
 });
 
 const showOrHideResults = forUsers(isAdmin, async ({ request, env, sql }, user) => {
@@ -113,8 +114,7 @@ const showOrHideResults = forUsers(isAdmin, async ({ request, env, sql }, user) 
   const name = await setResultsPublic(sql, tournamentId, isPublic);
   if (!name) return refuse(409, "Save at least one result first.");
   await recordActivity(sql, user, isPublic ? "Showed results on website" : "Hid results from website", name);
-  await publishResults(sql, env.FILES);
-  return reply(200, { ok: true });
+  return replySaved(await tryPublish(env, publishResults(sql, env.FILES)));
 });
 
 export const tournamentRoutes: Routes = {

@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import type { FormEvent } from "react";
+import { ConfirmButton } from "@/components/account/ConfirmButton";
 import { useDebounced, useRefresh, useServerData } from "@/components/account/queries";
 import { ResultsForm } from "@/components/account/ResultsForm";
 import { ActionButton, Message, Panel } from "@/components/account/ui";
@@ -26,7 +27,7 @@ function AddEntries({ tournamentId, isBusy, onAdd }: AddEntriesProps) {
   const [search, setSearch] = useState("");
   const query = new URLSearchParams({ id: tournamentId, search: useDebounced(search) });
   const path = `/api/tournament/candidates?${query}`;
-  const { data } = useServerData<{ candidates: Candidate[] }>(path, { keepsPrevious: true });
+  const { data, error } = useServerData<{ candidates: Candidate[] }>(path, { keepsPrevious: true });
   const candidates = data?.candidates ?? [];
 
   return (
@@ -39,7 +40,8 @@ function AddEntries({ tournamentId, isBusy, onAdd }: AddEntriesProps) {
         onChange={(event) => setSearch(event.target.value)}
         className="h-11 w-full max-w-md rounded-lg border border-line bg-card px-3 text-base text-ink md:text-sm"
       />
-      {candidates.length === 0 && <p className="mt-3 text-sm text-body">Nobody found.</p>}
+      {error && <Message text={error} isError />}
+      {data && !error && candidates.length === 0 && <p className="mt-3 text-sm text-body">Nobody found.</p>}
       <ul className="mt-2 divide-y divide-line">
         {candidates.map((member) => (
           <li key={member.id} className="flex flex-wrap items-center justify-between gap-3 py-3 text-sm/[22px]">
@@ -193,9 +195,9 @@ export function TournamentView({ id, isAdmin, onClose }: TournamentViewProps) {
 
   async function send(path: string, body: object, success: string) {
     setIsBusy(true);
-    const { error } = await postJson(path, body);
+    const { error, warning } = await postJson(path, body);
     setIsBusy(false);
-    setMessage({ text: error ?? success, isError: Boolean(error) });
+    setMessage({ text: error ?? warning ?? success, isError: Boolean(error) });
     if (!error) refresh();
   }
 
@@ -255,14 +257,12 @@ export function TournamentView({ id, isAdmin, onClose }: TournamentViewProps) {
                 )}
               </div>
               {(isAdmin || tournament?.isOpen) && (
-                <ActionButton
-                  look="danger"
-                  aria-label={`Remove ${entry.fullName}`}
-                  disabled={isBusy}
-                  onClick={() => removeEntry(entry)}
-                >
-                  Remove
-                </ActionButton>
+                <ConfirmButton
+                  label="Remove"
+                  confirmLabel={describeResult(entry) ? "Yes, remove with the result" : "Yes, remove"}
+                  subject={entry.fullName}
+                  onConfirm={() => removeEntry(entry)}
+                />
               )}
             </li>
           ))}

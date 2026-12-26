@@ -6,8 +6,10 @@ import { checkAnswers } from "./answers.ts";
 import {
   addContent, changeContent, CONTENT_FILE, deleteContent, findFiles, listContent, MEMBERS_FILE, publishContent,
 } from "./content.ts";
-import { checkFiles, deleteFiles, keepFiles, listDropped, sendFile, storeFiles } from "./files.ts";
-import { forUsers, isAdmin, refuse, reply } from "./http.ts";
+import {
+  checkFiles, deleteFiles, keepFiles, listDropped, saveWithFiles, sendFile, storeFiles,
+} from "./files.ts";
+import { forUsers, isAdmin, refuse, reply, replySaved, tryPublish } from "./http.ts";
 import type { Env, Routes } from "./http.ts";
 import { isId, readFields, readForm } from "./request.ts";
 import { RESULTS_FILE } from "./results.ts";
@@ -72,40 +74,31 @@ const saveContent = forUsers(isAdmin, async ({ request, env, sql }, user) => {
 
   const added = await storeFiles(env.FILES, "public", checked);
   const files = { ...keepFiles(fields, existing, added, body.data.removedFiles), ...added };
-  let isSaved = false;
-  try {
+  // The replaced files are still on the website, so they are deleted after publishing.
+  const isSaved = await saveWithFiles(env.FILES, { added, replaced: {} }, async () => {
     if (isId(id)) {
       const version = String(body.data.version);
-      isSaved = await changeContent(sql, user.id, { id, answers, files, existing, version });
-    } else {
-      await addContent(sql, user.id, kind, answers, added);
-      isSaved = true;
+      return changeContent(sql, user.id, { id, answers, files, existing, version });
     }
-  } finally {
-    if (!isSaved) await deleteFiles(env.FILES, added);
-  }
+    await addContent(sql, user.id, kind, answers, added);
+    return true;
+  });
   if (!isSaved) return refuse(409, "Someone else just changed this item. Please open it again.");
   await recordActivity(sql, user, isId(id) ? "Changed" : "Published", describe(kind, answers));
-  try {
-    await publishContent(sql, env.FILES);
-  } finally {
-    await deleteFiles(env.FILES, listDropped(existing, files));
-  }
-  return reply(200, { ok: true });
+  const warning = await tryPublish(env, publishContent(sql, env.FILES));
+  await deleteFiles(env.FILES, listDropped(existing, files));
+  return replySaved(warning);
 });
 
 const removeContent = forUsers(isAdmin, async ({ request, env, sql }, user) => {
   const { id } = await readFields(request);
   const deleted = isId(id) ? await deleteContent(sql, id) : null;
   if (deleted) await recordActivity(sql, user, "Deleted", describe(deleted.kind, deleted.answers));
-  try {
-    // Also when nothing was deleted: an earlier try may have failed to publish.
-    await publishContent(sql, env.FILES);
-  } finally {
-    if (deleted) await deleteFiles(env.FILES, deleted.files);
-  }
+  // Also when nothing was deleted: an earlier try may have failed to publish.
+  const warning = await tryPublish(env, publishContent(sql, env.FILES));
   if (!deleted) return refuse(404, "This item was already deleted.");
-  return reply(200, { ok: true });
+  await deleteFiles(env.FILES, deleted.files);
+  return replySaved(warning);
 });
 
 export const contentRoutes: Routes = {

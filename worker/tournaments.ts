@@ -6,6 +6,14 @@ import type { SessionUser, Sql } from "./session.ts";
 const entryRoleList: string[] = [...entryRoles];
 const MAX_CANDIDATES = 20;
 
+type RemovedEntry = {
+  roleId: string;
+  person: string;
+  tournament: string;
+  place: number | null;
+  score: number | null;
+};
+
 /** Admins work with every district, officers only with their own. Null means every district. */
 const readDistrict = (user: SessionUser) => (user.roles.includes("admin") ? null : user.districtId);
 
@@ -159,21 +167,26 @@ export async function addEntry(sql: Sql, user: SessionUser, tournamentId: string
   return rows.length > 0;
 }
 
-/** Officers may remove their own entries until the deadline or a result, admins at any time. */
+/**
+ * Officers may remove their own entries until the deadline or a result, admins at any time.
+ * Returns whom and from where, or null.
+ */
 export async function removeEntry(sql: Sql, user: SessionUser, entryId: string) {
   const districtId = readDistrict(user);
   const rows = await sql`
-    delete from entries using tournaments
+    delete from entries using tournaments, user_roles, users
     where entries.id = ${entryId} and tournaments.id = entries.tournament_id
+      and user_roles.id = entries.user_role_id and users.id = user_roles.user_id
       and (
         ${districtId}::uuid is null
         or (entries.district_association_id = ${districtId}
           and entries.place is null and entries.score is null
           and tournaments.entry_deadline >= (now() at time zone 'Asia/Kolkata')::date)
       )
-    returning entries.id
+    returning user_roles.id as "roleId", concat_ws(', ', users.full_name, user_roles.member_id) as person,
+      tournaments.name as tournament, entries.place, entries.score
   `;
-  return rows.length > 0;
+  return (rows as RemovedEntry[])[0] ?? null;
 }
 
 export async function listTransport(sql: Sql, user: SessionUser, tournamentId: string) {

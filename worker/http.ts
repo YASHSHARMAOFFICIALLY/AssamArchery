@@ -36,6 +36,24 @@ export function reply(status: number, body: object, headers: Record<string, stri
   });
 }
 
+/** After a save. The warning says that the website still shows the old data. */
+export const replySaved = (warning?: string) => reply(200, { ok: true, warning });
+
+// A badly pasted database address is repeated in the driver's error, password included.
+export function describeError(error: unknown, env: Env) {
+  return String(error).replaceAll(env.DATABASE_URL || "no address", "[database address]");
+}
+
+/**
+ * Waits for the public files. Everything is already saved then, so a failure is only a warning: an
+ * error would make people send the same thing twice.
+ */
+export async function tryPublish(env: Env, ...jobs: Promise<void>[]) {
+  const failed = (await Promise.allSettled(jobs)).filter((result) => result.status === "rejected");
+  for (const { reason } of failed) console.error("publish failed", describeError(reason, env));
+  return failed.length > 0 ? NOT_PUBLISHED : undefined;
+}
+
 export const refuse = (status: number, message: string) => reply(status, { message });
 
 export async function isOverLimit(limiter: RateLimiter, key: string) {

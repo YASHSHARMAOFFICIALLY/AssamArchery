@@ -28,7 +28,7 @@ export const privacy: LegalSection[] = [
     points: [
       "You, after you log in.",
       "The association's admins, and the officers of your own district association.",
-      "Everyone: the name, member ID, district, category and gender of approved archers, coaches and technical officials, and tournament results. Names of people under 18 are not published.",
+      "Everyone: the name, member ID, district, gender and category or level of approved archers, coaches and technical officials, and tournament results. Names of people under 18 are not published.",
       "The archer an escort is responsible for is named on the escort's ID card.",
       "Cloudflare and Neon, the companies whose services run the website, store the data for the association.",
     ],
@@ -44,7 +44,7 @@ export const privacy: LegalSection[] = [
     title: "How long it is kept",
     points: [
       "Your registration and files are kept until the association deletes them. They are not deleted automatically.",
-      "When a registration is deleted, its answers and files are removed at once. The database can be recovered for a few hours after that.",
+      "When a registration is deleted, its answers and files are removed at once from the website. A backup copy of the database can still hold the answers until a newer copy replaces it. Backups are used only to repair the website.",
       "A list of what admins and officers did is kept to answer later questions. After a deletion it no longer shows the name.",
     ],
   },

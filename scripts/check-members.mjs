@@ -270,6 +270,7 @@ check("an unknown status is refused", (await download({ status: "x" }, adminCook
 await adminPage.getByRole("button", { name: "Members", exact: true }).click();
 await adminPage.getByRole("button", { name: "Districts", exact: true }).click();
 await adminPage.getByRole("button", { name: `Suspend Officer ${run}` }).click();
+await adminPage.getByRole("button", { name: "Yes, suspend" }).click();
 await adminPage.getByRole("button", { name: `Activate again Officer ${run}` }).waitFor();
 check("a suspended officer is locked out at once", (await get(`${BASE}/api/members`, officerCookie)).status === 401);
 
@@ -278,10 +279,29 @@ const escort = await findRow("escort_attendant", "escort_attendant");
 await sql`
   update user_roles set status = 'pending', details = details || ${JSON.stringify({ archerMemberId: approved.member_id })}::jsonb
   where id = ${escort.id}`;
-const readArcherName = () => get(`${BASE}/api/member?id=${escort.id}`, adminCookie).then((r) => r.json()).then((r) => r.archerName);
-check("an escort's archer is not named before approval", (await readArcherName()) === null);
+// A second role lets the escort log in while this one still waits.
+await sql`insert into user_roles (user_id, role, status) values (${escort.uid}, 'fan', 'active')`;
+const { cookie: escortCookie } = await logIn(emailOf("escort_attendant"), PASSWORD);
+const readArcherName = (cookie) => get(`${BASE}/api/member?id=${escort.id}`, cookie).then((r) => r.json()).then((r) => r.archerName);
+check("an escort's archer is not named before approval", (await readArcherName(escortCookie)) === null);
+check("whoever approves the escort sees the archer", (await readArcherName(adminCookie)) === `Test archer ${run}`);
 await post("/api/members", { id: escort.id, decision: "active" }, { cookie: adminCookie });
-check("and is named after it", (await readArcherName()) === `Test archer ${run}`);
+check("the escort sees the archer after approval", (await readArcherName(escortCookie)) === `Test archer ${run}`);
+
+// A suspended officer who is also a member, and an officer who is one.
+await sql`
+  insert into user_roles (user_id, role, status, district_association_id)
+  select ${escort.uid}, 'district_association', 'suspended', id from district_associations where name = 'Kamrup'`;
+const mixedPage = await signIn(emailOf("escort_attendant"), PASSWORD);
+await mixedPage.getByRole("article", { name: "ID card" }).waitFor();
+const choices = await mixedPage.getByLabel("Your role").locator("option").allInnerTexts();
+check("a suspended officer role cannot be opened as a membership", choices.length === 2 && !choices.join().includes("District"), choices.join());
+await sql`update user_roles set status = 'active' where user_id = ${escort.uid} and role = 'district_association'`;
+await mixedPage.reload();
+await mixedPage.getByRole("button", { name: "My membership", exact: true }).click();
+await mixedPage.getByRole("article", { name: "ID card" }).waitFor();
+check("an officer who is a member finds the ID card in a tab", true);
+await mixedPage.close();
 
 // The member's own page, ID card and password.
 const memberPage = await signIn(emailOf("archer"), PASSWORD);
@@ -529,7 +549,10 @@ async function edit(data, cookie = adminCookie) {
   return response.status;
 }
 const { details } = await get(`${BASE}/api/member?id=${archer.id}`, adminCookie).then((r) => r.json());
-const change = { ...details, id: archer.id, fullName: "X", email: emailOf("archer"), seenDetails: JSON.stringify(details) };
+const beforeChange = { seenDetails: JSON.stringify(details), seenName: `Corrected archer ${run}`, seenEmail: emailOf("archer") };
+const change = { ...details, ...beforeChange, id: archer.id, fullName: beforeChange.seenName, email: beforeChange.seenEmail };
+check("nor bring back an old name or email", (await edit({ ...change, seenName: `Test archer ${run}` })) === 409
+  && (await edit({ ...change, seenEmail: "old@example.test" })) === 409);
 check("an old form cannot overwrite a newer change", (await edit({ ...change, seenDetails: JSON.stringify(unchanged.details) })) === 409);
 check("an email in use is refused", (await edit({ ...change, email: emailOf("child") })) === 409);
 check("wrong answers are refused", (await edit({ ...change, pin: "12" })) === 400);
@@ -546,6 +569,19 @@ const isRemoved = (await edit(removal)) === 200;
 const { files: filesLeft } = await findRow("archer", "archer");
 check("an admin removes an optional document, never a required one", isRemoved && latest.files.includes("identityBack") && !filesLeft.identityBack && Boolean(filesLeft.photo));
 
+// The last page of a list, after the only person on it was approved.
+const beyond = await get(`${BASE}/api/members?status=latest&page=500`, adminCookie).then((r) => r.json());
+const lastPage = Math.ceil(beyond.total / beyond.pageSize);
+check("a page past the end gives the last page", beyond.members.length > 0 && beyond.page === lastPage, `${beyond.page} of ${lastPage}`);
+
+// Two lines without a member number, and one of a namesake who stays.
+await sql`
+  insert into activity (action, subject, subject_id) values
+    ('Changed member details', ${`Older name ${run}, Archer`}, ${archer.id}),
+    ('Reset password', ${`Older name ${run}`}, ${archer.uid}),
+    ('Sent back', ${`Corrected archer ${run}, Archer`}, ${child.id})`;
+const readNames = () => sql`select subject from activity where subject like ${`%archer ${run}%`} or subject like ${`Older name ${run}%`}`;
+
 // Deleting. A person entered in a tournament stays until the entry is removed.
 const remove = (id, cookie = adminCookie) => post("/api/member/delete", { id }, { cookie }).then(({ status }) => status);
 const [cup] = await sql`
@@ -559,7 +595,12 @@ check("members cannot delete registrations", (await remove(archer.id, memberCook
 check("an admin deletes one role", (await remove(archer.id)) === 200 && !(await findRow("archer", "archer")));
 const fanRow = await findRow("archer", "fan");
 check("the account stays while it has another role", Boolean(fanRow));
+const namesAfterRole = (await readNames()).map(({ subject }) => subject);
+check("deleting a role leaves a namesake's line alone", namesAfterRole.includes(`Corrected archer ${run}, Archer`));
+check("and removes an older name of that role", !namesAfterRole.includes(`Older name ${run}, Archer`), namesAfterRole.join(" / "));
 check("deleting the last role deletes the account", (await remove(fanRow.id)) === 200 && (await sql`select 1 from users where email = ${emailOf("archer")}`).length === 0);
+const namesLeft = (await readNames()).map(({ subject }) => subject);
+check("deleting the person leaves no older name", !namesLeft.some((text) => text.startsWith("Older name")), namesLeft.join(" / "));
 const { activity } = await get(`${BASE}/api/activity`, adminCookie).then((r) => r.json());
 const isRecorded = (action) => activity.some((entry) => entry.action === action && entry.by === "Test admin");
 check("the activity list records changes and deletions", isRecorded("Changed member details") && isRecorded("Deleted registration"));

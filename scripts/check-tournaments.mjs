@@ -1,5 +1,6 @@
 // Tests tournaments, entries, limits, travel and downloads as an admin and as a district officer.
 // Start the site first with: npm run dev:login
+import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { chromium } from "playwright-core";
 import { BASE, check, findAccount, finish, logIn, post, sql } from "./test-helpers.mjs";
@@ -106,10 +107,15 @@ check("an officer cannot remove another district's entry", (await post("/api/ent
 await officerPage.getByRole("button", { name: "Tournaments", exact: true }).click();
 await officerPage.getByRole("button", { name: `Entries of ${name}` }).click();
 await officerPage.getByRole("button", { name: `Remove Test trainer ${run}` }).click();
+const entriesBefore = (await read(officer.cookie).then((r) => r.json())).entries.length;
+check("Remove asks first", entriesBefore === 3, entriesBefore);
+await officerPage.getByRole("button", { name: "Yes, remove" }).click();
 await officerPage.getByText("is no longer entered").waitFor();
 await officerPage.getByRole("button", { name: `Enter Test trainer ${run}` }).click();
 await officerPage.getByText(`Test trainer ${run} is entered`).waitFor();
 check("an officer removes and enters in the browser", true);
+const [removedLine] = await sql`select subject from activity where action = 'Removed entry' and subject like ${`%${run}%`}`;
+check("a removed entry is in the activity list", removedLine?.subject.includes("Test trainer") && removedLine.subject.includes(name), removedLine?.subject);
 const travel = { vehicle: "AS01 1234", persons: "4", arrivalDate: "2099-02-09", arrivalPlace: "Paltan Bazar, 9 am", departureDate: "2099-02-13", departurePlace: "Paltan Bazar, 5 pm", contactName: "=Rima", contactPhone: "9876543210" };
 for (const [field, value] of Object.entries(travel)) await officerPage.locator(`[name="${field}"]`).fill(value);
 await officerPage.locator('[name="mode"]').selectOption("Road");
@@ -119,6 +125,17 @@ const overflow = await officerPage.evaluate(() => document.documentElement.scrol
 check("the page fits a phone", overflow <= 0, overflow);
 const hidden = await read(otherOfficer.cookie).then((r) => r.json());
 check("other districts cannot see the travel details", hidden.transport.length === 0);
+
+// The tournament is saved, but the public files could not be written.
+const warning = "Saved, but the website could not be updated yet.";
+await adminPage.route("**/api/tournaments", (route) => {
+  return route.request().method() === "POST" ? route.fulfill({ json: { ok: true, warning } }) : route.continue();
+});
+await adminPage.getByRole("button", { name: `Change ${name}` }).click();
+await adminPage.getByRole("button", { name: "Save tournament" }).click();
+await adminPage.getByText(warning).waitFor();
+check("a warning closes the form, so nobody saves twice", (await adminPage.getByRole("button", { name: "Save tournament" }).count()) === 0);
+await adminPage.unroute("**/api/tournaments");
 
 const otherCup = { ...answers, name: `Other Cup ${run}`, endDate: "2099-02-12", level: "State", categories: ["Compound"] };
 await post("/api/tournaments", otherCup, { cookie: adminCookie });
@@ -189,6 +206,17 @@ await sql`
   update user_roles set details = details || '{"playingCategory":"Recurve"}'::jsonb,
     district_association_id = (select id from district_associations where name = 'Majuli')
   where id = ${woman}`;
+// Entries that the old code made during a release have no district. A result keeps the district of its day.
+await sql`update entries set district_association_id = null, result_district = 'Bajali' where id = ${movedEntry.entryId}`;
+execFileSync(process.execPath, ["scripts/fill-entries.mjs"], { env: process.env });
+const [filled] = await sql`
+  select name from entries join district_associations on district_associations.id = district_association_id
+  where entries.id = ${movedEntry.entryId}`;
+check("an unfinished entry gets the district of its result", filled?.name === "Bajali", filled?.name);
+await sql`
+  update entries set result_district = null,
+    district_association_id = (select id from district_associations where name = 'Majuli')
+  where id = ${movedEntry.entryId}`;
 check("officers cannot create tournaments", (await post("/api/tournaments", {}, { cookie: officer.cookie })).status === 403);
 check("a tournament with entries cannot be deleted", (await post("/api/tournaments/delete", { id }, { cookie: adminCookie })).status === 409);
 await sql`update tournaments set entry_deadline = current_date - 2 where id = ${id}`;
@@ -246,7 +274,7 @@ if (!(await publicCard.evaluate((card) => card.open))) await publicCard.locator(
 await publicCard.getByText(man.fullName).waitFor();
 const cardText = await publicCard.innerText();
 check("visitors see the result, medal and group", cardText.includes("Gold") && cardText.includes("Recurve Men"));
-check("and no child's name", cardText.includes("Archer under 18") && !cardText.includes(child.fullName));
+check("and no child's name", cardText.includes("Name not shown") && !cardText.includes(child.fullName));
 const publicOverflow = await publicPage.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
 check("the results page fits a phone", publicOverflow <= 0, publicOverflow);
 if (process.env.SHOTS) {

@@ -1,7 +1,13 @@
 const CONNECTION_ERROR = "Could not connect. Please check your internet and try again.";
 const SERVER_ERROR = "Something went wrong. Please try again.";
 
-type Result<Data> = { data: Data; error?: undefined } | {
+type Result<Data> = {
+  data: Data;
+  /** It is saved, but something else did not work. Show this instead of the usual message. */
+  warning?: string;
+  error?: undefined;
+} | {
+  warning?: undefined;
   data?: undefined;
   error: string;
   /** Only from the login: the role this person has to register again. */
@@ -13,7 +19,7 @@ async function call<Data>(path: string, options?: RequestInit): Promise<Result<D
   try {
     const response = await fetch(path, options);
     const answer = await response.json().catch(() => null);
-    if (response.ok && answer) return { data: answer };
+    if (response.ok && answer) return { data: answer, warning: answer.warning };
     return { error: answer?.message ?? SERVER_ERROR, rejectedRole: answer?.rejectedRole };
   } catch {
     return { error: CONNECTION_ERROR };

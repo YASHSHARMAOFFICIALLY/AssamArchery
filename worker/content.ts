@@ -6,9 +6,6 @@ import type { Sql } from "./session.ts";
 export const CONTENT_FILE = "public/content.json";
 export const MEMBERS_FILE = "public/members.json";
 
-/** The change is saved, but the public file still has the old data. */
-export class PublishError extends Error {}
-
 type Row = { id: string; kind: ContentKind; answers: Answers; files: StoredFiles };
 
 /** Gives a stored item the shape that pages and forms use, with files as addresses. */
@@ -77,16 +74,19 @@ export async function publish(bucket: Bucket, key: string, read: () => Promise<o
   try {
     await writeLatest(bucket, key, read);
   } catch (error) {
-    throw new PublishError(`${key}: ${error}`);
+    throw new Error(`${key}: ${error}`);
   }
 }
 
 async function writeLatest(bucket: Bucket, key: string, read: () => Promise<object>) {
   const httpMetadata = { contentType: "application/json" };
   for (let attempt = 0; attempt < MAX_PUBLISH_TRIES; attempt++) {
-    const current = await bucket.head(key) ?? await bucket.put(key, "{}", { httpMetadata });
-    const { etag } = current as { etag: string };
+    const current = await bucket.get(key);
+    const { etag } = current ?? await bucket.put(key, "{}", { httpMetadata }) as { etag: string };
+    const oldValue = current && await new Response(current.body).text();
     const value = JSON.stringify(await read());
+    // Each write is billed, and most nights nothing changed.
+    if (value === oldValue) return;
     const saved = await bucket.put(key, value, { httpMetadata, onlyIf: { etagMatches: etag } });
     if (saved) return;
   }
