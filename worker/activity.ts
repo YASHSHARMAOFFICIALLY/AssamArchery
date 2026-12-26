@@ -1,3 +1,4 @@
+import { reportProblem } from "./problems.ts";
 import type { SessionUser, Sql } from "./session.ts";
 
 const MAX_SUBJECT_LENGTH = 200;
@@ -20,7 +21,7 @@ export async function recordActivity(
       values (${user.id}, ${action}, ${subject.slice(0, MAX_SUBJECT_LENGTH)}, ${subjectId})
     `;
   } catch (error) {
-    console.error("activity was not recorded", action, String((error as Error).name));
+    reportProblem("activity-missing", action, (error as Error).name);
   }
 }
 

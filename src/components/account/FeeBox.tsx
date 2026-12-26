@@ -6,7 +6,7 @@ import { useServerData } from "@/components/account/queries";
 import type { Member } from "@/components/account/types";
 import { ActionButton, Message } from "@/components/account/ui";
 import { site } from "@/data/site";
-import { postJson } from "@/lib/api";
+import { postJson, reportFromBrowser } from "@/lib/api";
 import { openCheckout } from "@/lib/checkout";
 import { canPay, findNextEnd, isPaid, yearlyFees } from "@/lib/fees";
 import type { PublicRole } from "@/lib/registration";
@@ -109,6 +109,7 @@ export function FeeBox({ member, onPaid }: FeeBoxProps) {
       theme: { color: BRAND_COLOUR },
     });
     if (ending === "failed") {
+      reportFromBrowser("payment-window", navigator.userAgent);
       return { text: "The payment window could not be opened. Please check your internet and try again.", isError: true };
     }
     if (ending === "closed") return { text: "", isError: false };

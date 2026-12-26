@@ -95,7 +95,7 @@
   --breakpoint-md: 768px;
   --breakpoint-lg: 992px;
   --breakpoint-xl: 1200px;
-  --breakpoint-nav: 1360px; /* full menu fits beside the logo from here */
+  --breakpoint-nav: 1240px; /* the full menu fits beside the logo from here */
 }
 
 @theme inline {

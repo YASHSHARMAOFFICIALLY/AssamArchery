@@ -1,8 +1,12 @@
 import { isFile, isShown, MAX_FILE_MEGABYTES } from "../src/lib/registration.ts";
 import type { Answers, Field } from "../src/lib/registration.ts";
+import { reportProblem } from "./problems.ts";
 
 type StoredObject = { body: ReadableStream; etag: string };
 type PutOptions = { httpMetadata?: { contentType?: string }; onlyIf?: { etagMatches: string } };
+
+type ListOptions = { prefix?: string; limit?: number; cursor?: string };
+type ListedObjects = { objects: { key: string; size: number }[]; truncated: boolean; cursor?: string };
 
 /** The part of a Cloudflare R2 bucket this site uses. */
 export type Bucket = {
@@ -10,6 +14,8 @@ export type Bucket = {
   put(key: string, value: ArrayBuffer | string, options?: PutOptions): Promise<object | null>;
   get(key: string): Promise<StoredObject | null>;
   delete(keys: string | string[]): Promise<void>;
+  /** At most 1000 at once. "cursor" gives the next ones. */
+  list(options: ListOptions): Promise<ListedObjects>;
 };
 
 export type StoredFile = { key: string; type: string };
@@ -103,7 +109,7 @@ export async function deleteFiles(bucket: Bucket, files: StoredFiles) {
     await bucket.delete(keys);
     return true;
   } catch (error) {
-    console.error("files were not deleted", keys.join(), String(error));
+    reportProblem("files-left", "not deleted:", keys.join(), error);
     return false;
   }
 }
@@ -122,7 +128,7 @@ export async function saveWithFiles(bucket: Bucket, { added, replaced }: FileCha
   } catch (error) {
     // Postgres gives a code when it refused the change, so nothing was saved.
     if ((error as { code?: string }).code) await deleteFiles(bucket, added);
-    else console.error("outcome unknown, files kept", Object.values(added).map(({ key }) => key).join());
+    else reportProblem("files-left", "unknown whether saved:", Object.values(added).map(({ key }) => key).join());
     throw error;
   }
   await deleteFiles(bucket, isSaved ? replaced : added);

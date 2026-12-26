@@ -427,7 +427,7 @@ await publicPage.getByRole("row", { name: new RegExp(approved.member_id) }).wait
 await publicSearch.fill("Kamrup");
 check("the table stays while searching", await publicPage.getByRole("table").isVisible());
 await publicSearch.fill(`child-${run}`);
-await publicPage.getByText("0 found").waitFor();
+await publicPage.getByText("0 found", { exact: true }).waitFor();
 await publicPage.close();
 
 // Another role starts with what is known, and gets its own copies of the files.
@@ -514,7 +514,8 @@ check("an admin's password cannot be reset here", (await post("/api/member/passw
 await adminPage.getByRole("button", { name: "Members", exact: true }).click();
 await adminPage.getByRole("button", { name: "Affiliated", exact: true }).click();
 await adminPage.getByLabel("Search members").fill(emailOf("archer"));
-await adminPage.getByText("1 found").waitFor();
+// Exact, because the list before this search may have 11 or 41 people.
+await adminPage.getByText("1 found", { exact: true }).waitFor();
 const [file] = await Promise.all([
   adminPage.waitForEvent("download"),
   adminPage.getByRole("button", { name: "Download list" }).click(),

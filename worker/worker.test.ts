@@ -17,7 +17,9 @@ import { mergeKnown, pickReused } from "./known.ts";
 import { receiveMessage } from "./payment-routes.ts";
 import { isSignedByRazorpay } from "./razorpay.ts";
 import { readAccount, readCredentials, readNetwork, readRole } from "./request.ts";
+import worker from "./index.ts";
 import { registerAccount } from "./members.ts";
+import { saveProblems } from "./problems.ts";
 import { readDistrictLimit } from "./session.ts";
 import type { Sql } from "./session.ts";
 import { tournamentRoutes } from "./tournament-routes.ts";
@@ -212,6 +214,50 @@ test("a file stays while the website could not be updated and still shows it", a
   const response = await callAsAdmin("POST /api/content/delete", { id }, [item], deleted);
   assert.match((await response.json()).warning, /^Saved, but/);
   assert.deepEqual(deleted, []);
+});
+
+test("a problem waits in the storage while the database is down", async () => {
+  const kept: Record<string, string> = {};
+  const bucket = { put: async (key: string, value: string) => void (kept[key] = value) } as unknown as Bucket;
+  const sql = (() => Promise.reject(new Error("down"))) as unknown as Sql;
+  const problem = { kind: "request-failed", detail: "GET /api/me" } as const;
+  await saveProblems(sql, bucket, [problem, problem]);
+  assert.equal(Object.keys(kept).length, 1);
+  assert.match(Object.values(kept)[0], /GET \/api\/me/);
+});
+
+test("reading is tried twice, a change only once, and the reason is kept without the database address", async (t) => {
+  const lines: string[] = [];
+  t.mock.method(console, "error", (...parts: unknown[]) => void lines.push(parts.join(" ")));
+  const address = "postgresql://user:secret@db.test/x";
+  let calls = 0;
+  const fetchMock = t.mock.method(globalThis, "fetch", async () => {
+    calls++;
+    throw new Error(`no answer from ${address}`);
+  });
+  const kept: string[] = [];
+  const env = {
+    DATABASE_URL: address,
+    REQUEST_LIMIT: { limit: async () => ({ success: true }) },
+    FILES: { put: async (_key: string, value: string) => void kept.push(value) },
+  } as unknown as Env;
+  const headers = { cookie: `__Host-session=${"x".repeat(43)}`, origin: "https://site.test" };
+  async function callSite(method: string, path: string) {
+    const waiting: Promise<unknown>[] = [];
+    calls = 0;
+    const request = new Request(`https://site.test${path}`, { method, headers });
+    const { status } = await worker.fetch(request, env, { waitUntil: (work) => void waiting.push(work) });
+    const callsBefore = calls;
+    await Promise.all(waiting);
+    return { status, calls: callsBefore };
+  }
+  const read = await callSite("GET", "/api/me");
+  const change = await callSite("POST", "/api/members");
+  assert.equal(read.status, 500);
+  assert.equal(read.calls, 2 * change.calls);
+  assert.equal(kept.length, 2);
+  assert.ok(![...lines, ...kept].some((text) => text.includes("secret")), lines.join());
+  fetchMock.mock.restore();
 });
 
 test("only admins and district officers have a district limit", () => {

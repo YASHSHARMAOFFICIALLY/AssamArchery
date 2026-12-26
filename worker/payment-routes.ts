@@ -4,6 +4,7 @@ import { anyone, forUsers, LOCKED, refuse, reply } from "./http.ts";
 import type { Handler, Routes } from "./http.ts";
 import { findMember } from "./members.ts";
 import { checkRegistration, listPayments, openPayment, settle } from "./payments.ts";
+import { reportProblem } from "./problems.ts";
 import { hasPayments, isSignedByRazorpay } from "./razorpay.ts";
 import type { RazorpayPayment } from "./razorpay.ts";
 import { isId, readFields, readLimitedText, readRole } from "./request.ts";
@@ -90,7 +91,10 @@ export const receiveMessage: Handler = async ({ request, env, sql }) => {
   const body = await readLimitedText(request, MAX_MESSAGE_LENGTH);
   if (body === null) return refuse(413, "Too long.");
   const signature = request.headers.get("x-razorpay-signature");
-  if (!isSignedByRazorpay(body, signature, env.RAZORPAY_WEBHOOK_SECRET)) return refuse(400, "Wrong signature.");
+  if (!isSignedByRazorpay(body, signature, env.RAZORPAY_WEBHOOK_SECRET)) {
+    if (signature) reportProblem("payment-message", "wrong signature");
+    return refuse(400, "Wrong signature.");
+  }
 
   const { payload } = JSON.parse(body) as { payload?: { payment?: { entity?: RazorpayPayment } } };
   const payment = payload?.payment?.entity;

@@ -1,3 +1,5 @@
+import type { browserProblems } from "./problems.ts";
+
 const CONNECTION_ERROR = "Could not connect. Please check your internet and try again.";
 const SERVER_ERROR = "Something went wrong. Please try again.";
 
@@ -34,6 +36,12 @@ export function postJson<Data = object>(path: string, body: object = {}) {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
+}
+
+/** Tells the admins about an error in this browser. Nobody waits for it, and a failure stays silent. */
+export function reportFromBrowser(kind: (typeof browserProblems)[number], detail: string) {
+  const line = detail.replace(/\s+/g, " ").trim().slice(0, 300);
+  void postJson("/api/problem", { kind, detail: line });
 }
 
 /** Sends answers and files together. Files are added under their field names. */

@@ -3,11 +3,11 @@
 import dynamic from "next/dynamic";
 import Image from "next/image";
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useMe } from "@/components/account/queries";
 import { ActionButton, Message } from "@/components/account/ui";
 import { site } from "@/data/site";
-import { postJson } from "@/lib/api";
+import { postJson, reportFromBrowser } from "@/lib/api";
 import { roleLabels } from "@/lib/roles";
 
 const loading = () => <p className="text-sm text-body">Loading your account...</p>;
@@ -15,7 +15,27 @@ const loading = () => <p className="text-sm text-body">Loading your account...</
 const OfficeHome = dynamic(() => import("@/components/account/OfficeHome").then((file) => file.OfficeHome), { loading });
 const MemberHome = dynamic(() => import("@/components/account/MemberHome").then((file) => file.MemberHome), { loading });
 
+/** Errors of this page only. Browser extensions cause errors too, and nobody here can repair those. */
+function useErrorReports() {
+  useEffect(() => {
+    const isOurs = (text = "") => text.includes(window.location.origin);
+    const onError = ({ filename, message, lineno, colno }: ErrorEvent) => {
+      if (isOurs(filename)) reportFromBrowser("browser-error", `${message} (${filename}:${lineno}:${colno})`);
+    };
+    const onRejection = ({ reason }: PromiseRejectionEvent) => {
+      if (isOurs(reason?.stack)) reportFromBrowser("browser-error", String(reason.stack));
+    };
+    window.addEventListener("error", onError);
+    window.addEventListener("unhandledrejection", onRejection);
+    return () => {
+      window.removeEventListener("error", onError);
+      window.removeEventListener("unhandledrejection", onRejection);
+    };
+  }, []);
+}
+
 export function AccountView() {
+  useErrorReports();
   const { data: me, error: loadError } = useMe();
   const [logOutError, setLogOutError] = useState("");
   const error = loadError ? "Could not load your account. Please refresh the page." : logOutError;

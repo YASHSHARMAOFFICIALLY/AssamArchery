@@ -1,5 +1,6 @@
 import { yearlyFees } from "../src/lib/fees.ts";
 import type { PublicRole } from "../src/lib/registration.ts";
+import { reportProblem } from "./problems.ts";
 import { createOrder, isOrderPaid, listOrderPayments, listRefundedIds, readPayment } from "./razorpay.ts";
 import type { PayingEnv, RazorpayPayment } from "./razorpay.ts";
 import type { Sql } from "./session.ts";
@@ -109,14 +110,24 @@ async function saveRefunded(sql: Sql, payment: RazorpayPayment) {
   `);
 }
 
+/** Remembers why a try did not work, so the office can tell the member. The order stays open for the next try. */
+async function saveFailure(sql: Sql, { order_id, error_description, error_reason }: RazorpayPayment) {
+  const reason = [error_description, error_reason && `(${error_reason})`].filter(Boolean).join(" ");
+  await sql`
+    update payments set last_failure = ${reason.slice(0, 300) || "Razorpay gave no reason."}
+    where order_id = ${order_id} and status = 'open'
+  `;
+}
+
 /** Saves what Razorpay says about a payment. Never call it with something a browser sent. */
 export async function settle(sql: Sql, payment: RazorpayPayment) {
   if (payment.status === "refunded") return saveRefunded(sql, payment);
+  if (payment.status === "failed") return saveFailure(sql, payment);
   if (payment.status !== "captured" || payment.currency !== "INR") return;
   const isCounted = await savePaid(sql, payment);
   // Someone paid and got nothing for it, for example because the registration was deleted meanwhile. The office
   // has to look at it in the Razorpay dashboard.
-  if (!isCounted) console.error("payment does not fit any order", payment.id, payment.order_id);
+  if (!isCounted) reportProblem("payment-lost", "payment", payment.id, "order", payment.order_id);
 }
 
 const findStatus = (payments: RazorpayPayment[], wanted: RazorpayPayment["status"]) => {
@@ -143,7 +154,8 @@ async function closeReturnedOrder(sql: Sql, env: PayingEnv, orderId: string) {
 /** Asks Razorpay how an order ended. "isWaiting" means that the bank has not confirmed the money yet. */
 async function checkOrder(sql: Sql, env: PayingEnv, orderId: string) {
   const payments = await listOrderPayments(env, orderId);
-  for (const payment of payments) await settle(sql, payment);
+  // Razorpay gives the newest first. The reason of the newest failure is the one to keep.
+  for (const payment of payments.toReversed()) await settle(sql, payment);
   const isCaptured = Boolean(findStatus(payments, "captured"));
   if (!isCaptured && findStatus(payments, "refunded")) await closeReturnedOrder(sql, env, orderId);
   return { isWaiting: Boolean(findStatus(payments, "authorized")) && !isCaptured };
@@ -166,7 +178,7 @@ export async function checkRegistration(sql: Sql, env: PayingEnv, userRoleId: st
     } catch (error) {
       // The new key may belong to another Razorpay account, which does not have the older order.
       if (keyId === env.RAZORPAY_KEY_ID) throw error;
-      console.error("older order could not be checked", orderId, String(error));
+      reportProblem("payment-check", "older order", orderId, error);
     }
   }
   return { isWaiting: isAnyWaiting };
@@ -184,12 +196,12 @@ async function checkOpenOrders(sql: Sql, env: PayingEnv) {
     )
     returning order_id as "orderId"
   `;
-  if (orders.length === MAX_NIGHTLY) console.error("too many open payments for one night, the rest waits");
+  if (orders.length === MAX_NIGHTLY) reportProblem("payment-check", "too many open payments for one night, the rest waits");
   for (const { orderId } of orders) {
     try {
       await checkOrder(sql, env, orderId);
     } catch (error) {
-      console.error("payment could not be checked", orderId, String(error));
+      reportProblem("payment-check", "order", orderId, error);
     }
   }
 }
@@ -204,7 +216,7 @@ async function checkRefunds(sql: Sql, env: PayingEnv) {
     try {
       await settle(sql, await readPayment(env, paymentId));
     } catch (error) {
-      console.error("refund could not be checked", paymentId, String(error));
+      reportProblem("payment-check", "refund of", paymentId, error);
     }
   }
 }

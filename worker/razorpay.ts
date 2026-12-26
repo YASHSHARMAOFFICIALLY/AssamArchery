@@ -13,6 +13,9 @@ export type RazorpayPayment = {
   status: "created" | "authorized" | "captured" | "refunded" | "failed";
   /** When the member paid, in seconds since 1970. */
   created_at: number;
+  /** Only for a failed try, for example "Payment was cancelled by the customer." */
+  error_description?: string | null;
+  error_reason?: string | null;
 };
 
 type RazorpayKeys = { RAZORPAY_KEY_ID: string; RAZORPAY_KEY_SECRET: string; RAZORPAY_WEBHOOK_SECRET: string };
@@ -21,6 +24,11 @@ export type PayingEnv = Env & RazorpayKeys;
 /** Fees are off until all three keys exist. Everything then works as before there were fees. */
 export function hasPayments(env: Env): env is PayingEnv {
   return Boolean(env.RAZORPAY_KEY_ID && env.RAZORPAY_KEY_SECRET && env.RAZORPAY_WEBHOOK_SECRET);
+}
+
+/** Reading is tried twice, because a short break in the connection is the most common failure. */
+async function readRazorpay(env: PayingEnv, path: string) {
+  return callRazorpay(env, path).catch(() => callRazorpay(env, path));
 }
 
 async function callRazorpay(env: PayingEnv, path: string, body?: object) {
@@ -35,7 +43,8 @@ async function callRazorpay(env: PayingEnv, path: string, body?: object) {
   // A failure in front of Razorpay's own servers comes as a web page, not as JSON.
   const answer = await response.json().catch(() => null) as { error?: { code?: string; description?: string } } | null;
   const { code, description } = answer?.error ?? {};
-  throw new Error(`Razorpay answered ${response.status}: ${code} ${description}`);
+  const reason = [code, description].filter(Boolean).join(" ") || "no reason given";
+  throw new Error(`Razorpay answered ${response.status}: ${reason}`);
 }
 
 type NewOrder = { receipt: string; amount: number; notes: Record<string, string> };
@@ -49,25 +58,30 @@ export async function createOrder(env: PayingEnv, { receipt, amount, notes }: Ne
 }
 
 export async function listOrderPayments(env: PayingEnv, orderId: string): Promise<RazorpayPayment[]> {
-  const answer = await callRazorpay(env, `/orders/${orderId}/payments`) as { items: RazorpayPayment[] };
+  const answer = await readRazorpay(env, `/orders/${orderId}/payments`) as { items: RazorpayPayment[] };
   return answer.items;
 }
 
 /** Once a payment was captured, an order stays paid and takes no other payment, also after a refund. */
 export async function isOrderPaid(env: PayingEnv, orderId: string) {
-  const order = await callRazorpay(env, `/orders/${orderId}`) as { status: "created" | "attempted" | "paid" };
+  const order = await readRazorpay(env, `/orders/${orderId}`) as { status: "created" | "attempted" | "paid" };
   return order.status === "paid";
 }
 
+/** Fails with the reason when Razorpay is down or does not accept our keys. */
+export async function checkKeys(env: PayingEnv) {
+  await callRazorpay(env, "/orders?count=1");
+}
+
 export async function readPayment(env: PayingEnv, paymentId: string) {
-  return await callRazorpay(env, `/payments/${paymentId}`) as RazorpayPayment;
+  return await readRazorpay(env, `/payments/${paymentId}`) as RazorpayPayment;
 }
 
 /** The payments that got money back since then, also only a part of it. */
 export async function listRefundedIds(env: PayingEnv, since: Date) {
   const from = Math.floor(since.getTime() / 1000);
   // ponytail: 100 is the most Razorpay gives at once. Read further pages if there are ever more in a week.
-  const answer = await callRazorpay(env, `/refunds?count=100&from=${from}`) as { items: { payment_id: string }[] };
+  const answer = await readRazorpay(env, `/refunds?count=100&from=${from}`) as { items: { payment_id: string }[] };
   return [...new Set(answer.items.map((refund) => refund.payment_id))];
 }
 

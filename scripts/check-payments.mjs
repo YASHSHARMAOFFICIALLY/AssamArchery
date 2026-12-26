@@ -17,6 +17,7 @@ const run = Date.now();
 // The stand-in for Razorpay.
 const orders = new Map();
 let losesNextAnswer = false;
+let refusesKeys = false;
 
 function createFakeOrder({ amount, receipt }) {
   const known = [...orders.values()].find((order) => order.receipt === receipt);
@@ -39,6 +40,7 @@ function answerAsRazorpay(url, body) {
   if (orderId) return { items: orders.get(orderId)?.payments ?? [] };
   const shownOrder = orders.get(url.match(/^\/orders\/(.+)$/)?.[1]);
   if (shownOrder) return { id: shownOrder.id, status: shownOrder.isPaid ? "paid" : "attempted" };
+  if (url.startsWith("/orders?")) return { items: [] };
   return createFakeOrder(JSON.parse(body));
 }
 
@@ -46,6 +48,11 @@ const razorpay = createServer(async (request, response) => {
   let body = "";
   for await (const part of request) body += part;
   const answer = answerAsRazorpay(request.url, body);
+  if (refusesKeys) {
+    response.statusCode = 401;
+    response.end(JSON.stringify({ error: { code: "BAD_REQUEST_ERROR", description: "Authentication failed" } }));
+    return;
+  }
   response.statusCode = losesNextAnswer ? 500 : 200;
   losesNextAnswer = false;
   response.end(JSON.stringify(answer));
@@ -102,6 +109,8 @@ for (let attempt = 0; attempt < 120; attempt++) {
 }
 
 await sql`delete from attempts`;
+await sql`delete from problems`;
+await sql`delete from nightly_runs`;
 const passwordHash = await hashPassword(PASSWORD);
 const people = [];
 
@@ -386,11 +395,60 @@ const office = await signIn(admin.login, admin.password);
 await office.getByRole("button", { name: "Members", exact: true }).click();
 await office.getByRole("button", { name: "Fee due", exact: true }).click();
 await office.getByLabel("Search members").fill(ana.memberId);
-await office.getByText("1 found").waitFor();
+await office.getByText("1 found", { exact: true }).waitFor();
 check("the office lists whose fee is due", await office.getByText("Payer ana").isVisible());
 await office.getByRole("button", { name: "Open Payer ana" }).click();
 await office.getByText("Not paid yet.").waitFor();
 check("the office cannot pay for someone", (await office.getByRole("button", { name: /₹/ }).count()) === 0);
+// The Health tab: what works, what does not, and why.
+const zoe = await addMember("zoe");
+const { orderId: zoeOrder } = await startOrder(zoe);
+await sendMessage({ ...payment, id: `pay_${run}_zoe`, order_id: zoeOrder, status: "failed", error_description: "Bank declined", error_reason: "payment_failed" });
+const { cookie: healthCookie } = await logIn(admin.login, admin.password);
+const readHealth = (cookie = healthCookie) => fetch(`${BASE}/api/health`, { headers: { cookie } });
+check("members cannot see the health of the site", (await readHealth(ana.cookie)).status === 403);
+check("visitors neither", (await readHealth("")).status === 401);
+const health = await readHealth().then((r) => r.json());
+check("all four parts work", health.checks.map(({ state }) => state).join() === "good,good,good,good", health.checks);
+const lost = health.problems.find(({ kind }) => kind === "payment-lost");
+check("money that fits no membership is listed with its number", lost?.detail.includes("order_x"), health.problems);
+const guessed = health.problems.find(({ kind }) => kind === "payment-message");
+check("so is a message with a wrong signature", guessed?.count === 1, guessed);
+const stopped = health.stoppedPayments.find(({ memberId }) => memberId === zoe.memberId);
+check("a failed payment is listed with the reason of the bank", stopped?.reason === "Bank declined (payment_failed)", stopped);
+const crash = { kind: "browser-error", detail: `Test crash ${run}` };
+await Promise.all([1, 2, 3].map(() => post("/api/problem", crash, { cookie: ana.cookie })));
+await post("/api/problem", { ...crash, kind: "payment-lost" }, { cookie: ana.cookie });
+check("visitors cannot report", (await post("/api/problem", crash)).status === 401);
+const counted = (await readHealth().then((r) => r.json())).problems.filter(({ detail }) => detail === crash.detail);
+check("the same error is counted, and a browser cannot invent a payment problem", counted.length === 1 && counted[0].count === 3, counted);
+
+refusesKeys = true;
+await office.goto(`${BASE}/account`);
+await office.getByRole("button", { name: /^Website health/ }).getByText(/problems? to look at/).waitFor();
+await office.getByRole("button", { name: /^Website health/ }).click();
+await office.getByRole("heading", { name: "Something needs attention" }).waitFor();
+const failedStart = await start(await addMember("yan"));
+check("a payment that cannot start is refused, not lost", failedStart.status === 500, failedStart.status);
+check("the exact reason of Razorpay is shown", await office.getByText("Razorpay answered 401: BAD_REQUEST_ERROR Authentication failed").first().isVisible());
+await office.getByRole("button", { name: "Check again" }).click();
+await office.getByText("A member could not start or confirm a payment").waitFor();
+check("a payment that could not start is listed", true);
+refusesKeys = false;
+const healthProblems = await findAxeProblems(office);
+check("the Health tab passes the accessibility rules", healthProblems.length === 0, healthProblems);
+if (process.env.SHOTS) await office.screenshot({ path: `${process.env.SHOTS}/health.png`, fullPage: true });
+await office.setViewportSize({ width: 360, height: 740 });
+const healthOverflow = await office.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+check("the Health tab fits a phone", healthOverflow <= 0, healthOverflow);
+if (process.env.SHOTS) await office.screenshot({ path: `${process.env.SHOTS}/health-phone.png`, fullPage: true });
+for (const { id } of (await readHealth().then((r) => r.json())).problems) await post("/api/health/solve", { id }, { cookie: healthCookie });
+await office.getByRole("button", { name: "Check again" }).click();
+await office.getByRole("heading", { name: "Everything works" }).waitFor();
+check("solved problems leave the list", await office.getByText("No open problems.").isVisible());
+await sql`update nightly_runs set finished_at = now() - interval '3 days'`;
+const lateNight = (await readHealth().then((r) => r.json())).checks.find(({ name }) => name === "Nightly job");
+check("a nightly job that stopped is noticed", lateNight.state === "bad", lateNight);
 await browser.close();
 check("no page errors", problems.length === 0, problems);
 

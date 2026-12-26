@@ -1,0 +1,182 @@
+"use client";
+
+import { CircleCheck, CircleMinus, CircleX } from "lucide-react";
+import { useState } from "react";
+import { useRefresh, useServerData } from "@/components/account/queries";
+import { ActionButton, Message, Panel } from "@/components/account/ui";
+import { postJson } from "@/lib/api";
+import { readProblemText } from "@/lib/problems";
+import type { Health, HealthCheck, HealthNumber, Problem, StoppedPayment } from "@/lib/problems";
+
+const timeFormat = new Intl.DateTimeFormat("en-IN", {
+  dateStyle: "medium",
+  timeStyle: "short",
+  timeZone: "Asia/Kolkata",
+});
+const formatTime = (time: string) => timeFormat.format(new Date(time));
+
+const stateLooks = {
+  good: { Icon: CircleCheck, word: "Works", color: "text-primary" },
+  bad: { Icon: CircleX, word: "Problem", color: "text-brand-red-dark" },
+  off: { Icon: CircleMinus, word: "Not in use", color: "text-body" },
+};
+
+function ExactReason({ text }: { text: string }) {
+  return (
+    <p className="mt-2 rounded-[7px] bg-card-gray px-3 py-2 text-[13px]/[20px] text-ink">
+      Exact reason: <code className="wrap-anywhere select-all">{text}</code>
+    </p>
+  );
+}
+
+function CheckLine({ name, state, text, detail }: HealthCheck) {
+  const { Icon, word, color } = stateLooks[state];
+  return (
+    <li className="flex gap-3 py-3 text-sm/[22px]">
+      <Icon aria-hidden className={`mt-0.5 size-5 shrink-0 ${color}`} />
+      <div className="min-w-0">
+        <p className="font-semibold text-ink">
+          {name}: <span className={color}>{word}</span>
+        </p>
+        <p className="text-body">{text}</p>
+        {detail && <ExactReason text={detail} />}
+      </div>
+    </li>
+  );
+}
+
+type ProblemLineProps = { problem: Problem; isBusy: boolean; onSolve: (id: string) => void };
+
+function ProblemLine({ problem, isBusy, onSolve }: ProblemLineProps) {
+  const { id, kind, detail, count, firstAt, lastAt, solvedAt } = problem;
+  const { title, meaning, action, isUrgent } = readProblemText(kind);
+  const times = count === 1 ? `Once, ${formatTime(lastAt)}` : `${count} times, last ${formatTime(lastAt)}, first ${formatTime(firstAt)}`;
+  return (
+    <li className="py-4 text-sm/[22px]">
+      <p className="font-semibold text-ink">
+        {isUrgent && !solvedAt && <span className="text-brand-red-dark">Urgent: </span>}
+        {title}
+      </p>
+      <p className="text-body">{times}</p>
+      {!solvedAt && (
+        <>
+          <p className="mt-2 text-body">{meaning}</p>
+          <p className="mt-1 text-ink">
+            <span className="font-semibold">What to do:</span> {action}
+          </p>
+        </>
+      )}
+      <ExactReason text={detail} />
+      {!solvedAt && (
+        <ActionButton
+          look="plain"
+          className="mt-3"
+          disabled={isBusy}
+          aria-label={`Mark as solved: ${title}`}
+          onClick={() => onSolve(id)}
+        >
+          Mark as solved
+        </ActionButton>
+      )}
+    </li>
+  );
+}
+
+function Numbers({ numbers }: { numbers: HealthNumber[] }) {
+  return (
+    <dl className="grid grid-cols-2 gap-x-5 gap-y-4 md:grid-cols-3 lg:grid-cols-4">
+      {numbers.map(({ label, value }) => (
+        <div key={label} className="flex flex-col-reverse justify-end border-t border-line pt-3">
+          <dt className="text-[13px]/[18px] text-body">{label}</dt>
+          <dd className="font-heading text-lg/[26px] font-bold tabular-nums text-ink">{value}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+function StoppedPayments({ payments }: { payments: StoppedPayment[] }) {
+  return (
+    <Panel
+      title="Payments not finished"
+      note="Members who pressed Pay in the last 30 days and have not paid. They can press Pay again at any time."
+    >
+      <ul className="divide-y divide-line">
+        {payments.map(({ id, memberId, amount, openedAt, reason }) => (
+          <li key={id} className="py-3 text-sm/[22px]">
+            <p className="font-semibold text-ink">
+              {memberId}, ₹{amount / 100}
+            </p>
+            <p className="text-body">{formatTime(openedAt)}</p>
+            <p className="text-ink">{reason ?? "The member closed the payment window, or has not finished yet."}</p>
+          </li>
+        ))}
+      </ul>
+    </Panel>
+  );
+}
+
+/** Everything an admin needs to see whether the website works, and why something did not. */
+export function HealthPanel() {
+  const { data, error: loadError } = useServerData<Health>("/api/health", { isAlwaysFresh: true });
+  const refresh = useRefresh();
+  const [isBusy, setIsBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  async function checkAgain() {
+    setIsBusy(true);
+    await refresh();
+    setIsBusy(false);
+  }
+  async function solve(id: string) {
+    setIsBusy(true);
+    const result = await postJson("/api/health/solve", { id });
+    setError(result.error ?? "");
+    await checkAgain();
+  }
+
+  if (loadError) return <Message text={loadError} isError />;
+  if (!data) return <p className="text-sm text-body">Checking the website...</p>;
+
+  const isUrgent = ({ kind }: Problem) => Boolean(readProblemText(kind).isUrgent);
+  const open = data.problems
+    .filter(({ solvedAt }) => !solvedAt)
+    .toSorted((a, b) => Number(isUrgent(b)) - Number(isUrgent(a)));
+  const solved = data.problems.filter(({ solvedAt }) => solvedAt);
+  const isGood = open.length === 0 && data.checks.every(({ state }) => state !== "bad");
+  const renderProblem = (problem: Problem) => (
+    <ProblemLine key={problem.id} problem={problem} isBusy={isBusy} onSolve={solve} />
+  );
+  return (
+    <div className="grid gap-6">
+      <Panel
+        title={isGood ? "Everything works" : "Something needs attention"}
+        note="These four parts were tested just now."
+      >
+        <ul className="divide-y divide-line">
+          {data.checks.map((check) => (
+            <CheckLine key={check.name} {...check} />
+          ))}
+        </ul>
+        <ActionButton look="plain" className="mt-4" disabled={isBusy} onClick={checkAgain}>
+          {isBusy ? "Checking..." : "Check again"}
+        </ActionButton>
+      </Panel>
+      <Panel title="Problems" note="Every error on the website, with its exact reason. The same error is counted, not repeated.">
+        {error && <Message text={error} isError />}
+        {open.length === 0 && <p className="text-sm text-body">No open problems.</p>}
+        <ul className="divide-y divide-line">{open.map(renderProblem)}</ul>
+        {solved.length > 0 && (
+          <details className="mt-4 border-t border-line pt-3">
+            <summary className="cursor-pointer py-2 text-sm font-semibold text-primary">Solved ({solved.length})</summary>
+            <ul className="divide-y divide-line">{solved.map(renderProblem)}</ul>
+          </details>
+        )}
+      </Panel>
+      {data.stoppedPayments.length > 0 && <StoppedPayments payments={data.stoppedPayments} />}
+      <Panel title="Numbers">
+        <Numbers numbers={data.numbers} />
+      </Panel>
+    </div>
+  );
+}

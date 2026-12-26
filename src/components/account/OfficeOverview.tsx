@@ -1,6 +1,6 @@
 "use client";
 
-import { Trophy } from "lucide-react";
+import { Activity, Trophy } from "lucide-react";
 import Image from "next/image";
 import type { ReactNode } from "react";
 import { useServerData } from "@/components/account/queries";
@@ -9,7 +9,7 @@ import type { PublicRole } from "@/lib/registration";
 import { publicRoles, roleLabels, roleSlug } from "@/lib/roles";
 
 type RoleCount = { role: PublicRole; approved: number; pending: number };
-type Summary = { roles: RoleCount[]; tournaments: { total: number; open: number } };
+type Summary = { roles: RoleCount[]; tournaments: { total: number; open: number }; problems: number };
 
 type TileProps = {
   title: string;
@@ -41,10 +41,20 @@ function Tile({ title, icon, total, news, onOpen }: TileProps) {
   );
 }
 
-type OfficeOverviewProps = { onOpenRole: (role: PublicRole) => void; onOpenTournaments: () => void };
+type OfficeOverviewProps = {
+  onOpenRole: (role: PublicRole) => void;
+  onOpenTournaments: () => void;
+  /** Only for admins. */
+  onOpenHealth?: () => void;
+};
+
+function describeProblems(count: number) {
+  if (count === 0) return "";
+  return count === 1 ? "1 problem to look at" : `${count} problems to look at`;
+}
 
 /** The first screen of admins and district officers: how many there are, and what waits for them. */
-export function OfficeOverview({ onOpenRole, onOpenTournaments }: OfficeOverviewProps) {
+export function OfficeOverview({ onOpenRole, onOpenTournaments, onOpenHealth }: OfficeOverviewProps) {
   const { data, error } = useServerData<Summary>("/api/members/summary");
   if (error) return <Message text={error} isError />;
   if (!data) return <p className="text-sm text-body">Loading...</p>;
@@ -73,6 +83,15 @@ export function OfficeOverview({ onOpenRole, onOpenTournaments }: OfficeOverview
         news={open > 0 ? `${open} open for entries` : ""}
         onOpen={onOpenTournaments}
       />
+      {onOpenHealth && (
+        <Tile
+          title="Website health"
+          icon={<Activity aria-hidden strokeWidth={1.25} className="size-12 text-primary" />}
+          total="Errors, payments and numbers"
+          news={describeProblems(data.problems)}
+          onOpen={onOpenHealth}
+        />
+      )}
     </ul>
   );
 }

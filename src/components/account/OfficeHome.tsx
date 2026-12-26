@@ -1,3 +1,4 @@
+import dynamic from "next/dynamic";
 import { useState } from "react";
 import { ActivityPanel } from "@/components/account/ActivityPanel";
 import { ChangePassword } from "@/components/account/ChangePassword";
@@ -13,8 +14,12 @@ import { TournamentsPanel } from "@/components/account/TournamentsPanel";
 import type { Me } from "@/components/account/types";
 import type { PublicRole } from "@/lib/registration";
 
+// Opened rarely, so it is not part of the first download.
+const HealthPanel = dynamic(() => import("@/components/account/HealthPanel").then((file) => file.HealthPanel));
+
 const HOME = "Home";
 const MEMBERS = "Members";
+const HEALTH = "Health";
 
 type OfficeActions = {
   /** The role whose list is open, or empty for all. */
@@ -29,7 +34,13 @@ function listOfficeTabs(me: Me, { role, openRole, openTab }: OfficeActions) {
   const tabs: Tab[] = [
     {
       name: HOME,
-      content: <OfficeOverview onOpenRole={openRole} onOpenTournaments={() => openTab("Tournaments")} />,
+      content: (
+        <OfficeOverview
+          onOpenRole={openRole}
+          onOpenTournaments={() => openTab("Tournaments")}
+          onOpenHealth={isAdmin ? () => openTab(HEALTH) : undefined}
+        />
+      ),
     },
     {
       name: MEMBERS,
@@ -41,6 +52,7 @@ function listOfficeTabs(me: Me, { role, openRole, openTab }: OfficeActions) {
     tabs.push({ name: "Website", content: <ContentPanel /> });
     tabs.push({ name: "Districts", content: <DistrictsPanel /> });
     tabs.push({ name: "Activity", content: <ActivityPanel /> });
+    tabs.push({ name: HEALTH, content: <HealthPanel /> });
   }
   if (listRegistered(me).length > 0) {
     tabs.push({ name: "My membership", content: <MemberHome me={me} /> });

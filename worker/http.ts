@@ -1,4 +1,5 @@
 import type { Bucket } from "./files.ts";
+import { reportProblem } from "./problems.ts";
 import { readSession } from "./session.ts";
 import type { SessionUser, Sql } from "./session.ts";
 
@@ -56,7 +57,7 @@ export function describeError(error: unknown, env: Env) {
  */
 export async function tryPublish(env: Env, ...jobs: Promise<void>[]) {
   const failed = (await Promise.allSettled(jobs)).filter((result) => result.status === "rejected");
-  for (const { reason } of failed) console.error("publish failed", describeError(reason, env));
+  for (const { reason } of failed) reportProblem("publish-failed", describeError(reason, env));
   return failed.length > 0 ? NOT_PUBLISHED : undefined;
 }
 

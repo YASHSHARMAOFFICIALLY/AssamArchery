@@ -17,6 +17,7 @@ import {
   findRejectedFiles, listDistrictAccounts, listMembers, registerAccount, resetPassword,
 } from "./members.ts";
 import type { Application, Decision, MemberFilter } from "./members.ts";
+import { countOpenProblems } from "./problems.ts";
 import { hasPayments } from "./razorpay.ts";
 import {
   cleanLine, isId, readAccount, readEmail, readFields, readForm, readName, readNetwork, readRole,
@@ -141,7 +142,8 @@ const showMembers = forUsers(canManageMembers, async ({ url, sql }, user) => {
 });
 
 const showSummary = forUsers(canManageMembers, async ({ sql }, user) => {
-  return reply(200, await countMembers(sql, user));
+  const [counts, problems] = await Promise.all([countMembers(sql, user), isAdmin(user) ? countOpenProblems(sql) : 0]);
+  return reply(200, { ...counts, problems });
 });
 
 /** A POST, because each download of personal details is recorded. */

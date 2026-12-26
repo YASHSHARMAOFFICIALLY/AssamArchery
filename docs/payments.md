@@ -79,7 +79,7 @@ Two things rest only on Razorpay's documentation, so try them here too:
 1. Dashboard, **Live Mode**, Account & Settings, Payment Capture: automatic. Otherwise payments are sent back.
 2. API Keys: generate a live key.
 3. Developers, Webhooks, Add: `https://<site>/api/payment/webhook`, a long random secret, an alert email address,
-   and the events `payment.captured`, `order.paid` and `refund.processed`.
+   and the events `payment.captured`, `payment.failed`, `order.paid` and `refund.processed`.
 4. Release the code, then add the secrets:
 
    ```bash
@@ -100,8 +100,8 @@ refunds already on their way are then still recorded.
 
 - Who has not paid: Members, list "Fee due". The download has the column "Fee paid up to".
 - Refund: in the Razorpay dashboard, in full. The site takes the year back by itself. A partial refund changes nothing.
-- A log line "payment does not fit any order" means that someone paid and got nothing, also when their
-  registration was deleted meanwhile. Look it up in the dashboard.
+- The Health tab lists payments that failed, with the reason of the bank, and money that arrived but fits no
+  membership. Look up the payment number in the Razorpay dashboard.
 
 ## Not built
 

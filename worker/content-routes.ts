@@ -12,6 +12,7 @@ import {
 import type { StoredFiles } from "./files.ts";
 import { forUsers, isAdmin, refuse, reply, replySaved, tryPublish } from "./http.ts";
 import type { Env, Routes } from "./http.ts";
+import { reportProblem } from "./problems.ts";
 import { isId, readFields, readForm } from "./request.ts";
 import { RESULTS_FILE } from "./results.ts";
 
@@ -58,7 +59,7 @@ const showContent = forUsers(isAdmin, async ({ url, sql }) => {
 async function deleteUnshown(env: Env, files: StoredFiles, warning?: string) {
   if (!warning) return deleteFiles(env.FILES, files);
   const keys = Object.values(files).map(({ key }) => key);
-  if (keys.length > 0) console.error("not published, old files kept", keys.join());
+  if (keys.length > 0) reportProblem("files-left", "kept after a failed publish:", keys.join());
 }
 
 /** Adds an item, or changes the one whose id is given. */

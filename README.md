@@ -291,7 +291,17 @@ Proposed, not built:
 
 ## Finding out about failures
 
-Errors are in the Cloudflare dashboard: Workers, `archery-association-of-assam`, Logs. Nobody is told about them.
+Admins open the **Health** tab. It tests the database, the storage, Razorpay and the nightly job, and lists every
+error in plain words with its exact reason, payments that members did not finish, and the numbers of the site. The
+first screen shows how many problems are open. The texts are in `src/lib/problems.ts`. To add a kind of problem,
+write its text there and call `reportProblem` where it happens.
+
+- The same error is one line that counts. After "Mark as solved" it comes back only if it happens again.
+- If the database is down, nobody can log in, so nobody sees the tab. Errors of that time wait in the storage under
+  `problems/` and are listed afterwards.
+- Errors in the browser are reported only from the account page.
+- Nobody gets a message about a new problem. That needs a domain and email first.
+- Everything is also in the Cloudflare dashboard: Workers, `archery-association-of-assam`, Logs.
 
 `.github/workflows/live-site.yml` opens the home page, `/login` and the published lists of the live site every hour.
 GitHub sends an email when it fails. It runs only from `main`. It notices a site that is down, not a single failed

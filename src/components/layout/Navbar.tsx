@@ -181,7 +181,13 @@ export function Navbar() {
       >
         <Image src={site.logo} alt="" width={80} height={80} className="size-12 nav:size-20" loading="eager" />
       </Link>
-      <div className="flex h-[60px] items-center justify-end px-(--container-inset) nav:h-[58px] nav:justify-center">
+      <div
+        className={cn(
+          "flex h-[60px] items-center justify-end px-(--container-inset) nav:h-[58px] nav:justify-center",
+          // On small laptops the middle of the page is too close to the logo.
+          "nav:max-[1360px]:pl-[calc(var(--container-inset)+100px)]",
+        )}
+      >
         <DesktopNav pathname={pathname} />
         <button
           type="button"

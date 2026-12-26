@@ -6,9 +6,13 @@ import { publishContent, publishMembers } from "./content.ts";
 import { contentRoutes, servePublic } from "./content-routes.ts";
 import { describeError, FAILED, isOverLimit, refuse, TOO_MANY, tryPublish } from "./http.ts";
 import type { Context, Env, Routes } from "./http.ts";
+import { recordNight } from "./health.ts";
+import { healthRoutes } from "./health-routes.ts";
 import { memberRoutes } from "./member-routes.ts";
 import { checkPayments } from "./payments.ts";
 import { paymentRoutes, receiveMessage } from "./payment-routes.ts";
+import { collectProblems, removeOldProblems, reportProblem, solvePublishing } from "./problems.ts";
+import type { Background } from "./problems.ts";
 import { hasPayments } from "./razorpay.ts";
 import { readNetwork } from "./request.ts";
 import { publishResults } from "./results.ts";
@@ -16,7 +20,7 @@ import { readSession } from "./session.ts";
 import { tournamentRoutes } from "./tournament-routes.ts";
 
 const routes: Routes = {
-  ...authRoutes, ...memberRoutes, ...contentRoutes, ...tournamentRoutes, ...paymentRoutes,
+  ...authRoutes, ...memberRoutes, ...contentRoutes, ...tournamentRoutes, ...paymentRoutes, ...healthRoutes,
 };
 
 /** The payment window comes from Razorpay. Only the account page may load it. */
@@ -63,38 +67,62 @@ async function servePrivatePage({ request, env, sql }: Context) {
   return new Response(page.body, { status: page.status, headers });
 }
 
+/** Reading is tried twice, because a short break in the connection is the most common failure. */
+async function answer(context: Context, isApi: boolean) {
+  const handle = () => (isApi ? handleApi(context) : servePrivatePage(context));
+  if (context.request.method !== "GET") return handle();
+  return handle().catch(handle);
+}
+
+async function runNight(env: Env) {
+  const sql = neon(env.DATABASE_URL);
+  const publishers = [publishContent, publishMembers, publishResults];
+  const warning = await tryPublish(env, ...publishers.map((publishFile) => publishFile(sql, env.FILES)));
+  const steps = [
+    async () => warning || solvePublishing(sql),
+    async () => hasPayments(env) && checkPayments(sql, env),
+    () => removeOldProblems(sql),
+    () => recordNight(sql, env.FILES),
+  ];
+  // One failure does not stop the others.
+  for (const step of steps) {
+    await step().catch((error) => reportProblem("nightly-failed", describeError(error, env)));
+  }
+}
+
+async function handleRequest(request: Request, env: Env) {
+  const url = new URL(request.url);
+  const isApi = url.pathname.startsWith("/api/");
+  if (isUnencrypted(url)) {
+    if (isApi) return refuse(403, "Please open this site with https.");
+    url.protocol = "https:";
+    return Response.redirect(url.toString(), 301);
+  }
+  // These pages are public. They pass through here only for the https check above.
+  if (/^\/(login|register)(\/|$)/.test(url.pathname)) return env.ASSETS.fetch(request);
+  try {
+    // Read by every visitor, so it must not touch the database or the limit per network.
+    const published = await servePublic(request, url, env);
+    if (published) return published;
+    if (await isOverLimit(env.REQUEST_LIMIT, readNetwork(request))) return refuse(429, TOO_MANY);
+    const context = { request, url, env, sql: neon(env.DATABASE_URL) };
+    return await answer(context, isApi);
+  } catch (error) {
+    const kind = url.pathname.startsWith("/api/payment") ? "payment-request" : "request-failed";
+    reportProblem(kind, `${request.method} ${url.pathname}:`, describeError(error, env));
+    if (isApi) return refuse(500, FAILED);
+    return new Response(FAILED, { status: 500, headers: { "Cache-Control": "no-store" } });
+  }
+}
+
 const worker = {
   /** Every night. Repairs what could not be published or confirmed during the day, and adds people who turned 18. */
-  async scheduled(_event: unknown, env: Env) {
-    const sql = neon(env.DATABASE_URL);
-    const publishers = [publishContent, publishMembers, publishResults];
-    await tryPublish(env, ...publishers.map((publishFile) => publishFile(sql, env.FILES)));
-    if (hasPayments(env)) await checkPayments(sql, env);
+  async scheduled(_event: unknown, env: Env, background: Background) {
+    await collectProblems(env, background, () => runNight(env));
   },
 
-  async fetch(request: Request, env: Env) {
-    const url = new URL(request.url);
-    const isApi = url.pathname.startsWith("/api/");
-    if (isUnencrypted(url)) {
-      if (isApi) return refuse(403, "Please open this site with https.");
-      url.protocol = "https:";
-      return Response.redirect(url.toString(), 301);
-    }
-    // These pages are public. They pass through here only for the https check above.
-    if (/^\/(login|register)(\/|$)/.test(url.pathname)) return env.ASSETS.fetch(request);
-    try {
-      // Read by every visitor, so it must not touch the database or the limit per network.
-      const published = await servePublic(request, url, env);
-      if (published) return published;
-      if (await isOverLimit(env.REQUEST_LIMIT, readNetwork(request))) return refuse(429, TOO_MANY);
-      const context = { request, url, env, sql: neon(env.DATABASE_URL) };
-      if (isApi) return await handleApi(context);
-      return await servePrivatePage(context);
-    } catch (error) {
-      console.error("request failed", describeError(error, env));
-      if (isApi) return refuse(500, FAILED);
-      return new Response(FAILED, { status: 500, headers: { "Cache-Control": "no-store" } });
-    }
+  fetch(request: Request, env: Env, background: Background) {
+    return collectProblems(env, background, () => handleRequest(request, env));
   },
 };
 
