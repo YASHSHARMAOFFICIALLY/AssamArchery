@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { readContentForm } from "../src/lib/content.ts";
-import { canPay, isPaid, readDay } from "../src/lib/fees.ts";
+import { canPay, findNextEnd, isPaid, readDay } from "../src/lib/fees.ts";
 import { toCsv } from "../src/lib/csv.ts";
 import { groupByEvent, readResults } from "../src/lib/results.ts";
 import { districts, isMinor, isShown, listFields } from "../src/lib/registration.ts";
@@ -234,11 +234,20 @@ test("the last paid day still counts, in Indian time", () => {
   assert.equal(isPaid(null), false);
 });
 
-test("the next year can be paid 60 days before the end, not earlier", () => {
-  const now = Date.parse("2027-01-01T06:00:00Z");
-  assert.equal(canPay(null, now), true);
-  assert.equal(canPay("2027-03-01", now), true);
-  assert.equal(canPay("2027-03-02", now), false);
+test("the next year can be paid from 1 November", () => {
+  const october = Date.parse("2027-10-31T06:00:00Z");
+  const november = Date.parse("2027-11-01T06:00:00Z");
+  assert.equal(canPay(null, october), true);
+  assert.equal(canPay("2027-12-31", october), false);
+  assert.equal(canPay("2027-12-31", november), true);
+  assert.equal(canPay("2028-12-31", november), false);
+});
+
+test("every membership ends on 31 December", () => {
+  assert.equal(findNextEnd(null, "2027-01-01"), "2027-12-31");
+  assert.equal(findNextEnd(null, "2027-12-30"), "2027-12-31");
+  assert.equal(findNextEnd("2027-12-31", "2027-11-01"), "2028-12-31");
+  assert.equal(findNextEnd("2024-12-31", "2027-05-05"), "2027-12-31");
 });
 
 test("only a message signed with the webhook secret is from Razorpay", () => {

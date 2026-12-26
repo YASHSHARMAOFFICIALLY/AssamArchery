@@ -8,7 +8,7 @@ import { ActionButton, Message } from "@/components/account/ui";
 import { site } from "@/data/site";
 import { postJson } from "@/lib/api";
 import { openCheckout } from "@/lib/checkout";
-import { canPay, isPaid, yearlyFees } from "@/lib/fees";
+import { canPay, findNextEnd, isPaid, yearlyFees } from "@/lib/fees";
 import type { PublicRole } from "@/lib/registration";
 import { roleLabels } from "@/lib/roles";
 import { formatDate } from "@/lib/utils";
@@ -66,10 +66,11 @@ function describeForOffice({ paidUntil }: Member) {
 
 function describeFee({ paidUntil, role }: Member) {
   const fee = `₹${yearlyFees[role as PublicRole]}`;
-  if (!paidUntil) return `The yearly fee is ${fee}. Your ID card opens once it is paid.`;
+  const nextEnd = formatDate(findNextEnd(paidUntil));
+  if (!paidUntil) return `The yearly fee is ${fee}. If you pay today, your ID card is valid up to ${nextEnd}.`;
   const day = formatDate(paidUntil);
-  if (!isPaid(paidUntil)) return `Your membership ended on ${day}. Pay ${fee} to renew it for one year.`;
-  if (canPay(paidUntil)) return `Your membership ends on ${day}. Renew now for ${fee}: the new year starts after that day.`;
+  if (!isPaid(paidUntil)) return `Your membership ended on ${day}. Renew for ${fee}, valid up to ${nextEnd}.`;
+  if (canPay(paidUntil)) return `Your membership ends on ${day}. You can already renew for ${fee}, valid up to ${nextEnd}.`;
   return `Your fee is paid. Your membership is valid up to ${day}.`;
 }
 
@@ -88,7 +89,7 @@ export function FeeBox({ member, onPaid }: FeeBoxProps) {
 
   /** Returns what to show afterwards. An empty text means that the member closed the window. */
   async function pay(): Promise<typeof message> {
-    const started = await postJson<StartedPayment>("/api/payment/start", { id });
+    const started = await postJson<StartedPayment>("/api/payment/start", { id, seenPaidUntil: paidUntil });
     if (started.error !== undefined) return { text: started.error, isError: true };
     if (started.data.isPaid) return { text: PAID, isError: false };
 

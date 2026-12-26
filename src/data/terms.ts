@@ -53,7 +53,7 @@ export const terms: LegalSection[] = [
     title: "Yearly fee",
     points: [
       "Registration is free. After approval, each role has a yearly fee, which is on the page Fees.",
-      "The ID card opens once the fee is paid, and is valid for one year from that day.",
+      "The ID card opens once the fee is paid, and is valid up to 31 December of that year.",
       "The page Refund Policy says when a fee is returned.",
     ],
   },

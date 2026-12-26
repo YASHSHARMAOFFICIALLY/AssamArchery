@@ -48,7 +48,7 @@ export async function openPayment(sql: Sql, env: Env, { id, role, memberId }: Pa
 }
 
 /**
- * Records that an order was paid, and adds one year to the registration. Everything that learns about a payment
+ * Records that an order was paid. It counts until 31 December of this year, or of the year after the last paid one. Everything that learns about a payment
  * comes through here, in any order and any number of times: only the first call changes something.
  */
 async function savePaid(sql: Sql, payment: RazorpayPayment) {
@@ -59,9 +59,9 @@ async function savePaid(sql: Sql, payment: RazorpayPayment) {
       for update
     ), member as (
       update user_roles
-      set paid_until = (greatest(
-        user_roles.paid_until + 1, (now() at time zone 'Asia/Kolkata')::date
-      ) + interval '1 year - 1 day')::date
+      set paid_until = make_date(greatest(
+        extract(year from user_roles.paid_until) + 1, extract(year from now() at time zone 'Asia/Kolkata')
+      )::int, 12, 31)
       from bill where user_roles.id = bill.user_role_id
       returning user_roles.id, user_roles.paid_until
     )

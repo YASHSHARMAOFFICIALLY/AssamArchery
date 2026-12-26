@@ -1,4 +1,4 @@
-import { canPay } from "../src/lib/fees.ts";
+import { canPay, isPaid } from "../src/lib/fees.ts";
 import type { PublicRole } from "../src/lib/registration.ts";
 import { isOverAttempts } from "./attempts.ts";
 import { anyone, forUsers, LOCKED, refuse, reply } from "./http.ts";
@@ -26,7 +26,7 @@ async function findPayer(sql: Sql, user: SessionUser, id: unknown) {
 /** Opens a payment. The server chooses the amount, and first looks whether an earlier try went through. */
 const startPayment = forUsers(anyone, async ({ request, env, sql }, user) => {
   if (!hasPayments(env)) return refuse(503, NO_PAYMENTS);
-  const { id } = await readFields(request);
+  const { id, seenPaidUntil } = await readFields(request);
   const member = await findPayer(sql, user, id);
   if (!member) return refuse(404, "Not found.");
   if (await isOverAttempts(sql, `payment ${user.id}`, MAX_PAYMENT_TRIES)) return refuse(429, LOCKED);
@@ -37,7 +37,10 @@ const startPayment = forUsers(anyone, async ({ request, env, sql }, user) => {
     if (isWaiting) return refuse(409, WAITING);
   }
   const { paidUntil } = await findMember(sql, user, member.id) ?? member;
-  if (!canPay(paidUntil)) return reply(200, { isPaid: true });
+  // A payment arrived since the screen was loaded. In November and December the next year could be paid already,
+  // so going on would take a second fee that the member did not ask for.
+  const isScreenOld = seenPaidUntil !== paidUntil;
+  if (isScreenOld || !canPay(paidUntil)) return reply(200, { isPaid: true });
 
   const { role, memberId } = member as unknown as { role: PublicRole; memberId: string };
   const order = await openPayment(sql, env, { id: member.id, role, memberId });
@@ -63,10 +66,10 @@ const confirmPayment = forUsers(anyone, async ({ request, env, sql }, user) => {
 
   const open = await findOpenPayment(sql, member.id);
   // No open order: the message from Razorpay was faster.
-  if (!open?.orderId) return reply(200, { isPaid: !canPay(member.paidUntil) });
+  if (!open?.orderId) return reply(200, { isPaid: isPaid(member.paidUntil) });
   const { isWaiting } = await checkOrder(sql, env, open.orderId);
-  const isPaid = await findOpenPayment(sql, member.id) === null;
-  return reply(200, { isPaid, message: isWaiting && !isPaid ? WAITING : undefined });
+  const isDone = await findOpenPayment(sql, member.id) === null;
+  return reply(200, { isPaid: isDone, message: isWaiting && !isDone ? WAITING : undefined });
 });
 
 const showPayments = forUsers(anyone, async ({ url, sql }, user) => {

@@ -1,6 +1,6 @@
 import type { PublicRole } from "./registration.ts";
 
-/** Rupees for one year, as the association decided on 26 December 2026. */
+/** Rupees for one calendar year, as the association decided on 26 December 2026. */
 export const yearlyFees: Record<PublicRole, number> = {
   archer: 200,
   coach: 400,
@@ -10,8 +10,8 @@ export const yearlyFees: Record<PublicRole, number> = {
   fan: 100,
 };
 
-/** Members can pay for the next year this many days before the current one ends. */
-export const RENEWAL_DAYS = 60;
+/** Every year ends on 31 December. Members can pay for the next one this many days before, from 1 November. */
+export const RENEWAL_DAYS = 61;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const dayFormat = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" });
@@ -25,4 +25,10 @@ export const isPaid = (paidUntil: string | null, today = readDay()) => paidUntil
 /** Whether the member should see the button to pay: nothing is paid, or the year ends soon. */
 export function canPay(paidUntil: string | null, now = Date.now()) {
   return !isPaid(paidUntil, readDay(now + RENEWAL_DAYS * DAY_MS));
+}
+
+/** The last day after paying today. The database does the same in savePaid, in worker/payments.ts. */
+export function findNextEnd(paidUntil: string | null, today = readDay()) {
+  const yearAfterPaid = paidUntil ? Number(paidUntil.slice(0, 4)) + 1 : 0;
+  return `${Math.max(yearAfterPaid, Number(today.slice(0, 4)))}-12-31`;
 }

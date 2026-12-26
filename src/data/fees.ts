@@ -13,8 +13,9 @@ export const fees: LegalSection[] = [
     points: [
       "Registration itself is free. You pay only after the association has approved you.",
       "Log in and pay online by UPI, card, net banking or wallet. Your ID card then opens.",
-      "The fee covers one year from the day of payment. The last day is on your ID card.",
-      "You can renew from 60 days before that day. The new year starts after it, so you lose no days.",
+      "You can register and pay on any day. Every membership ends on 31 December of the year you pay for.",
+      "The fee is the same all year. If you pay on 30 December, your membership ends the next day.",
+      "From 1 November, members who have paid for this year can pay for the next year.",
       "Each role has its own registration and its own fee.",
     ],
   },

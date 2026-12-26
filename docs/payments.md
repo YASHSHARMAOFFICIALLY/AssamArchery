@@ -8,8 +8,8 @@ documentation on 26 December 2026.
 1. A person registers for free. The association approves them.
 2. The member logs in, presses Pay, and pays in Razorpay's window by UPI, card, net banking or wallet.
 3. Our server asks Razorpay whether the money arrived. What the browser says is never used.
-4. The ID card opens, with "Valid up to". The year starts on the day of payment. A renewal, possible from 60 days
-   before the end, starts after the old year.
+4. The ID card opens, with "Valid up to". Every membership ends on 31 December, whatever day it was
+   paid: a fee paid on 30 December ends the next day. From 1 November, members can also pay for the next year.
 
 Three things can report a payment: the return from the window, Razorpay's message (webhook), and a check every night.
 All three use `settle` in `worker/payments.ts`, which counts an order only once.

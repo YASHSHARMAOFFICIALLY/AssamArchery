@@ -211,7 +211,7 @@ public code, so the look is not confirmed.
       400, fan 100, escort 100, every year, through Razorpay. See `docs/payments.md`. To confirm: paid after approval
 - [ ] **C10. NSRS and AAI ID.** Asked for on 26 December as mandatory. Archers must say whether they have each one,
       and give the number if they do. To confirm: may beginners register without them?
-- [ ] **C2. Validity.** Built as one year from the day of payment. To confirm: not until 31 December?
+- [x] **C2. Validity.** Always until 31 December, whatever day the fee is paid. The fee is the same all year
 - [ ] **C3. Domain name.** Blocks email: address checks, approval messages and resetting a password without help.
       Also blocks Google
 - [ ] **C4. Points formula.** Blocks automatic rankings. Admins type them until then

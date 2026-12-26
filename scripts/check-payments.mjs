@@ -5,7 +5,7 @@ import { createHmac } from "node:crypto";
 import { writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { chromium } from "playwright-core";
-import { yearlyFees } from "../src/lib/fees.ts";
+import { readDay, yearlyFees } from "../src/lib/fees.ts";
 import { hashPassword } from "../worker/password.ts";
 import { accounts, BASE, check, finish, logIn, post, sql } from "./test-helpers.mjs";
 
@@ -104,17 +104,21 @@ async function addMember(name, role = "archer", status = "active") {
   return { id: row.id, email, memberId, cookie };
 }
 
-const start = (person, body = {}) => post("/api/payment/start", { id: person.id, ...body }, { cookie: person.cookie });
+/** Starts a payment from a screen that is up to date, unless "body" says otherwise. */
+async function start(person, body = {}) {
+  const seenPaidUntil = await readEnd(person);
+  return post("/api/payment/start", { id: person.id, seenPaidUntil, ...body }, { cookie: person.cookie });
+}
 const startOrder = async (person) => (await start(person)).json();
 const confirm = (person) => post("/api/payment/confirm", { id: person.id }, { cookie: person.cookie }).then((r) => r.json());
 
-/** The paid days that are left, counting today. */
-async function countDays(person) {
-  const [{ days }] = await sql`
-    select paid_until - (now() at time zone 'Asia/Kolkata')::date + 1 as days from user_roles where id = ${person.id}`;
-  return days;
+async function readEnd(person) {
+  const [{ end }] = await sql`select paid_until::text as end from user_roles where id = ${person.id}`;
+  return end;
 }
-const isYear = (days) => days === 365 || days === 366;
+const year = Number(readDay().slice(0, 4));
+const thisYear = `${year}-12-31`;
+const nextYear = `${year + 1}-12-31`;
 
 const ana = await addMember("ana");
 const ben = await addMember("ben", "coach");
@@ -134,23 +138,27 @@ check("trying again uses the same order", again.every(({ orderId }) => orderId =
 
 // What the browser says does not count.
 const unpaid = await confirm(ana);
-check("nothing is paid because the browser says so", unpaid.isPaid === false && (await countDays(ana)) === null);
+check("nothing is paid because the browser says so", unpaid.isPaid === false && (await readEnd(ana)) === null);
 
 // Messages from Razorpay.
 const payment = payAtRazorpay(first.orderId);
 check("a message with a wrong signature is refused", (await sendMessage(payment, "guess")).status === 400);
 check("a message without a signature is refused", (await post("/api/payment/webhook", {})).status === 400);
 const cheap = await sendMessage({ ...payment, amount: 100 });
-check("a smaller amount does not count", cheap.status === 200 && (await countDays(ana)) === null);
+check("a smaller amount does not count", cheap.status === 200 && (await readEnd(ana)) === null);
 await sendMessage({ ...payment, currency: "USD" });
 await sendMessage({ ...payment, status: "failed" });
 await sendMessage({ ...payment, status: "authorized" });
-check("only captured rupees count", (await countDays(ana)) === null);
+check("only captured rupees count", (await readEnd(ana)) === null);
 const sent = await Promise.all([1, 2, 3, 4, 5].map(() => sendMessage(payment)));
-const anaDays = await countDays(ana);
-check("a message that arrives five times adds one year", sent.every((r) => r.status === 200) && isYear(anaDays), anaDays);
+const anaEnd = await readEnd(ana);
+check("a message that arrives five times adds one year", sent.every((r) => r.status === 200) && anaEnd === thisYear, anaEnd);
 check("the browser learns about it", (await confirm(ana)).isPaid === true);
-check("a paid year cannot be paid again", (await startOrder(ana)).isPaid === true);
+const old = await start(ana, { seenPaidUntil: null }).then((r) => r.json());
+check("an old screen cannot take a second fee, not even in December", old.isPaid === true, old);
+await sql`update user_roles set paid_until = ${nextYear} where id = ${ana.id}`;
+check("the year after next cannot be paid", (await startOrder(ana)).isPaid === true);
+await sql`update user_roles set paid_until = ${thisYear} where id = ${ana.id}`;
 check("an unknown order is accepted and ignored", (await sendMessage({ ...payment, order_id: "order_x" })).status === 200);
 
 // No message arrives: the return from the window, the next try, and the night each find the payment.
@@ -160,26 +168,29 @@ const early = await start(ben);
 check("nobody pays twice while the bank is slow", early.status === 409, early.status);
 check("and the member is told to wait", (await confirm(ben)).message?.includes("Do not pay again"));
 payAtRazorpay(benOrder.orderId);
-check("the return from the window finds the payment", (await confirm(ben)).isPaid && isYear(await countDays(ben)));
+check("the return from the window finds the payment", (await confirm(ben)).isPaid && (await readEnd(ben)) === thisYear);
 
 const cai = await addMember("cai");
 payAtRazorpay((await startOrder(cai)).orderId);
-check("the next try finds the payment", (await startOrder(cai)).isPaid === true && isYear(await countDays(cai)));
+check("the next try finds the payment", (await startOrder(cai)).isPaid === true && (await readEnd(cai)) === thisYear);
 
 const dev = await addMember("dev");
 payAtRazorpay((await startOrder(dev)).orderId);
 await fetch(`${BASE}/cdn-cgi/handler/scheduled`);
-check("the night finds the payment", isYear(await countDays(dev)), await countDays(dev));
+check("the night finds the payment", (await readEnd(dev)) === thisYear, await readEnd(dev));
 
 // Renewal.
-await sql`update user_roles set paid_until = (now() at time zone 'Asia/Kolkata')::date + 9 where id = ${dev.id}`;
-const renewal = await startOrder(dev);
-await sendMessage(payAtRazorpay(renewal.orderId));
-const renewedDays = await countDays(dev);
-check("renewing early loses no days", isYear(renewedDays - 10), renewedDays);
-await sql`update user_roles set paid_until = '2020-01-01' where id = ${dev.id}`;
+await sql`update user_roles set paid_until = ${`${year - 1}-12-31`} where id = ${dev.id}`;
 await sendMessage(payAtRazorpay((await startOrder(dev)).orderId));
-check("a late renewal starts today", isYear(await countDays(dev)), await countDays(dev));
+check("a late renewal is for this year", (await readEnd(dev)) === thisYear, await readEnd(dev));
+// Made by hand, because the site gives such an order only from 1 November.
+const nextOrder = `order_${run}_next`;
+orders.set(nextOrder, { id: nextOrder, amount: 20000, payments: [] });
+await sql`
+  insert into payments (user_role_id, member_id, role, amount, key_id, order_id)
+  values (${dev.id}, ${dev.memberId}, 'archer', 20000, 'rzp_test_standin', ${nextOrder})`;
+await sendMessage(payAtRazorpay(nextOrder));
+check("renewing early is for the next year", (await readEnd(dev)) === nextYear, await readEnd(dev));
 
 // A lost answer, and a changed fee.
 const eva = await addMember("eva");
@@ -193,13 +204,13 @@ orders.get(evaOrder.orderId).amount = 9900;
 const newOrder = await startOrder(eva);
 check("a new fee makes a new order", newOrder.orderId !== evaOrder.orderId && newOrder.amount === 20000);
 await sendMessage(payAtRazorpay(evaOrder.orderId));
-check("a payment for the older order still counts", isYear(await countDays(eva)));
+check("a payment for the older order still counts", (await readEnd(eva)) === thisYear);
 
 // Refunds are made in the Razorpay dashboard.
 await sendMessage({ ...payment, status: "refunded" });
-check("a full refund takes the year back", (await countDays(ana)) === null, await countDays(ana));
+check("a full refund takes the year back", (await readEnd(ana)) === null, await readEnd(ana));
 await sendMessage(payment);
-check("an older message cannot undo the refund", (await countDays(ana)) === null);
+check("an older message cannot undo the refund", (await readEnd(ana)) === null);
 
 // Who sees receipts.
 const readReceipts = (person, cookie) => fetch(`${BASE}/api/payments?id=${person.id}`, { headers: { cookie } });
@@ -259,7 +270,7 @@ check("the fee passes the accessibility rules", dueProblems.length === 0, duePro
 await payButton.click();
 await page.waitForFunction(() => window.lastOptions);
 await payButton.and(page.locator(":enabled")).waitFor();
-check("closing the window changes nothing", (await countDays(fay)) === null);
+check("closing the window changes nothing", (await readEnd(fay)) === null);
 closesWindow = false;
 await payButton.click();
 await page.getByText("Payment received. Thank you.").waitFor();
