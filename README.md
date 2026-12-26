@@ -117,6 +117,9 @@ node --env-file=.dev.vars scripts/migrate.mjs
 node --env-file=.prod.vars scripts/migrate.mjs
 ```
 
+The yearly fee through Razorpay is explained in [docs/payments.md](docs/payments.md). `npm run check:payments` tests it
+with its own server and without keys.
+
 Git ignores the secret files: `.dev.vars` (test `DATABASE_URL` and `TEST_DATABASE=1`), `.prod.vars`
 (live `DATABASE_URL`), and `.accounts.dev` / `.accounts.prod` (passwords made by the script).
 

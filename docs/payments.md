@@ -1,0 +1,94 @@
+# Yearly fee with Razorpay
+
+The code is ready and switched off. It switches on when the three secrets below exist. Checked against Razorpay's
+documentation on 26 December 2026.
+
+## How it works
+
+1. A person registers for free. The association approves them.
+2. The member logs in, presses Pay, and pays in Razorpay's window by UPI, card, net banking or wallet.
+3. Our server asks Razorpay whether the money arrived. What the browser says is never used.
+4. The ID card opens, with "Valid up to". The year starts on the day of payment. A renewal, possible from 60 days
+   before the end, starts after the old year.
+
+Three things can report a payment: the return from the window, Razorpay's message (webhook), and a check every night.
+All three use `settle` in `worker/payments.ts`, which counts an order only once.
+
+| Role | Rupees a year |
+|---|---|
+| Archer | 200 |
+| Coach | 400 |
+| Team official | 300 |
+| Technical official | 400 |
+| Escort / Attendant | 100 |
+| Fan | 100 |
+
+To change a fee, edit `src/lib/fees.ts` and release.
+
+## 1. The association opens the account
+
+The account must belong to the association, not to a developer. As a society it needs, according to Razorpay:
+
+- Society registration certificate and the society's PAN card
+- Bank account number and IFSC code of the society
+- PAN card and address proof of the authorised signatory, both of the same person
+- Power of attorney for the signatory, and a declaration of beneficial owners
+
+Upload these only in the Razorpay dashboard. Never put them in this repository, which is public.
+
+Razorpay also checks the website before it allows real payments. It asks for these links:
+About us `/about`, contact, prices `/fees`, terms `/terms`, privacy `/privacy-policy`, refunds `/refund-policy`,
+a sample invoice, and a test login, because paying needs a login. The fee, refund, terms and privacy pages still say
+"Draft": the association must approve them first. There is no contact page of its own yet.
+
+## 2. Try it with test keys
+
+Test keys work before the documents are checked, and move no money.
+
+1. Razorpay dashboard, Test Mode, Account & Settings, API Keys, Generate Key.
+2. Put the keys in `.dev.vars.razorpay`, which Git ignores:
+
+   ```
+   RAZORPAY_KEY_ID="rzp_test_..."
+   RAZORPAY_KEY_SECRET="..."
+   RAZORPAY_WEBHOOK_SECRET="any long random text"
+   ```
+
+3. `npm run dev:login -- --env-file .dev.vars --env-file .dev.vars.razorpay`
+4. Log in as an approved member of the test database and pay with UPI ID `success@razorpay`.
+
+Razorpay cannot send messages to localhost, so the return from the window does the work here.
+
+## 3. Go live
+
+1. Dashboard, **Live Mode**, Account & Settings, Payment Capture: automatic. Otherwise payments are sent back.
+2. API Keys: generate a live key.
+3. Developers, Webhooks, Add: `https://<site>/api/payment/webhook`, a long random secret, an alert email address,
+   and the events `payment.captured`, `order.paid` and `refund.processed`.
+4. Release the code, then add the secrets:
+
+   ```bash
+   npx wrangler secret put RAZORPAY_KEY_SECRET
+   npx wrangler secret put RAZORPAY_WEBHOOK_SECRET
+   npx wrangler secret put RAZORPAY_KEY_ID
+   ```
+
+   Never use a test key here: test payments would open real ID cards.
+5. Pay one real fee, look for it in the dashboard, and check that the webhook shows a 200 answer. Then refund it in
+   the dashboard and check that the ID card closes.
+
+From this moment every approved member without a payment loses the ID card until they pay. Tell members first.
+To switch the fee off again, delete the secret `RAZORPAY_KEY_ID`.
+
+## Everyday work
+
+- Who has not paid: Members, list "Fee due". The download has the column "Fee paid up to".
+- Refund: in the Razorpay dashboard, in full. The site takes the year back by itself. A partial refund changes nothing.
+- A log line "payment does not fit any order" means that someone paid and got nothing. Look it up in the dashboard.
+
+## Not built
+
+- Fees paid in cash or by bank transfer cannot be entered.
+- Reminders by email wait for the domain (E8 in `build-plan.md`).
+- Someone whose year ended stays in the public lists and can be entered in tournaments.
+- Browsers inside apps such as Instagram may not show the window. Open the site in Chrome or Safari.

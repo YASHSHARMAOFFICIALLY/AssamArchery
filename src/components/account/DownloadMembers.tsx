@@ -28,6 +28,7 @@ const columns = {
   guardianPhone: "Guardian's phone",
   registeredOn: "Registered on",
   memberSince: "Member since",
+  paidUntil: "Fee paid up to",
 };
 
 function toRow(member: MemberDetail) {

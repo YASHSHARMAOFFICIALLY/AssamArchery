@@ -31,7 +31,10 @@ function listOfficeTabs(me: Me, { role, openRole, openTab }: OfficeActions) {
       name: HOME,
       content: <OfficeOverview onOpenRole={openRole} onOpenTournaments={() => openTab("Tournaments")} />,
     },
-    { name: MEMBERS, content: <MembersPanel key={role} isAdmin={isAdmin} firstRole={role} /> },
+    {
+      name: MEMBERS,
+      content: <MembersPanel key={role} isAdmin={isAdmin} hasFee={me.hasFee} firstRole={role} />,
+    },
     { name: "Tournaments", content: <TournamentsPanel isAdmin={isAdmin} /> },
   ];
   if (isAdmin) {

@@ -16,6 +16,7 @@ import {
   findRejectedFiles, listDistrictAccounts, listMembers, registerAccount, resetPassword,
 } from "./members.ts";
 import type { Application, Decision, MemberFilter } from "./members.ts";
+import { hasPayments } from "./razorpay.ts";
 import {
   cleanLine, isId, readAccount, readEmail, readFields, readForm, readName, readNetwork, readRole,
 } from "./request.ts";
@@ -29,7 +30,7 @@ import type { Role } from "../src/lib/roles.ts";
 const MAX_REGISTRATIONS = 20;
 // Per person, every 15 minutes. Each change writes files and the public lists again.
 const MAX_OWN_CHANGES = 10;
-const statuses = ["latest", "pending", "active", "rejected", "suspended"];
+const statuses = ["latest", "pending", "active", "rejected", "suspended", "unpaid"];
 
 type ApplicationForm = { role: PublicRole; data: Record<string, unknown>; form: FormData };
 
@@ -140,14 +141,14 @@ const downloadMembers = forUsers(canManageMembers, async ({ request, sql }, user
   return reply(200, { members });
 });
 
-const showMember = forUsers(anyone, async ({ url, sql }, user) => {
+const showMember = forUsers(anyone, async ({ url, env, sql }, user) => {
   const id = url.searchParams.get("id");
   const member = isId(id) ? await findMember(sql, user, id) : null;
   if (!member) return refuse(404, "Not found.");
   // The browser needs to know which files exist, not where they are stored.
   const files = member.files as StoredFiles;
   const images = Object.keys(files).filter((name) => files[name].type.startsWith("image/"));
-  return reply(200, { ...member, files: Object.keys(files), images });
+  return reply(200, { ...member, files: Object.keys(files), images, hasFee: hasPayments(env) });
 });
 
 const CHANGED_MEANWHILE = "Someone else just changed this person, or they are an admin. Please open them again.";

@@ -16,7 +16,8 @@
     "check:login": "node --env-file=.dev.vars scripts/check-login.mjs",
     "check:members": "node --env-file=.dev.vars scripts/check-members.mjs",
     "check:content": "node --env-file=.dev.vars scripts/check-content.mjs",
-    "check:tournaments": "node --env-file=.dev.vars scripts/check-tournaments.mjs"
+    "check:tournaments": "node --env-file=.dev.vars scripts/check-tournaments.mjs",
+    "check:payments": "CHECK_URL=http://localhost:8798 node --env-file=.dev.vars scripts/check-payments.mjs"
   },
   "dependencies": {
     "@neondatabase/serverless": "^1.2.2",

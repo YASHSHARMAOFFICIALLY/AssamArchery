@@ -45,8 +45,16 @@ export const terms: LegalSection[] = [
     points: [
       "The association or your district association checks every registration. You can log in once it is approved.",
       "If something needs correction, the reason is shown when you log in, and you can register again.",
-      "Approved members get a member ID and an ID card.",
+      "Approved members get a member ID and, once the yearly fee is paid, an ID card.",
       "The association may refuse, suspend or end a registration that breaks its rules.",
+    ],
+  },
+  {
+    title: "Yearly fee",
+    points: [
+      "Registration is free. After approval, each role has a yearly fee, which is on the page Fees.",
+      "The ID card opens once the fee is paid, and is valid for one year from that day.",
+      "The page Refund Policy says when a fee is returned.",
     ],
   },
   {

@@ -1,3 +1,4 @@
+import { isPaid } from "@/lib/fees";
 import type { Role } from "@/lib/roles";
 
 export type Status = "pending" | "active" | "rejected" | "suspended";
@@ -27,7 +28,14 @@ export type OwnEntry = {
   score: number | null;
 };
 
-export type Me = { fullName: string; roles: Role[]; memberships: Membership[]; entries: OwnEntry[] };
+export type Me = {
+  fullName: string;
+  roles: Role[];
+  memberships: Membership[];
+  entries: OwnEntry[];
+  /** Whether the yearly fee can be paid online. Without it, everything works as if there were no fee. */
+  hasFee: boolean;
+};
 
 export type MemberRow = Omit<Membership, "rejectReason"> & {
   fullName: string;
@@ -50,6 +58,9 @@ export type Member = Omit<MemberRow, "dob" | "category" | "hasPhoto"> & {
   memberSince: string | null;
   /** For an approved escort: the archer they attend. */
   archerName: string | null;
+  /** The last day that is paid for. */
+  paidUntil: string | null;
+  hasFee: boolean;
 };
 
 export const statusLabels: Record<Status, string> = {
@@ -63,7 +74,7 @@ export function fileUrl({ id, filesVersion }: Pick<Member, "id" | "filesVersion"
   return `/api/member/file?id=${id}&name=${name}&v=${filesVersion}`;
 }
 
-/** Only an approved member with a number has an ID card. */
-export const hasCard = ({ status, memberId }: Pick<Member, "status" | "memberId">) => {
-  return status === "active" && Boolean(memberId);
+/** Only an approved member with a number has an ID card, and only while the yearly fee is paid. */
+export const hasCard = ({ status, memberId, hasFee, paidUntil }: Member) => {
+  return status === "active" && Boolean(memberId) && (!hasFee || isPaid(paidUntil));
 };

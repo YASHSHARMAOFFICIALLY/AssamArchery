@@ -7,12 +7,23 @@ import { contentRoutes, servePublic } from "./content-routes.ts";
 import { describeError, FAILED, isOverLimit, refuse, TOO_MANY, tryPublish } from "./http.ts";
 import type { Context, Env, Routes } from "./http.ts";
 import { memberRoutes } from "./member-routes.ts";
+import { checkOpenPayments } from "./payments.ts";
+import { paymentRoutes, receiveMessage } from "./payment-routes.ts";
+import { hasPayments } from "./razorpay.ts";
 import { readNetwork } from "./request.ts";
 import { publishResults } from "./results.ts";
 import { readSession } from "./session.ts";
 import { tournamentRoutes } from "./tournament-routes.ts";
 
-const routes: Routes = { ...authRoutes, ...memberRoutes, ...contentRoutes, ...tournamentRoutes };
+const routes: Routes = {
+  ...authRoutes, ...memberRoutes, ...contentRoutes, ...tournamentRoutes, ...paymentRoutes,
+};
+
+/** The payment window comes from Razorpay. Only the account page may load it. */
+const RAZORPAY_SOURCES: Record<string, string> = {
+  "script-src 'self'": "https://checkout.razorpay.com",
+  "default-src 'self'": "https://*.razorpay.com",
+};
 
 /** Browsers always send Origin on POST. A different one means another site is calling. */
 function isFromThisSite({ request, url }: Context) {
@@ -26,10 +37,18 @@ function isUnencrypted(url: URL) {
 
 async function handleApi(context: Context) {
   const { request, url } = context;
+  // Razorpay's server is not a browser and sends no Origin. Its signature is checked instead.
+  if (request.method === "POST" && url.pathname === "/api/payment/webhook") return receiveMessage(context);
   if (request.method !== "GET" && !isFromThisSite(context)) return refuse(403, "Request not allowed.");
   const route = `${request.method} ${url.pathname}`;
   if (!Object.hasOwn(routes, route)) return refuse(404, "Not found.");
   return routes[route](context);
+}
+
+function allowRazorpay(policy: string) {
+  return Object.entries(RAZORPAY_SOURCES).reduce((text, [rule, source]) => {
+    return text.replace(rule, `${rule} ${source}`);
+  }, policy);
 }
 
 async function servePrivatePage({ request, env, sql }: Context) {
@@ -39,15 +58,18 @@ async function servePrivatePage({ request, env, sql }: Context) {
   const page = await env.ASSETS.fetch(request);
   const headers = new Headers(page.headers);
   headers.set("Cache-Control", "private, no-store");
+  const policy = headers.get("Content-Security-Policy");
+  if (policy && hasPayments(env)) headers.set("Content-Security-Policy", allowRazorpay(policy));
   return new Response(page.body, { status: page.status, headers });
 }
 
 const worker = {
-  /** Every night. Repairs what could not be published during the day, and adds people who turned 18. */
+  /** Every night. Repairs what could not be published or confirmed during the day, and adds people who turned 18. */
   async scheduled(_event: unknown, env: Env) {
     const sql = neon(env.DATABASE_URL);
     const publishers = [publishContent, publishMembers, publishResults];
     await tryPublish(env, ...publishers.map((publishFile) => publishFile(sql, env.FILES)));
+    if (hasPayments(env)) await checkOpenPayments(sql, env);
   },
 
   async fetch(request: Request, env: Env) {

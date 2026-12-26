@@ -3,6 +3,7 @@ import { anyone, forUsers, isOverLimit, LOCKED, refuse, reply, TOO_MANY } from "
 import type { Handler, Routes } from "./http.ts";
 import { changePassword, listOwnRoles } from "./members.ts";
 import { verifyPassword } from "./password.ts";
+import { hasPayments } from "./razorpay.ts";
 import { PASSWORD_RULE, readCredentials, readFields, readNetwork, readNewPassword } from "./request.ts";
 import { createSession, endSession } from "./session.ts";
 import { listOwnEntries } from "./tournaments.ts";
@@ -72,12 +73,12 @@ const logOut: Handler = async ({ request, sql }) => {
   return reply(200, { ok: true }, { "Set-Cookie": cookie });
 };
 
-const showUser = forUsers(anyone, async ({ sql }, user) => {
+const showUser = forUsers(anyone, async ({ env, sql }, user) => {
   const [memberships, entries] = await Promise.all([
     listOwnRoles(sql, user.id),
     listOwnEntries(sql, user.id),
   ]);
-  return reply(200, { fullName: user.fullName, roles: user.roles, memberships, entries });
+  return reply(200, { fullName: user.fullName, roles: user.roles, memberships, entries, hasFee: hasPayments(env) });
 });
 
 const updatePassword = forUsers(anyone, async ({ request, sql }, user) => {

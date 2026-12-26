@@ -84,6 +84,8 @@ export const footerLinks: NavLink[] = [
 export const legalLinks: NavLink[] = [
   { label: "Privacy Policy", href: "/privacy-policy" },
   { label: "Terms & Conditions", href: "/terms" },
+  { label: "Fees", href: "/fees" },
+  { label: "Refund Policy", href: "/refund-policy" },
 ];
 
 export const mediaLinks: NavLink[] = [

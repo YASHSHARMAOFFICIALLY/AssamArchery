@@ -13,6 +13,12 @@ export type Env = {
   REQUEST_LIMIT: RateLimiter;
   LOGIN_LIMIT_BY_NETWORK: RateLimiter;
   LOGIN_LIMIT_BY_ACCOUNT: RateLimiter;
+  /** Secrets for the yearly fee. See hasPayments in razorpay.ts. */
+  RAZORPAY_KEY_ID?: string;
+  RAZORPAY_KEY_SECRET?: string;
+  RAZORPAY_WEBHOOK_SECRET?: string;
+  /** Only for the checks, which use a stand-in for Razorpay. */
+  RAZORPAY_URL?: string;
 };
 
 export type Context = { request: Request; url: URL; env: Env; sql: Sql };

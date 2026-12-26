@@ -207,13 +207,11 @@ public code, so the look is not confirmed.
 
 ## Part C. Waiting for the association
 
-- [ ] **C1. Fees.** Answered on 26 December, in rupees: archer 200, coach 400, team official 300, technical official
-      400, fan 100, escort 100. Still open: once or every year, and before or after approval. Blocks online payment
-      and the words about fees
+- [x] **C1. Fees.** Answered on 26 December, in rupees: archer 200, coach 400, team official 300, technical official
+      400, fan 100, escort 100, every year, through Razorpay. See `docs/payments.md`. To confirm: paid after approval
 - [ ] **C10. NSRS and AAI ID.** Asked for on 26 December as mandatory. Archers must say whether they have each one,
       and give the number if they do. To confirm: may beginners register without them?
-- [ ] **C2. Validity.** Does membership end on 31 December, and who renews it? Blocks "Valid upto", renewal and
-      "Renewal Pending"
+- [ ] **C2. Validity.** Built as one year from the day of payment. To confirm: not until 31 December?
 - [ ] **C3. Domain name.** Blocks email: address checks, approval messages and resetting a password without help.
       Also blocks Google
 - [ ] **C4. Points formula.** Blocks automatic rankings. Admins type them until then
@@ -248,9 +246,8 @@ In this order, after part A is approved.
 - [ ] **E7.** Domain, after C3: connect it in Cloudflare, turn on "Always Use HTTPS", change `url` in
       `src/data/site.ts`, remove the `X-Robots-Tag` line in `public/_headers`, release, add it to Google Search Console
 - [ ] **E8.** Email, after E7: address check, approval and rejection messages, reset of a forgotten password
-- [ ] **E9.** Payment, after C1: approve, then pay, then card. The server must confirm the payment itself and
-      never trust the browser. Use test mode first. The account at the payment company belongs to the association
-- [ ] **E10.** Renewal, after C2: end date, reminder, renew, "Renewal Pending" list
+- [ ] **E9.** Payment: built and switched off. Open the association's Razorpay account and follow `docs/payments.md`
+- [ ] **E10.** Renewal: built with E9. Reminders by email wait for E8
 - [ ] **E11.** Show the association how to approve, publish and enter results
 - [ ] **E12.** Set a spending limit in Cloudflare
 

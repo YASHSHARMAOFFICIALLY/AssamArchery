@@ -4,6 +4,7 @@ import { useState } from "react";
 import { showAnswer } from "@/components/account/answers";
 import { CardDownloads } from "@/components/account/CardDownloads";
 import { EditPhotoAndCategory } from "@/components/account/EditPhotoAndCategory";
+import { FeeBox } from "@/components/account/FeeBox";
 import { InfoBox, InfoRows } from "@/components/account/InfoBox";
 import type { Row } from "@/components/account/InfoBox";
 import { MemberCard } from "@/components/account/MemberCard";
@@ -99,6 +100,7 @@ export function PersonalDetails({ member, onChanged }: PersonalDetailsProps) {
         </p>
       </div>
       <div className="grid min-w-0 gap-4">
+        {member.hasFee && member.status === "active" && <FeeBox member={member} onPaid={onChanged} />}
         <div>
           <p className="mb-3 text-sm/[20px] font-medium text-brand-red print:hidden">
             Carry your latest ID card, printed in colour, at every archery event.
@@ -109,7 +111,9 @@ export function PersonalDetails({ member, onChanged }: PersonalDetailsProps) {
           <MemberCard member={member} />
         ) : (
           <p className="rounded-card border border-line p-5 text-sm/[22px] text-body">
-            Your ID card appears here once this role is approved.
+            {member.status === "active"
+              ? "Your ID card appears here once the yearly fee is paid."
+              : "Your ID card appears here once this role is approved."}
           </p>
         )}
       </div>

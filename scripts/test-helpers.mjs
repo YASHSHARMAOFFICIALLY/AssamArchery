@@ -1,10 +1,10 @@
-// Shared by check-login.mjs and check-members.mjs. Only for the local test server and database.
+// Shared by the checks with accounts. Only for the local test server and database.
 import { neon } from "@neondatabase/serverless";
 import { readFileSync } from "node:fs";
 
 if (process.env.TEST_DATABASE !== "1") throw new Error("Run this only against the test database.");
 
-export const BASE = "http://localhost:8799";
+export const BASE = process.env.CHECK_URL ?? "http://localhost:8799";
 export const sql = neon(process.env.DATABASE_URL);
 
 const lines = readFileSync(".accounts.dev", "utf8").trim().split("\n").map((line) => JSON.parse(line));

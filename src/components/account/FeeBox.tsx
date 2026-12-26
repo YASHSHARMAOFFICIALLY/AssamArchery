@@ -1,0 +1,136 @@
+"use client";
+
+import { useState } from "react";
+import { InfoBox, InfoRows } from "@/components/account/InfoBox";
+import { useServerData } from "@/components/account/queries";
+import type { Member } from "@/components/account/types";
+import { ActionButton, Message } from "@/components/account/ui";
+import { site } from "@/data/site";
+import { postJson } from "@/lib/api";
+import { openCheckout } from "@/lib/checkout";
+import { canPay, isPaid, yearlyFees } from "@/lib/fees";
+import type { PublicRole } from "@/lib/registration";
+import { roleLabels } from "@/lib/roles";
+import { formatDate } from "@/lib/utils";
+
+type Payment = {
+  id: string;
+  paymentId: string;
+  /** In paise. */
+  amount: number;
+  status: "paid" | "refunded";
+  validUntil: string | null;
+  paidAt: string | null;
+};
+
+type StartedPayment = { isPaid: true } | {
+  isPaid: false;
+  keyId: string;
+  orderId: string;
+  amount: number;
+  payer: { name: string; email: string; contact: string };
+};
+
+const BRAND_COLOUR = "#0b1261";
+const PAID = "Payment received. Thank you.";
+const NOT_CONFIRMED = "Your payment is not confirmed yet. Do not pay again. Please look here again in a few minutes.";
+
+function Receipts({ memberId }: { memberId: string }) {
+  const { data } = useServerData<{ payments: Payment[] }>(`/api/payments?id=${memberId}`);
+  if (!data || data.payments.length === 0) return null;
+  return (
+    <div className="mt-4 border-t border-line pt-3">
+      <h4 className="mb-2 text-[13px]/[17px] font-semibold text-ink">Receipts</h4>
+      <ul className="grid gap-3">
+        {data.payments.map(({ id, paymentId, amount, status, validUntil, paidAt }) => (
+          <li key={id}>
+            <InfoRows
+              rows={[
+                { label: "Amount", value: `₹${amount / 100}${status === "refunded" ? " (refunded)" : ""}` },
+                { label: "Paid on", value: paidAt && formatDate(paidAt) },
+                { label: "Valid up to", value: status === "paid" && validUntil && formatDate(validUntil) },
+                { label: "Payment ID", value: paymentId },
+              ]}
+            />
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function describeForOffice({ paidUntil }: Member) {
+  if (!paidUntil) return "Not paid yet.";
+  return `${isPaid(paidUntil) ? "Paid up to" : "Ended on"} ${formatDate(paidUntil)}.`;
+}
+
+function describeFee({ paidUntil, role }: Member) {
+  const fee = `₹${yearlyFees[role as PublicRole]}`;
+  if (!paidUntil) return `The yearly fee is ${fee}. Your ID card opens once it is paid.`;
+  const day = formatDate(paidUntil);
+  if (!isPaid(paidUntil)) return `Your membership ended on ${day}. Pay ${fee} to renew it for one year.`;
+  if (canPay(paidUntil)) return `Your membership ends on ${day}. Renew now for ${fee}: the new year starts after that day.`;
+  return `Your fee is paid. Your membership is valid up to ${day}.`;
+}
+
+type FeeBoxProps = {
+  member: Member;
+  /** Missing for the office, which can only look. */
+  onPaid?: () => void;
+};
+
+/** The yearly fee of one registration: what is due, the button to pay, and the receipts. */
+export function FeeBox({ member, onPaid }: FeeBoxProps) {
+  const [message, setMessage] = useState({ text: "", isError: false });
+  const [isBusy, setIsBusy] = useState(false);
+  const { id, role, paidUntil } = member;
+  const isRenewal = paidUntil !== null;
+
+  /** Returns what to show afterwards. An empty text means that the member closed the window. */
+  async function pay(): Promise<typeof message> {
+    const started = await postJson<StartedPayment>("/api/payment/start", { id });
+    if (started.error !== undefined) return { text: started.error, isError: true };
+    if (started.data.isPaid) return { text: PAID, isError: false };
+
+    const { keyId, orderId, amount, payer } = started.data;
+    const ending = await openCheckout({
+      key: keyId,
+      order_id: orderId,
+      amount,
+      currency: "INR",
+      name: site.name,
+      description: `Yearly fee - ${roleLabels[role]}`,
+      prefill: payer,
+      theme: { color: BRAND_COLOUR },
+    });
+    if (ending === "failed") {
+      return { text: "The payment window could not be opened. Please check your internet and try again.", isError: true };
+    }
+    if (ending === "closed") return { text: "", isError: false };
+
+    const { data } = await postJson<{ isPaid: boolean; message?: string }>("/api/payment/confirm", { id });
+    if (data?.isPaid) return { text: PAID, isError: false };
+    return { text: data?.message ?? NOT_CONFIRMED, isError: false };
+  }
+
+  async function handlePay() {
+    setIsBusy(true);
+    setMessage({ text: "", isError: false });
+    setMessage(await pay());
+    setIsBusy(false);
+    onPaid?.();
+  }
+
+  return (
+    <InfoBox title="Yearly fee">
+      <p className="text-sm/[22px] text-body">{onPaid ? describeFee(member) : describeForOffice(member)}</p>
+      {onPaid && canPay(paidUntil) && (
+        <ActionButton className="mt-3" disabled={isBusy} onClick={handlePay}>
+          {isBusy ? "Please wait..." : `${isRenewal ? "Renew for" : "Pay"} ₹${yearlyFees[role as PublicRole]}`}
+        </ActionButton>
+      )}
+      {onPaid && <Message text={message.text} isError={message.isError} />}
+      <Receipts memberId={id} />
+    </InfoBox>
+  );
+}

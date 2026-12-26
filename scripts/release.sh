@@ -31,6 +31,8 @@ npm run check:members
 npm run check:content
 npm run check:tournaments
 kill $server
+# Starts its own server, with the yearly fee switched on.
+npm run check:payments
 
 # Before the upload: new code may need the new tables, and old code ignores them.
 node --env-file=.prod.vars scripts/migrate.mjs

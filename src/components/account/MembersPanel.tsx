@@ -26,6 +26,7 @@ const lists = [
   { name: "pending", label: "Pending" },
   { name: "suspended", label: "Suspended" },
 ];
+const unpaidList = { name: "unpaid", label: "Fee due" };
 
 const genders = ["Male", "Female", "Other"];
 const noFilter = { gender: "", category: "", search: "" };
@@ -59,10 +60,15 @@ function Choice({ label, allLabel, value, options, labels, onChange }: ChoicePro
   );
 }
 
-type MembersPanelProps = { isAdmin: boolean; /** Empty for all roles. */ firstRole: PublicRole | "" };
+type MembersPanelProps = {
+  isAdmin: boolean;
+  hasFee: boolean;
+  /** Empty for all roles. */
+  firstRole: PublicRole | "";
+};
 
 /** Registrations and members. The server limits district officers to their own district. */
-export function MembersPanel({ isAdmin, firstRole }: MembersPanelProps) {
+export function MembersPanel({ isAdmin, hasFee, firstRole }: MembersPanelProps) {
   const [filter, setFilter] = useState({ ...noFilter, status: "latest", role: firstRole, page: 1 });
   const [message, setMessage] = useState({ text: "", isError: false });
   const refresh = useRefresh();
@@ -89,7 +95,7 @@ export function MembersPanel({ isAdmin, firstRole }: MembersPanelProps) {
     >
       <TabBar
         label="Lists"
-        tabs={lists}
+        tabs={hasFee ? [...lists, unpaidList] : lists}
         currentName={filter.status}
         onChoose={(status) => change({ status })}
       />

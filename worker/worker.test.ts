@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { readContentForm } from "../src/lib/content.ts";
+import { canPay, isPaid, readDay } from "../src/lib/fees.ts";
 import { toCsv } from "../src/lib/csv.ts";
 import { groupByEvent, readResults } from "../src/lib/results.ts";
 import { districts, isMinor, isShown, listFields } from "../src/lib/registration.ts";
@@ -12,6 +13,7 @@ import { detectType, saveWithFiles } from "./files.ts";
 import type { Bucket } from "./files.ts";
 import type { Env } from "./http.ts";
 import { mergeKnown, pickReused } from "./known.ts";
+import { isSignedByRazorpay } from "./razorpay.ts";
 import { readAccount, readCredentials, readNetwork, readRole } from "./request.ts";
 import type { Sql } from "./session.ts";
 import { tournamentRoutes } from "./tournament-routes.ts";
@@ -222,4 +224,29 @@ test("a new role reuses the first known answer, and identity papers from one rec
   assert.ok(!("identityBack" in files), "the back of another document");
   assert.deepEqual(pickReused(files, ["photo", "password"]), { photo: { key: "old-photo", type: "image/png" } });
   assert.deepEqual(pickReused(files, "photo"), {});
+});
+
+test("the last paid day still counts, in Indian time", () => {
+  // 20:00 in London on 31 December is already 1 January in India.
+  assert.equal(readDay(Date.parse("2026-12-31T20:00:00Z")), "2027-01-01");
+  assert.equal(isPaid("2027-01-01", "2027-01-01"), true);
+  assert.equal(isPaid("2026-12-31", "2027-01-01"), false);
+  assert.equal(isPaid(null), false);
+});
+
+test("the next year can be paid 60 days before the end, not earlier", () => {
+  const now = Date.parse("2027-01-01T06:00:00Z");
+  assert.equal(canPay(null, now), true);
+  assert.equal(canPay("2027-03-01", now), true);
+  assert.equal(canPay("2027-03-02", now), false);
+});
+
+test("only a message signed with the webhook secret is from Razorpay", () => {
+  const body = '{"event":"order.paid"}';
+  // Made with: printf '{"event":"order.paid"}' | openssl dgst -sha256 -hmac secret
+  const signature = "4a917a93c89c25faf8a35c3c2092a5f9f9930af7ac8a2a21128e4e9fe68af6a8";
+  assert.equal(isSignedByRazorpay(body, signature, "secret"), true);
+  assert.equal(isSignedByRazorpay(`${body} `, signature, "secret"), false);
+  assert.equal(isSignedByRazorpay(body, signature, "other"), false);
+  assert.equal(isSignedByRazorpay(body, null, "secret"), false);
 });

@@ -112,7 +112,10 @@ function matchMembers(sql: Sql, user: SessionUser, filter: MemberFilter) {
     join users on users.id = user_roles.user_id
     left join district_associations on district_associations.id = user_roles.district_association_id
     where user_roles.role = any(${publicRoleList}::text[])
-      and (${filter.status} = '' or user_roles.status = ${filter.status})
+      and (${filter.status} = '' or user_roles.status = ${filter.status} or (
+        ${filter.status} = 'unpaid' and user_roles.status = 'active'
+        and coalesce(user_roles.paid_until, '-infinity') < (now() at time zone 'Asia/Kolkata')::date
+      ))
       and (${filter.gender} = '' or user_roles.details->>'gender' = ${filter.gender})
       and (${filter.category} = '' or ${filter.category} in (
         user_roles.details->>'playingCategory', user_roles.details->>'level', user_roles.details->>'function'
@@ -186,7 +189,8 @@ export async function exportMembers(sql: Sql, user: SessionUser, filter: MemberF
       user_roles.details->>'guardianName' as "guardianName",
       user_roles.details->>'guardianPhone' as "guardianPhone",
       to_char(user_roles.created_at at time zone 'Asia/Kolkata', 'YYYY-MM-DD') as "registeredOn",
-      to_char(user_roles.member_since at time zone 'Asia/Kolkata', 'YYYY-MM-DD') as "memberSince"
+      to_char(user_roles.member_since at time zone 'Asia/Kolkata', 'YYYY-MM-DD') as "memberSince",
+      user_roles.paid_until::text as "paidUntil"
     ${matchMembers(sql, user, filter)}
     order by district_associations.name, users.full_name
   `;
@@ -199,7 +203,8 @@ export async function findMember(sql: Sql, user: SessionUser, id: string) {
     select user_roles.id, user_roles.user_id as "userId", users.full_name as "fullName", users.email,
       user_roles.role, user_roles.status, user_roles.member_id as "memberId", user_roles.details,
       user_roles.files, left(md5(user_roles.files::text), 8) as "filesVersion", user_roles.reject_reason as "rejectReason", user_roles.created_at as "createdAt",
-      user_roles.member_since as "memberSince", district_associations.name as district,
+      user_roles.member_since as "memberSince", user_roles.paid_until::text as "paidUntil",
+      district_associations.name as district,
       -- Applicants see it only after approval, so nobody can look up names by typing member numbers into
       -- the form. Whoever approves the escort has to see it before.
       case when user_roles.role = 'escort_attendant'

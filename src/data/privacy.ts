@@ -20,6 +20,7 @@ export const privacy: LegalSection[] = [
       "To check who you are and decide about your registration.",
       "To make your member ID and ID card, and to contact you about your membership.",
       "To enter you in tournaments and publish results.",
+      "To take the yearly fee and give you a receipt.",
       "Your details are not sold and not used for advertising.",
     ],
   },
@@ -30,6 +31,7 @@ export const privacy: LegalSection[] = [
       "The association's admins, and the officers of your own district association.",
       "Everyone: the name, member ID, district, gender and category or level of approved archers, coaches and technical officials, and tournament results. Names of people under 18 are not published.",
       "The archer an escort is responsible for is named on the escort's ID card.",
+      "Razorpay, when you pay the yearly fee online: your name, email address, phone number, role and member ID. You enter card or bank details only at Razorpay. The association never sees them.",
       "Cloudflare and Neon, the companies whose services run the website, store the data for the association.",
     ],
   },
@@ -45,6 +47,7 @@ export const privacy: LegalSection[] = [
     points: [
       "Your registration and files are kept until the association deletes them. They are not deleted automatically.",
       "When a registration is deleted, its answers and files are removed at once from the website. A backup copy of the database can still hold the answers until a newer copy replaces it. Backups are used only to repair the website.",
+      "Records of payments are kept after a deletion, without the name, because accounts must stay complete.",
       "A list of what admins and officers did is kept to answer later questions. After a deletion it no longer shows the name.",
     ],
   },
@@ -58,6 +61,6 @@ export const privacy: LegalSection[] = [
   },
   {
     title: "Cookies",
-    points: ["One cookie keeps you logged in for up to 7 days. There are no advertising or tracking cookies."],
+    points: ["One cookie keeps you logged in for up to 7 days. There are no advertising or tracking cookies. When you open the payment window, Razorpay may set its own cookies."],
   },
 ];

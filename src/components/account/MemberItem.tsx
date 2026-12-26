@@ -4,6 +4,7 @@ import { User } from "lucide-react";
 import { useState } from "react";
 import { CardDownloads } from "@/components/account/CardDownloads";
 import { ConfirmButton } from "@/components/account/ConfirmButton";
+import { FeeBox } from "@/components/account/FeeBox";
 import { MemberDecisions } from "@/components/account/MemberDecisions";
 import { MemberDetails } from "@/components/account/MemberDetails";
 import { MemberEditForm } from "@/components/account/MemberEditForm";
@@ -87,6 +88,11 @@ function Application({ row, isAdmin, onDecided, onClose }: ApplicationProps) {
             <CardDownloads member={member} />
           </div>
           <MemberDetails member={member} />
+          {member.hasFee && member.status === "active" && (
+            <div className="mt-4 max-w-[460px]">
+              <FeeBox member={member} />
+            </div>
+          )}
           {row.role === "escort_attendant" && (
             <p className="mt-3 text-sm text-ink">
               {member.archerName

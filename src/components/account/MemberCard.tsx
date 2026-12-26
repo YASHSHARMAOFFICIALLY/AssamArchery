@@ -10,6 +10,7 @@ import { listFields } from "@/lib/registration";
 import type { PublicRole } from "@/lib/registration";
 import { roleLabels } from "@/lib/roles";
 import { useContent } from "@/lib/site-content";
+import { formatDate } from "@/lib/utils";
 
 /** The answer that says what someone does in this role, and its name on the card. */
 const roleDetails: Partial<Record<string, { name: string; label: string }>> = {
@@ -27,6 +28,7 @@ function listRows(member: Member) {
     return field && showAnswer(member, field);
   };
   const detail = roleDetails[member.role];
+  const validUntil = member.hasFee && member.paidUntil ? formatDate(member.paidUntil) : null;
   const rows = [
     ["Member ID", member.memberId],
     ["Name", member.fullName],
@@ -34,6 +36,7 @@ function listRows(member: Member) {
     [detail?.label, detail && read(detail.name)],
     ["Archer's name", member.archerName],
     ["District association", member.district],
+    ["Valid up to", validUntil],
   ];
   return rows.filter(([, value]) => value);
 }

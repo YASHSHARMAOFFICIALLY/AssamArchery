@@ -1,0 +1,302 @@
+// Tests the yearly fee against the test database. It starts its own server on port 8798 and plays the part of
+// Razorpay itself, so no key and no money is needed. Build first: STATIC_EXPORT=1 npx next build
+import { spawn } from "node:child_process";
+import { createHmac } from "node:crypto";
+import { writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import { chromium } from "playwright-core";
+import { yearlyFees } from "../src/lib/fees.ts";
+import { hashPassword } from "../worker/password.ts";
+import { accounts, BASE, check, finish, logIn, post, sql } from "./test-helpers.mjs";
+
+const RAZORPAY_PORT = 8797;
+const WEBHOOK_SECRET = "test webhook secret";
+const PASSWORD = "payment password";
+const run = Date.now();
+
+// The stand-in for Razorpay.
+const orders = new Map();
+let losesNextAnswer = false;
+
+function createFakeOrder({ amount, receipt }) {
+  const known = [...orders.values()].find((order) => order.receipt === receipt);
+  if (known) return known;
+  const order = { id: `order_${run}_${orders.size}`, amount, receipt, payments: [] };
+  orders.set(order.id, order);
+  return order;
+}
+
+const razorpay = createServer(async (request, response) => {
+  let body = "";
+  for await (const part of request) body += part;
+  const orderId = request.url.match(/^\/orders\/(.+)\/payments$/)?.[1];
+  const answer = orderId
+    ? { items: orders.get(orderId)?.payments ?? [] }
+    : createFakeOrder(JSON.parse(body));
+  response.statusCode = losesNextAnswer ? 500 : 200;
+  losesNextAnswer = false;
+  response.end(JSON.stringify(answer));
+}).listen(RAZORPAY_PORT);
+
+/** Someone pays, and only Razorpay knows it so far. */
+function payAtRazorpay(orderId, change = {}) {
+  const order = orders.get(orderId);
+  const payment = {
+    id: `pay_${run}_${orderId.split("_").at(-1)}`, order_id: orderId, amount: order.amount,
+    currency: "INR", status: "captured", ...change,
+  };
+  order.payments = [payment];
+  return payment;
+}
+
+function sendMessage(payment, secret = WEBHOOK_SECRET) {
+  const body = JSON.stringify({ event: "payment", payload: { payment: { entity: payment } } });
+  const signature = createHmac("sha256", secret).update(body).digest("hex");
+  const headers = { "Content-Type": "application/json", "X-Razorpay-Signature": signature };
+  return fetch(`${BASE}/api/payment/webhook`, { method: "POST", headers, body });
+}
+
+// The site, with the fee switched on.
+const keys = {
+  RAZORPAY_KEY_ID: "rzp_test_standin",
+  RAZORPAY_KEY_SECRET: "test key secret",
+  RAZORPAY_WEBHOOK_SECRET: WEBHOOK_SECRET,
+  RAZORPAY_URL: `http://localhost:${RAZORPAY_PORT}`,
+  DATABASE_URL: process.env.DATABASE_URL,
+};
+const KEY_FILE = ".dev.vars.payments";
+writeFileSync(KEY_FILE, Object.entries(keys).map(([name, value]) => `${name}="${value}"`).join("\n"), { mode: 0o600 });
+if (await fetch(BASE).then(() => true, () => false)) throw new Error("Something already runs on port 8798.");
+const server = spawn("npx", ["wrangler@4.175.0", "dev", "--port", "8798", "--env-file", KEY_FILE], {
+  stdio: process.env.SHOW_LOG ? "inherit" : "ignore", detached: true,
+});
+const stopServer = () => {
+  razorpay.close();
+  try {
+    process.kill(-server.pid);
+  } catch {
+    // It has already stopped.
+  }
+};
+process.on("exit", stopServer);
+for (let attempt = 0; attempt < 120; attempt++) {
+  if (await fetch(`${BASE}/login`).then((r) => r.ok, () => false)) break;
+  await new Promise((resolve) => setTimeout(resolve, 500));
+}
+
+await sql`delete from attempts`;
+const passwordHash = await hashPassword(PASSWORD);
+const people = [];
+
+async function addMember(name, role = "archer", status = "active") {
+  const email = `pay-${name}-${run}@example.test`;
+  const memberId = `P-${name}-${run}`;
+  const details = JSON.stringify({ phone: "9876543210", dob: "2000-01-31", playingCategory: "Recurve" });
+  const [user] = await sql`
+    insert into users (email, full_name, password_hash) values (${email}, ${`Payer ${name}`}, ${passwordHash}) returning id`;
+  const [row] = await sql`
+    insert into user_roles (user_id, role, status, member_id, details)
+    values (${user.id}, ${role}, ${status}, ${memberId}, ${details}::jsonb) returning id`;
+  // Lets someone whose first role still waits log in.
+  if (status !== "active") await sql`insert into user_roles (user_id, role, status) values (${user.id}, 'fan', 'active')`;
+  people.push(user.id);
+  const { cookie } = await logIn(email, PASSWORD);
+  return { id: row.id, email, memberId, cookie };
+}
+
+const start = (person, body = {}) => post("/api/payment/start", { id: person.id, ...body }, { cookie: person.cookie });
+const startOrder = async (person) => (await start(person)).json();
+const confirm = (person) => post("/api/payment/confirm", { id: person.id }, { cookie: person.cookie }).then((r) => r.json());
+
+/** The paid days that are left, counting today. */
+async function countDays(person) {
+  const [{ days }] = await sql`
+    select paid_until - (now() at time zone 'Asia/Kolkata')::date + 1 as days from user_roles where id = ${person.id}`;
+  return days;
+}
+const isYear = (days) => days === 365 || days === 366;
+
+const ana = await addMember("ana");
+const ben = await addMember("ben", "coach");
+const waiting = await addMember("waiting", "archer", "pending");
+
+// Who may pay, and how much.
+check("visitors cannot start a payment", (await start({ ...ana, cookie: "" })).status === 401);
+check("nobody pays for someone else's registration", (await start({ ...ana, cookie: ben.cookie })).status === 404);
+check("nobody pays before approval", (await start(waiting)).status === 404);
+const evil = await post("/api/payment/start", { id: ana.id }, { cookie: ana.cookie, Origin: "https://evil.test" });
+check("another website cannot start a payment", evil.status === 403);
+const first = await start(ana, { amount: 100 }).then((r) => r.json());
+check("the server chooses the amount", first.amount === yearlyFees.archer * 100, first.amount);
+check("the secret stays on the server", !JSON.stringify(first).includes("secret"));
+const again = await Promise.all([startOrder(ana), startOrder(ana), startOrder(ana)]);
+check("trying again uses the same order", again.every(({ orderId }) => orderId === first.orderId), again);
+
+// What the browser says does not count.
+const unpaid = await confirm(ana);
+check("nothing is paid because the browser says so", unpaid.isPaid === false && (await countDays(ana)) === null);
+
+// Messages from Razorpay.
+const payment = payAtRazorpay(first.orderId);
+check("a message with a wrong signature is refused", (await sendMessage(payment, "guess")).status === 400);
+check("a message without a signature is refused", (await post("/api/payment/webhook", {})).status === 400);
+const cheap = await sendMessage({ ...payment, amount: 100 });
+check("a smaller amount does not count", cheap.status === 200 && (await countDays(ana)) === null);
+await sendMessage({ ...payment, currency: "USD" });
+await sendMessage({ ...payment, status: "failed" });
+await sendMessage({ ...payment, status: "authorized" });
+check("only captured rupees count", (await countDays(ana)) === null);
+const sent = await Promise.all([1, 2, 3, 4, 5].map(() => sendMessage(payment)));
+const anaDays = await countDays(ana);
+check("a message that arrives five times adds one year", sent.every((r) => r.status === 200) && isYear(anaDays), anaDays);
+check("the browser learns about it", (await confirm(ana)).isPaid === true);
+check("a paid year cannot be paid again", (await startOrder(ana)).isPaid === true);
+check("an unknown order is accepted and ignored", (await sendMessage({ ...payment, order_id: "order_x" })).status === 200);
+
+// No message arrives: the return from the window, the next try, and the night each find the payment.
+const benOrder = await startOrder(ben);
+payAtRazorpay(benOrder.orderId, { status: "authorized" });
+const early = await start(ben);
+check("nobody pays twice while the bank is slow", early.status === 409, early.status);
+check("and the member is told to wait", (await confirm(ben)).message?.includes("Do not pay again"));
+payAtRazorpay(benOrder.orderId);
+check("the return from the window finds the payment", (await confirm(ben)).isPaid && isYear(await countDays(ben)));
+
+const cai = await addMember("cai");
+payAtRazorpay((await startOrder(cai)).orderId);
+check("the next try finds the payment", (await startOrder(cai)).isPaid === true && isYear(await countDays(cai)));
+
+const dev = await addMember("dev");
+payAtRazorpay((await startOrder(dev)).orderId);
+await fetch(`${BASE}/cdn-cgi/handler/scheduled`);
+check("the night finds the payment", isYear(await countDays(dev)), await countDays(dev));
+
+// Renewal.
+await sql`update user_roles set paid_until = (now() at time zone 'Asia/Kolkata')::date + 9 where id = ${dev.id}`;
+const renewal = await startOrder(dev);
+await sendMessage(payAtRazorpay(renewal.orderId));
+const renewedDays = await countDays(dev);
+check("renewing early loses no days", isYear(renewedDays - 10), renewedDays);
+await sql`update user_roles set paid_until = '2020-01-01' where id = ${dev.id}`;
+await sendMessage(payAtRazorpay((await startOrder(dev)).orderId));
+check("a late renewal starts today", isYear(await countDays(dev)), await countDays(dev));
+
+// A lost answer, and a changed fee.
+const eva = await addMember("eva");
+losesNextAnswer = true;
+check("a failure at Razorpay is an error", (await start(eva)).status === 500);
+const count = orders.size;
+const evaOrder = await startOrder(eva);
+check("a lost answer does not make a second order", orders.size === count && Boolean(evaOrder.orderId));
+await sql`update payments set amount = 9900 where order_id = ${evaOrder.orderId}`;
+orders.get(evaOrder.orderId).amount = 9900;
+const newOrder = await startOrder(eva);
+check("a new fee makes a new order", newOrder.orderId !== evaOrder.orderId && newOrder.amount === 20000);
+await sendMessage(payAtRazorpay(evaOrder.orderId));
+check("a payment for the older order still counts", isYear(await countDays(eva)));
+
+// Refunds are made in the Razorpay dashboard.
+await sendMessage({ ...payment, status: "refunded" });
+check("a full refund takes the year back", (await countDays(ana)) === null, await countDays(ana));
+await sendMessage(payment);
+check("an older message cannot undo the refund", (await countDays(ana)) === null);
+
+// Who sees receipts.
+const readReceipts = (person, cookie) => fetch(`${BASE}/api/payments?id=${person.id}`, { headers: { cookie } });
+check("members see only their own receipts", (await readReceipts(ana, ben.cookie)).status === 404);
+const { payments } = await readReceipts(ana, ana.cookie).then((r) => r.json());
+check("a refund is shown", payments.length === 1 && payments[0].status === "refunded", payments);
+
+// The member's screen. The payment window itself belongs to Razorpay, so a small one stands in for it.
+const browser = await chromium.launch({ channel: "chrome", headless: true });
+const problems = [];
+
+async function signIn(login, password) {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  page.setDefaultTimeout(15_000);
+  page.on("pageerror", (error) => problems.push(error.message));
+  await page.goto(`${BASE}/login`);
+  await page.locator('[name="login"]').fill(login);
+  await page.locator('[name="password"]').fill(password);
+  await page.locator('button[type="submit"]').click();
+  await page.waitForURL("**/account");
+  return page;
+}
+
+async function findAxeProblems(page) {
+  await page.addScriptTag({ path: "node_modules/axe-core/axe.min.js" });
+  const { violations } = await page.evaluate(() => window.axe.run());
+  return violations.map(({ id, nodes }) => `${id}: ${nodes[0].html}`);
+}
+
+const fay = await addMember("fay");
+const page = await signIn(fay.email, PASSWORD);
+const shoot = (name) => process.env.SHOTS && page.screenshot({ path: `${process.env.SHOTS}/${name}.png`, fullPage: true });
+let closesWindow = true;
+await page.exposeFunction("payAtRazorpay", (orderId) => {
+  if (!closesWindow) payAtRazorpay(orderId);
+  return closesWindow;
+});
+await page.route("https://checkout.razorpay.com/**", (route) => route.fulfill({
+  contentType: "text/javascript",
+  body: `window.Razorpay = function (options) {
+    this.open = async () => {
+      window.lastOptions = JSON.parse(JSON.stringify(options));
+      const isClosed = await window.payAtRazorpay(options.order_id);
+      if (isClosed) options.modal.ondismiss(); else options.handler({});
+    };
+  };`,
+}));
+const policy = (await page.goto(`${BASE}/account`)).headers()["content-security-policy"];
+const loginPolicy = (await fetch(`${BASE}/login`)).headers.get("content-security-policy");
+check("only the account page may load Razorpay", policy.includes("razorpay") && !loginPolicy.includes("razorpay"), policy);
+const payButton = page.getByRole("button", { name: "Pay ₹200" });
+await payButton.waitFor();
+check("there is no ID card before the payment", (await page.getByRole("article", { name: "ID card" }).count()) === 0);
+await shoot("fee-due");
+const dueProblems = await findAxeProblems(page);
+check("the fee passes the accessibility rules", dueProblems.length === 0, dueProblems);
+await payButton.click();
+await page.waitForFunction(() => window.lastOptions);
+await payButton.and(page.locator(":enabled")).waitFor();
+check("closing the window changes nothing", (await countDays(fay)) === null);
+closesWindow = false;
+await payButton.click();
+await page.getByText("Payment received. Thank you.").waitFor();
+await page.getByRole("article", { name: "ID card" }).getByText("Valid up to").waitFor();
+check("the ID card opens after the payment", true);
+await page.getByText("Receipts").waitFor();
+await shoot("fee-paid");
+const paidProblems = await findAxeProblems(page);
+check("the receipt passes the accessibility rules", paidProblems.length === 0, paidProblems);
+await page.setViewportSize({ width: 360, height: 740 });
+const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+check("the fee fits a phone", overflow <= 0, overflow);
+await shoot("fee-paid-phone");
+await page.close();
+
+// The office.
+const admin = accounts.find(({ roles }) => roles.includes("admin"));
+const office = await signIn(admin.login, admin.password);
+await office.getByRole("button", { name: "Members", exact: true }).click();
+await office.getByRole("button", { name: "Fee due", exact: true }).click();
+await office.getByLabel("Search members").fill(ana.memberId);
+await office.getByText("1 found").waitFor();
+check("the office lists whose fee is due", await office.getByText("Payer ana").isVisible());
+await office.getByRole("button", { name: "Open Payer ana" }).click();
+await office.getByText("Not paid yet.").waitFor();
+check("the office cannot pay for someone", (await office.getByRole("button", { name: /₹/ }).count()) === 0);
+await browser.close();
+check("no page errors", problems.length === 0, problems);
+
+// Deleting a member keeps the books.
+const { cookie: adminCookie } = await logIn(admin.login, admin.password);
+await post("/api/member/delete", { id: cai.id }, { cookie: adminCookie });
+const [kept] = await sql`select user_role_id, status from payments where member_id = ${cai.memberId}`;
+check("a payment stays after the member is deleted", kept?.status === "paid" && kept.user_role_id === null, kept);
+
+await sql`delete from payments where member_id like ${`P-%-${run}`}`;
+await sql`delete from users where id = any(${people}::uuid[])`;
+finish();
+stopServer();
+process.exit();
