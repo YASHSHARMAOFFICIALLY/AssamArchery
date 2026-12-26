@@ -116,7 +116,7 @@ The yearly fee stays off until its three Razorpay secrets exist. Follow [docs/pa
 |---|---|---|
 | Name of the Worker | `archery-association-of-assam` | `wrangler.jsonc` |
 | R2 bucket | `archery-assam-files` | `wrangler.jsonc` |
-| Address of the website | `https://archery-association-of-assam.storage-site.workers.dev` | `src/data/site.ts` and `scripts/check-site.mjs`; also written in this file |
+| Address of the website | `https://assamarchery.com` | `src/data/site.ts` and `scripts/check-site.mjs`; also written in this file |
 
 With a domain of your own, also:
 
@@ -310,7 +310,7 @@ start them again under Actions.
 
 ## Put it online (Cloudflare)
 
-Live site: https://archery-association-of-assam.storage-site.workers.dev
+Live site: https://assamarchery.com
 
 ```bash
 npm run release  # tests, live database changes, upload, and a check of the live site

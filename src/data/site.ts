@@ -2,8 +2,8 @@ export const site = {
   name: "Archery Association of Assam",
   // CLIENT CONTENT: official Assamese name. Shown before the English name when filled in.
   localName: "",
-  // Public address of the site. Change it when the real domain is connected.
-  url: "https://archery-association-of-assam.storage-site.workers.dev",
+  // Public address of the site.
+  url: "https://assamarchery.com",
   logo: "/images/logo/logo.png",
   about:
     "Archery Association of Assam promotes and develops the sport of archery across the state. "

@@ -8,7 +8,7 @@ import { createRequire } from "node:module";
 import { chromium } from "playwright-core";
 
 const PORT = 3199;
-const LIVE = "https://archery-association-of-assam.storage-site.workers.dev";
+const LIVE = "https://assamarchery.com";
 const isLive = process.argv.includes("--live");
 const BASE = isLive ? LIVE : `http://localhost:${PORT}`;
 const WIDTHS = [360, 390, 480, 768, 992, 1200, 1280, 1360, 1366, 1440, 1920];

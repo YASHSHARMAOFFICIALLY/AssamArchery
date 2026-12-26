@@ -2,7 +2,9 @@
   // Public pages are plain files and never run code. The worker handles login only.
   "name": "archery-association-of-assam",
   "main": "worker/index.ts",
-  // The live site is on workers.dev until there is a domain. Older versions get no address of their own.
+  // "www" is redirected by a rule in the Cloudflare dashboard.
+  "routes": [{ "pattern": "assamarchery.com", "custom_domain": true }],
+  // The old workers.dev address still works. Turn it off once visitors use the domain. Older versions get no address.
   "workers_dev": true,
   "preview_urls": false,
   "compatibility_date": "2026-12-01",
