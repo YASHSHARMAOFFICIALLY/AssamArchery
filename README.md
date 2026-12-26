@@ -73,6 +73,8 @@ stay private until an admin presses Show on website, and then appear on the Resu
 | District officer | approve, suspend, download and enter members of their own district, send travel details |
 | Member | see their details, registration form, tournaments, results, events and news, download their ID card and full profile, add another role or switch between roles, change their password. An approved archer can also change their own photo and playing category |
 
+An admin or officer who is also a member finds their card and form in the tab My membership.
+
 Only an admin can end a suspension that an admin made. An entry in a tournament stays with the district that
 made it, even if the archer moves to another district later.
 

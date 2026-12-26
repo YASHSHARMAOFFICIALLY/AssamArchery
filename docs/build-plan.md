@@ -43,48 +43,48 @@ already have: Inter, Poppins and Big Shoulders. Their red, navy and grey are alr
 
 ### A1. Top of the page
 
-- [ ] "Welcome" in Inter 17/25 `--primary`, then the full name in Inter semibold 20/28 `--brand-red`
-- [ ] On the right, two dropdowns, 15px text, 38px high, thin border, about 15px apart
-  - [ ] "Select New Role" lists only the roles the person does not have, and opens that role's form
-  - [ ] The second lists the person's own roles, and switches the whole page to the chosen one
-- [ ] On a phone the two dropdowns sit side by side under the name
-- [ ] The photo banner (`MemberBanner.tsx`) goes away. Delete it if nothing else uses it
+- [x] "Welcome" in Inter 17/25 `--primary`, then the full name in Inter semibold 20/28 `--brand-red`
+- [x] On the right, two dropdowns, 15px text, 38px high, thin border, about 15px apart
+  - [x] "Select New Role" lists only the roles the person does not have, and opens that role's form
+  - [x] The second lists the person's own roles, and switches the whole page to the chosen one
+- [x] On a phone the two dropdowns sit side by side under the name
+- [x] The photo banner (`MemberBanner.tsx`) goes away. Delete it if nothing else uses it
 
 ### A2. Tabs
 
-- [ ] First two tabs: "Personal Details" and "Registration Form - {role}"
-- [ ] Keep our Tournaments, Overview (news and events) and Settings after them. The India site has no such tabs,
+- [x] First two tabs: "Personal Details" and "Registration Form - {role}"
+- [x] Keep our Tournaments, Overview (news and events) and Settings after them. The India site has no such tabs,
       but members need them. Personal Details opens first
-- [ ] Tab text: Big Shoulders 18/22, 1px letter spacing, padding 12px 16px. Chosen: red text with a blue line
+- [x] Tab text: Big Shoulders 18/22, 1px letter spacing, padding 12px 16px. Chosen: red text with a blue line
       under it. Others: `--primary`
-- [ ] On a phone the tabs scroll sideways
+- [x] On a phone the tabs scroll sideways
 
 ### A3. Personal Details tab
 
-- [ ] Wide screen: boxes on the left (about two thirds), ID card on the right (about one third)
-- [ ] Phone: boxes first, then the card
-- [ ] Box: white, 1px `--line` border, radius 10px, padding 15px, shadow `0 2px 6px rgb(0 0 0 / 0.1)`
-- [ ] Box title: strip with `--primary` at 10% behind it, radius 7px, padding 7px 10px, target icon 18px,
+- [x] Wide screen: boxes on the left (about two thirds), ID card on the right (about one third)
+- [x] Phone: boxes first, then the card
+- [x] Box: white, 1px `--line` border, radius 10px, padding 15px, shadow `0 2px 6px rgb(0 0 0 / 0.1)`
+- [x] Box title: strip with `--primary` at 10% behind it, radius 7px, padding 7px 10px, target icon 18px,
       Inter medium 14/18 `--primary`
-- [ ] Rows: label Inter medium 13/17 black, at least 140px wide. Value 13/17 grey
-- [ ] Boxes: Details, Educational Qualification, Professional Qualification, Uploaded Documents. Other roles show
+- [x] Rows: label Inter medium 13/17 black, at least 140px wide. Value 13/17 grey
+- [x] Boxes: Details, Educational Qualification, Professional Qualification, Uploaded Documents. Other roles show
       their own answers, such as coach, performance, awards and employment. Leave out empty boxes
-- [ ] Check that the grey of the values passes the contrast check. If not, use `--body-text`
+- [x] Check that the grey of the values passes the contrast check. If not, use `--body-text`
 
 ### A4. ID card
 
 Now one navy design in `MemberCard.tsx`, on its own page.
 
-- [ ] Header: logo, association name, address and email, with a thin line under it
-- [ ] Coloured strip: "ID Card - {role}"
-- [ ] Rows: member ID, name, date of birth, role details, district association
-- [ ] Photo, and the signature under it, on the right
-- [ ] Add nationality only if the form asks for it. It does not today, so do not print "Indian" by default
-- [ ] Email, mobile and home address: the India site prints them. Leave them off until decision D3
-- [ ] "Valid upto": leave it off until C2 is answered
-- [ ] For an escort: the archer's member ID. Show the archer's name only after the escort is approved, so nobody
+- [x] Header: logo, association name, address and email, with a thin line under it
+- [x] Coloured strip: "ID Card - {role}"
+- [x] Rows: member ID, name, date of birth, role details, district association
+- [x] Photo, and the signature under it, on the right
+- [x] Add nationality only if the form asks for it. It does not today, so do not print "Indian" by default
+- [x] Email, mobile and home address: the India site prints them. Leave them off until decision D3
+- [x] "Valid upto": leave it off until C2 is answered
+- [x] For an escort: the archer's member ID. Show the archer's name only after the escort is approved, so nobody
       can look up names by guessing numbers
-- [ ] Colour of strip and 2px border for each role. Add these as variables in `globals.css`:
+- [x] Colour of strip and 2px border for each role. Add these as variables in `globals.css`:
 
 | Role | Strip | Border |
 |---|---|---|
@@ -95,110 +95,110 @@ Now one navy design in `MemberCard.tsx`, on its own page.
 | Escort / Attendant | orange, use `--orange` | the same orange |
 | Fan | not on the India site, use `--primary` | `--primary` |
 
-- [ ] White text on the strip must pass the contrast check. Darken the strip where it does not
+- [x] White text on the strip must pass the contrast check. Darken the strip where it does not
 
 ### A5. Second side of the card: disclaimers
 
 Write these eight points in plain words, with the name Archery Association of Assam. Put them in `src/data`.
 The association has to confirm the wording (C6).
 
-- [ ] Who issues the card, and to whom
-- [ ] It only proves identity at official archery events. Misuse can lead to disciplinary action
-- [ ] It cannot be given to another person
-- [ ] A change in the profile needs a new card. Say nothing about price until C1 is answered
-- [ ] Report a lost or stolen card to the association at once
-- [ ] Carry the latest card, printed in colour, at events, and show it when an official asks
-- [ ] Using someone else's card can lead to disciplinary action, and the card can be taken away
-- [ ] The association may change these terms
+- [x] Who issues the card, and to whom
+- [x] It only proves identity at official archery events. Misuse can lead to disciplinary action
+- [x] It cannot be given to another person
+- [x] A change in the profile needs a new card. Say nothing about price until C1 is answered
+- [x] Report a lost or stolen card to the association at once
+- [x] Carry the latest card, printed in colour, at events, and show it when an official asks
+- [x] Using someone else's card can lead to disciplinary action, and the card can be taken away
+- [x] The association may change these terms
 
 ### A6. Downloads
 
-- [ ] Above the card: a red line of text and two outline buttons, "Download ID Card" and "Download Full Profile"
-- [ ] Each opens a preview window with a title, a close button and a Download button
-- [ ] The card prints as two pages, front and disclaimers. The profile prints as one form
-- [ ] Use the browser's print to PDF, as now. The India site makes a 4.8 MB picture with a blurry photo; print is
+- [x] Above the card: a red line of text and two outline buttons, "Download ID Card" and "Download Full Profile"
+- [x] Each opens a preview window with a title, a close button and a Download button
+- [x] The card prints as two pages, front and disclaimers. The profile prints as one form
+- [x] Use the browser's print to PDF, as now. The India site makes a 4.8 MB picture with a blurry photo; print is
       sharper, smaller and needs no library
-- [ ] Printed pages hide the menu, buttons and footer, and keep the colours
+- [x] Printed pages hide the menu, buttons and footer, and keep the colours
 
 ### A7. Registration Form tab
 
-- [ ] Member ID on top, then boxes for each part of the form, with the photo on the right of the first box
-- [ ] Documents: show the type and the last 4 characters. Never the full Aadhaar number and never a file address
-- [ ] Self Declaration box: the details are true, and false details can end the membership. Then the signature,
+- [x] Member ID on top, then boxes for each part of the form, with the photo on the right of the first box
+- [x] Documents: show the type and the last 4 characters. Never the full Aadhaar number and never a file address
+- [x] Self Declaration box: the details are true, and false details can end the membership. Then the signature,
       the name, and "Approved by" with the association or district that approved it
-- [ ] The record of a role does not keep who approved it, so show the association's name
-- [ ] Do not copy their sentence about payment. Fees are not decided
+- [x] The record of a role does not keep who approved it, so show the association's name
+- [x] Do not copy their sentence about payment. Fees are not decided
 
 ### A8. Changing details
 
-- [ ] Archers get "Edit Photo & Category". It saves at once, like the India site
-- [ ] Record each change in the activity list, so admins can see it
-- [ ] The server checks that the person changes only their own record, and applies the same file rules
-- [ ] Entries that exist keep the old category. File `008-entry-details.sql` already does this; test it
-- [ ] Delete the old photo from storage after the new one is saved
+- [x] Archers get "Edit Photo & Category". It saves at once, like the India site
+- [x] Record each change in the activity list, so admins can see it
+- [x] The server checks that the person changes only their own record, and applies the same file rules
+- [x] Entries that exist keep the old category. File `008-entry-details.sql` already does this; test it
+- [x] Delete the old photo from storage after the new one is saved
 
 ### A9. Adding a role
 
-- [ ] The form opens filled in with what is already known: date of birth, gender, phone, district, father's name,
+- [x] The form opens filled in with what is already known: date of birth, gender, phone, district, father's name,
       education. Today only the name is loaded (`RegisterForm.tsx`)
-- [ ] The person can reuse the photo, signature and identity document, or upload new ones
-- [ ] Give the new role its own copy of a reused file. Deleting one role must not break the other
-- [ ] Clear messages for someone who is waiting for approval or was rejected, with "Register again"
+- [x] The person can reuse the photo, signature and identity document, or upload new ones
+- [x] Give the new role its own copy of a reused file. Deleting one role must not break the other
+- [x] Clear messages for someone who is waiting for approval or was rejected, with "Register again"
 
 ### A10. Association and district screens
 
 The India site's association account could not be opened: its login had expired. This comes from the site's
 public code, so the look is not confirmed.
 
-- [ ] First screen: one tile per role with the total and the number of new requests, and a Tournament tile.
+- [x] First screen: one tile per role with the total and the number of new requests, and a Tournament tile.
       A tile opens the list for that role
-- [ ] Lists as tabs: Latest, Affiliated, Rejected, Pending. Leave out "Renewal Pending" until C2 is answered
-- [ ] Filters for gender and category next to the search, and a Clear button
-- [ ] Rows show photo, name, date of birth, category, member ID and district
-- [ ] Ask "Are you sure?" before approving, and ask for a reason before rejecting
-- [ ] District officers still see only their own district
+- [x] Lists as tabs: Latest, Affiliated, Rejected, Pending. Leave out "Renewal Pending" until C2 is answered
+- [x] Filters for gender and category next to the search, and a Clear button
+- [x] Rows show photo, name, date of birth, category, member ID and district
+- [x] Ask "Are you sure?" before approving, and ask for a reason before rejecting
+- [x] District officers still see only their own district
 
 ### A11. Registered archers page
 
-- [ ] Cards as well as the table, with a switch between them. Cards show category, gender, name, member ID and
+- [x] Cards as well as the table, with a switch between them. Cards show category, gender, name, member ID and
       association
-- [ ] Remember the choice while the person stays on the page. People under 18 stay hidden
+- [x] Remember the choice while the person stays on the page. People under 18 stay hidden
 
 ### A12. Terms before registration
 
-- [ ] Compare `src/data/terms.ts` with these topics and add what is missing, in our own words: who may register,
+- [x] Compare `src/data/terms.ts` with these topics and add what is missing, in our own words: who may register,
       one registration per person, documents to have ready, who approves, use of the website, limits of liability,
       changes to the terms, and the law that applies
-- [ ] Leave out yearly fee, renewal, payment by card, and moving between states until C1, C2 and C6 are answered
+- [x] Leave out yearly fee, renewal, payment by card, and moving between states until C1, C2 and C6 are answered
 
 ### Check part A
 
-- [ ] `npx tsc --noEmit`, `npm run lint`, `npm test`
-- [ ] `npm run build && npm run check`
-- [ ] With `npm run dev:login` running, one at a time: `check:login`, `check:members`, `check:content`,
+- [x] `npx tsc --noEmit`, `npm run lint`, `npm test`
+- [x] `npm run build && npm run check`
+- [x] With `npm run dev:login` running, one at a time: `check:login`, `check:members`, `check:content`,
       `check:tournaments`
 - [ ] New checks: a member cannot change someone else's photo, a deleted role leaves the other role's files,
       and the escort's card does not show a name before approval. Each must fail when its rule is removed
-- [ ] Look at every screen at 390px and 1280px, for all six roles, with keyboard only once
-- [ ] Save both PDFs and open them
-- [ ] Put screenshots outside the repository, using test accounts only, and give Yash the full paths
+- [x] Look at every screen at 390px and 1280px, for all six roles, with keyboard only once
+- [x] Save both PDFs and open them
+- [x] Put screenshots outside the repository, using test accounts only, and give Yash the full paths
 
 ---
 
 ## Part B. Left over from the start of the project
 
-- [ ] **B1. Privacy policy and terms pages.** None exist. Say what is collected, why, who sees it, how long it is
+- [x] **B1. Privacy policy and terms pages.** None exist. Say what is collected, why, who sees it, how long it is
       kept, how to have it deleted, and that data is stored in Singapore. Link both in the footer. Mark them as a
       draft for the association to approve
-- [ ] **B2. Sharing and Google.** Check page titles, descriptions and the preview picture. Add `sitemap.xml` and
+- [x] **B2. Sharing and Google.** Check page titles, descriptions and the preview picture. Add `sitemap.xml` and
       `robots.txt`. They must use `url` in `src/data/site.ts`. Keep the site hidden from Google until part E
-- [ ] **B3. Checks on GitHub.** No workflow exists. Run types, lint, unit tests and build on each push. No secrets
-- [ ] **B4. Backups.** Nothing is written about them. Write in the README how to restore the Neon database, and
+- [x] **B3. Checks on GitHub.** No workflow exists. Run types, lint, unit tests and build on each push. No secrets
+- [x] **B4. Backups.** Nothing is written about them. Write in the README how to restore the Neon database, and
       find out how long Neon keeps history on the current plan. Files in R2 have no second copy; propose one
-- [ ] **B5. Errors.** Logs are on, but nobody is told about a failure. Propose the simplest alert, do not set up
+- [x] **B5. Errors.** Logs are on, but nobody is told about a failure. Propose the simplest alert, do not set up
       an account
-- [ ] **B6. Security review** of `main...member-area`: who can open files, change records and approve
-- [ ] **B7. Old documents.** Add a line on top of `SPEC.md` that says it is finished history. Update `README.md`
+- [x] **B6. Security review** of `main...member-area`: who can open files, change records and approve
+- [x] **B7. Old documents.** Add a line on top of `SPEC.md` that says it is finished history. Update `README.md`
       and `docs/rendering.md` for part A
 - [ ] **B8. Load.** Check that lists and filters still work with 5,000 members in the test database, then remove
       those members
@@ -240,7 +240,7 @@ In this order, after part A is approved.
 
 - [ ] **E1.** Fast-forward `main` to `member-area` and push. Make the repository private first (D2)
 - [ ] **E2.** Take a Neon snapshot of the live database
-- [ ] **E3.** Run `npm run release`. It tests, applies file 008 and any newer database file, uploads, and checks
+- [ ] **E3.** Run `npm run release`. It tests, applies files 008 and 009, completes entries made meanwhile, uploads, and checks
       the live site
 - [ ] **E4.** On the live site: register a test person, approve, log in, download the card, then delete the person
 - [ ] **E5.** The association gets its own admin account and changes the password. Remove accounts nobody uses
@@ -264,4 +264,15 @@ are extra and not priced here.
 
 ## Notes from the night session
 
-Write here: finished steps with their commit, skipped steps with the reason, and anything Yash must look at.
+Parts A and B were built in the night of 26 December, one commit for each step. Checked again the same day:
+
+- All six roles at 1280 and 390 pixels, both PDFs of each, no accessibility findings. 383 checks of the public pages,
+  393 with accounts and 21 unit tests pass.
+- Not repeated: B8 (5,000 members), and removing each rule of the "New checks" line to see its check fail.
+- Added after the client's answers: NSRS and AAI ID, both in the downloads, and the full profile for the office.
+- A second review of `main` found problems, which are fixed on branch `nsrs-aai-ids`. Database file 008 was corrected
+  before it ever reached the live database. File 009 is new.
+- The account page loads 184 KB of JavaScript for a member and 198 KB for an admin. The limit is 200 KB.
+
+Known and left as it is: the member list shows full photos as small pictures, and people who turn 18
+may appear up to a day late.

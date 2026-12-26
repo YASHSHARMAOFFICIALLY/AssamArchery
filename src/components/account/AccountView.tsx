@@ -32,7 +32,7 @@ export function AccountView() {
     <>
       <header className="border-b border-line bg-card print:hidden">
         <div className="mx-auto flex max-w-[1280px] items-center justify-between gap-3 px-4 py-3">
-          <Link href="/" className="flex min-w-0 items-center gap-3">
+          <Link href="/" prefetch={false} className="flex min-w-0 items-center gap-3">
             <Image src={site.logo} alt={`${site.name} home`} width={44} height={44} className="shrink-0" />
             <span className="text-sm/[20px] text-body">
               <span className="block font-semibold text-ink">{site.name}</span>
