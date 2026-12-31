@@ -2,7 +2,7 @@
 
 import { useId, useState } from "react";
 import type { FormEvent } from "react";
-import type { MemberRow, Status } from "@/components/account/types";
+import type { Member, Status } from "@/components/account/types";
 import { ActionButton } from "@/components/account/ui";
 import { mustPayFirst } from "@/lib/fees";
 
@@ -16,9 +16,10 @@ type Decision = {
 };
 
 type Office = { isAdmin: boolean; hasFee: boolean };
+type Decided = Pick<Member, "status" | "fullName" | "memberId" | "paidUntil">;
 
-function listDecisions(row: MemberRow, { isAdmin, hasFee }: Office): Decision[] {
-  const { status, fullName, memberId } = row;
+function listDecisions(member: Decided, { isAdmin, hasFee }: Office): Decision[] {
+  const { status, fullName, memberId } = member;
   const approve: Decision = {
     status: "active",
     label: status === "pending" ? "Approve" : "Activate again",
@@ -55,17 +56,18 @@ function listDecisions(row: MemberRow, { isAdmin, hasFee }: Office): Decision[] 
   if (status === "suspended") return [approve, sendBack];
   const rejections = canReject ? [reject] : [];
   if (status === "rejected") return rejections;
-  return mustPayFirst(row, hasFee) ? [sendBack, ...rejections] : [approve, sendBack, ...rejections];
+  return mustPayFirst(member, hasFee) ? [sendBack, ...rejections] : [approve, sendBack, ...rejections];
 }
 
 type MemberDecisionsProps = Office & {
-  row: MemberRow;
+  /** Loaded when the person was opened. The row of the list may be from before they paid. */
+  member: Decided;
   isSaving: boolean;
   onDecide: (status: Status, reason: string) => void;
 };
 
 /** Approve, send back, reject or suspend. Every decision is asked again, and saying no needs a reason first. */
-export function MemberDecisions({ row, isAdmin, hasFee, isSaving, onDecide }: MemberDecisionsProps) {
+export function MemberDecisions({ member, isAdmin, hasFee, isSaving, onDecide }: MemberDecisionsProps) {
   const [asked, setAsked] = useState<Decision | null>(null);
   // The button that was pressed gets the focus back after Cancel.
   const [cancelled, setCancelled] = useState<Status | null>(null);
@@ -74,10 +76,10 @@ export function MemberDecisions({ row, isAdmin, hasFee, isSaving, onDecide }: Me
   if (!asked) {
     return (
       <>
-        {mustPayFirst(row, hasFee) && (
+        {mustPayFirst(member, hasFee) && (
           <p className="w-full text-sm/[22px] text-ink">You can approve this person once the yearly fee is paid.</p>
         )}
-        {listDecisions(row, { isAdmin, hasFee }).map((decision) => (
+        {listDecisions(member, { isAdmin, hasFee }).map((decision) => (
           <ActionButton
             key={decision.status}
             look={decision.isDanger ? "danger" : "main"}

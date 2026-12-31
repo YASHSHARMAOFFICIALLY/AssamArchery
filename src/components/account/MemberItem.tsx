@@ -109,8 +109,8 @@ function Application({ row, isAdmin, hasFee, onDecided, onClose }: ApplicationPr
           {member.rejectReason && <p className="mt-3 text-sm text-body">Reason given: {member.rejectReason}</p>}
           <div className="mt-4 flex flex-wrap gap-2">
             <MemberDecisions
-              key={row.status}
-              row={row}
+              key={member.status}
+              member={member}
               isAdmin={isAdmin}
               hasFee={hasFee}
               isSaving={isSaving}

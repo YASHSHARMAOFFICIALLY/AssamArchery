@@ -181,7 +181,10 @@ const openAccount = () => window.location.replace("/account");
 const openRoles = (suffix: string) => window.location.assign(`/register${suffix}`);
 
 /** What the automatic login found out after the form was sent. */
-type LoginResult = { state: "not-saved" } | { state: "failed"; reason: string };
+type LoginResult =
+  /** "roleStatus" is the status of the older registration for the same role, if there is one. */
+  | { state: "not-saved"; roleStatus?: Status }
+  | { state: "failed"; reason: string };
 
 const messageStyle = "mt-5 rounded-[10px] border border-line bg-card px-5 py-10 text-center text-sm/[24px] text-body "
   + "shadow-form outline-none";
@@ -192,6 +195,21 @@ function LoginMessage({ result, role }: { result: LoginResult; role: PublicRole 
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => box.current?.focus(), []);
   const isUnsaved = result.state === "not-saved";
+  const closedMessage = isUnsaved && result.roleStatus && closedMessages[result.roleStatus];
+  if (closedMessage) {
+    return (
+      <div ref={box} role="status" tabIndex={-1} className={messageStyle}>
+        <p className="font-heading text-lg/[28px] font-semibold text-primary">This form was not saved.</p>
+        <p>
+          {closedMessage} You are logged in to your account now. If something in your earlier form is wrong, ask the
+          association office to correct it.
+        </p>
+        <Link href="/account" prefetch={false} target="_top" className={linkStyle}>
+          Open my account
+        </Link>
+      </div>
+    );
+  }
   return (
     <div ref={box} role="status" tabIndex={-1} className={messageStyle}>
       <p className="font-heading text-lg/[28px] font-semibold text-primary">
@@ -272,15 +290,20 @@ function useWarningBeforeLeaving(hasUnsent: boolean) {
 
 /**
  * Logs in the person who just sent the form. The server never says that an email was already in use, so this looks
- * whether the new registration is really there. Returns null if it is.
+ * whether the saved form is the one just sent: an older one for the same role may still be waiting. Returns null if it is.
  */
-async function logInAfterForm(role: PublicRole, { email, password }: Record<string, unknown>): Promise<LoginResult | null> {
+async function logInAfterForm(
+  role: PublicRole,
+  { email, password }: Record<string, unknown>,
+  consentAt: string,
+): Promise<LoginResult | null> {
   const login = await postJson("/api/login", { login: email, password });
   if (login.error !== undefined) return { state: "failed", reason: login.error };
   const me = await getJson<Me>("/api/me");
   if (me.error !== undefined) return null;
-  const isSaved = me.data.memberships.some((membership) => membership.role === role && membership.status === "pending");
-  return isSaved ? null : { state: "not-saved" };
+  const saved = me.data.memberships.find((membership) => membership.role === role);
+  if (saved?.consentAt === consentAt) return null;
+  return { state: "not-saved", roleStatus: saved?.status };
 }
 
 type ApplicationFormProps = {
@@ -299,8 +322,13 @@ function ApplicationForm({ role, known }: ApplicationFormProps) {
   const [hasFee, setHasFee] = useState(false);
   const [loginResult, setLoginResult] = useState<LoginResult | null>(null);
   const [hasTyped, setHasTyped] = useState(false);
+  const [isLeaving, setIsLeaving] = useState(false);
   const isAddingRole = Boolean(known);
   useWarningBeforeLeaving(hasTyped && !isDone);
+  // Not in handleSubmit: there, the warning above is still on, and the browser would ask about a saved form.
+  useEffect(() => {
+    if (isLeaving) openAccount();
+  }, [isLeaving]);
 
   /** The saved files that are neither replaced nor removed. */
   function listReusedFiles(form: HTMLFormElement, files: Record<string, File>) {
@@ -323,7 +351,7 @@ function ApplicationForm({ role, known }: ApplicationFormProps) {
     }
     const reusedFiles = listReusedFiles(form, files);
     const data = { ...answers, role, hasConsent, isAddingRole, reusedFiles };
-    const result = await postForm<{ hasFee: boolean }>("/api/register", data, files);
+    const result = await postForm<{ hasFee: boolean; consentAt: string }>("/api/register", data, files);
     setIsSending(false);
     if (result.error !== undefined) {
       setError(result.error);
@@ -333,9 +361,9 @@ function ApplicationForm({ role, known }: ApplicationFormProps) {
     if (!result.data.hasFee) return;
     setHasFee(true);
     // The fee is paid in the account.
-    const failedLogin = isAddingRole ? null : await logInAfterForm(role, answers);
+    const failedLogin = isAddingRole ? null : await logInAfterForm(role, answers, result.data.consentAt);
     if (failedLogin) setLoginResult(failedLogin);
-    else openAccount();
+    else setIsLeaving(true);
   }
 
   if (loginResult) return <LoginMessage result={loginResult} role={role} />;

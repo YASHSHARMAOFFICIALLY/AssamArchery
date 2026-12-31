@@ -260,7 +260,7 @@ export async function listOwnRoles(sql: Sql, userId: string) {
   return sql`
     select user_roles.id, user_roles.role, user_roles.status, user_roles.member_id as "memberId",
       user_roles.reject_reason as "rejectReason", district_associations.name as district,
-      user_roles.paid_until::text as "paidUntil"
+      user_roles.paid_until::text as "paidUntil", user_roles.details->>'consentAt' as "consentAt"
     from user_roles
     left join district_associations on district_associations.id = user_roles.district_association_id
     where user_roles.user_id = ${userId}

@@ -121,7 +121,9 @@ const register: Handler = async ({ request, env, sql }) => {
   });
   if (user && !isSaved) return refuse(409, "You already have this role, or it is waiting for approval.");
   // The same answer for new and known emails, so nobody can find out who has an account.
-  return reply(200, { ok: true, hasFee: hasPayments(env) });
+  // The browser finds its own form by this time after the login. It is sent for a form that was not saved too.
+  const { consentAt } = checked.answers;
+  return reply(200, { ok: true, hasFee: hasPayments(env), consentAt });
 };
 
 /** Returns null when the status is unknown. */

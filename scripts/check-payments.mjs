@@ -541,19 +541,16 @@ async function findAxeProblems(page) {
   return violations.map(({ id, nodes }) => `${id}: ${nodes[0].html}`);
 }
 
-/** Fills in the shortest form, as a new visitor does. */
-async function registerFan(page, email) {
+/** Fills in the shortest form and sends it. "account" fills in what only a new person is asked. */
+async function sendFanForm(page, account = {}) {
   const samples = { text: "Some text", textarea: "Some text", phone: "9876543210", date: "2000-01-31", digits4: "12AB" };
   const pixel = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
   const photo = { name: "photo.png", mimeType: "image/png", buffer: pixel };
   const fields = registrationForms.fan.flatMap((section) => section.fields);
   const answers = Object.fromEntries(fields.map(({ name, kind, options }) => [name, options?.[0] ?? samples[kind]]));
-  await page.goto(`${BASE}/register/fan`);
   await page.getByLabel("You agree to Accept").check();
   await page.getByRole("button", { name: "Accept", exact: true }).click();
-  await page.locator("#fullName").fill(`Payer fan ${run}`);
-  await page.locator("#email").fill(email);
-  await page.locator("#password").fill(PASSWORD);
+  for (const [name, value] of Object.entries(account)) await page.locator(`#${name}`).fill(value);
   for (const field of fields.filter((one) => isShown(one, answers))) {
     const input = page.locator(`[name="${field.name}"]`);
     if (isFile(field)) await input.setInputFiles(photo);
@@ -561,6 +558,11 @@ async function registerFan(page, email) {
     else await input.fill(answers[field.name]);
   }
   await page.getByRole("button", { name: "Submit", exact: true }).click();
+}
+
+async function registerFan(page, email) {
+  await page.goto(`${BASE}/register/fan`);
+  await sendFanForm(page, { fullName: `Payer fan ${run}`, email, password: PASSWORD });
 }
 
 /** The payment window itself belongs to Razorpay, so a small one stands in for it. */
@@ -619,6 +621,33 @@ check("that message passes the accessibility rules", unsavedProblems.length === 
 if (process.env.SHOTS) await returning.screenshot({ path: `${process.env.SHOTS}/not-saved.png` });
 await returning.getByRole("link", { name: "Add this role to my account" }).click();
 await returning.waitForURL("**/register/fan?add-role");
+let leaveQuestions = 0;
+returning.on("dialog", async (dialog) => {
+  leaveQuestions += 1;
+  await dialog.accept();
+});
+await sendFanForm(returning);
+await returning.waitForURL("**/account");
+check("after adding a role, the browser does not ask whether to leave", leaveQuestions === 0, leaveQuestions);
+
+// The same email and the same role, while the first form still waits.
+const readFanForm = async () => {
+  const [row] = await sql`
+    select details from user_roles join users on users.id = user_id where email = ${fanEmail} and role = 'fan'`;
+  return JSON.stringify(row.details);
+};
+const firstForm = await readFanForm();
+await registerFan(returning, fanEmail);
+await returning.getByText("This form was not saved.").waitFor();
+await returning.getByText("You already registered for this role.").waitFor();
+check("a second form for a waiting role is not lost silently", (await readFanForm()) === firstForm);
+const repeatedProblems = await findAxeProblems(returning);
+check("that message passes the accessibility rules too", repeatedProblems.length === 0, repeatedProblems);
+const repeatedOverflow = await returning.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+check("and fits a phone", repeatedOverflow <= 0, repeatedOverflow);
+if (process.env.SHOTS) await returning.screenshot({ path: `${process.env.SHOTS}/same-role.png` });
+await returning.getByRole("link", { name: "Open my account" }).click();
+await returning.waitForURL("**/account");
 await returning.close();
 
 const fay = await addMember("fay");
@@ -683,6 +712,14 @@ await office.getByText("(Waiting for approval, Fee not paid)").waitFor();
 await office.getByRole("button", { name: "Open Payer waiting" }).click();
 await office.getByText("You can approve this person once the yearly fee is paid.").waitFor();
 check("the office cannot approve someone who has not paid", (await office.getByRole("button", { name: "Approve", exact: true }).count()) === 0);
+// The fee arrives while the list is on the screen.
+const { orderId: waitingOrder } = await startOrder(waiting);
+await sendMessage(payAtRazorpay(waitingOrder));
+await office.getByRole("button", { name: "Close Payer waiting" }).click();
+await office.getByRole("button", { name: "Open Payer waiting" }).click();
+const lateApprove = office.getByRole("button", { name: "Approve", exact: true });
+const canApprove = await lateApprove.waitFor({ timeout: 5_000 }).then(() => true, () => false);
+check("once the fee arrives, opening the person again shows Approve", canApprove);
 await search("Ready to check", fanEmail);
 await office.getByText("(Waiting for approval, Fee paid)").waitFor();
 await office.getByRole("button", { name: `Open Payer fan ${run}` }).click();

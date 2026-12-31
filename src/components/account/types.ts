@@ -13,6 +13,8 @@ export type Membership = {
   district: string | null;
   /** The last day that is paid for. */
   paidUntil: string | null;
+  /** When the saved form was sent. Tells it apart from a later form that was not saved. */
+  consentAt: string | null;
 };
 
 export type OwnEntry = {
@@ -40,7 +42,7 @@ export type Me = {
   hasFee: boolean;
 };
 
-export type MemberRow = Omit<Membership, "rejectReason"> & {
+export type MemberRow = Omit<Membership, "rejectReason" | "consentAt"> & {
   fullName: string;
   email: string;
   createdAt: string;
