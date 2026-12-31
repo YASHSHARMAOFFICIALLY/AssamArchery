@@ -144,7 +144,24 @@ await visitor.goto(`${BASE}/rankings`);
 await visitor.getByLabel("Up", { exact: true }).waitFor();
 check("a better rank shows an arrow up", true);
 
+/** A card that waits for its fade is in the page, but nobody can see it. */
+async function hasFadedIn(card) {
+  await card.waitFor();
+  await card.scrollIntoViewIfNeeded();
+  await visitor.waitForTimeout(1000);
+  return card.evaluate((start) => {
+    for (let element = start; element; element = element.parentElement) {
+      if (Number(getComputedStyle(element).opacity) < 1) return false;
+    }
+    return true;
+  });
+}
+await visitor.goto(`${BASE}/achievements`);
+const awardCard = visitor.getByRole("heading", { name: nameOf("achievement") });
+check("the award cards can be seen", await hasFadedIn(awardCard));
 await visitor.goto(`${BASE}/news`);
+check("the news cards can be seen", await hasFadedIn(visitor.getByText(nameOf("news"))));
+
 await visitor.getByText(nameOf("news")).click();
 await visitor.getByText("Text of news").waitFor();
 check("a news item opens its full text", (await visitor.title()).startsWith(nameOf("news")), await visitor.title());
