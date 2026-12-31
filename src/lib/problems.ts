@@ -28,6 +28,14 @@ export const problemTexts = {
     action: "If it is still here after two nights, search for the number below in the Razorpay dashboard. Mark it as "
       + "solved only when the money is clear: the website may not ask about it again.",
   },
+  "refund-failed": {
+    title: "A fee could not be sent back",
+    meaning: "The person was rejected or deleted before the approval, and still waits for the money. The website tries "
+      + "again every night.",
+    action: "Most often the Razorpay account has too little balance. Add money there, or refund the payment below by "
+      + "hand in the Razorpay dashboard. A payment older than 6 months must be returned by bank transfer.",
+    isUrgent: true,
+  },
   "payment-message": {
     title: "A message from Razorpay was refused",
     meaning: "Its signature was wrong. Either the webhook secret differs from the one at Razorpay, or it was not Razorpay.",

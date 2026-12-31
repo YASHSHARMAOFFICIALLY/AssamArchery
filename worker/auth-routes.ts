@@ -18,14 +18,20 @@ function explainInactive(roles: RoleStatus[]) {
   if (roles.some(({ status }) => status === "pending")) {
     return { message: "Your account is waiting for approval. You can log in once the association has checked it." };
   }
-  // registerAccount in members.ts accepts a new form only if every role was sent back.
-  const isAllRejected = roles.length > 0 && roles.every(({ status }) => status === "rejected");
-  const shown = isAllRejected ? roles[0] : roles.find(({ status }) => status === "suspended");
-  const reason = shown?.reason ? ` Reason: ${shown.reason}` : "";
-  if (!isAllRejected) return { message: `Your account is not active.${reason} Please contact the association.` };
+  const find = (wanted: string) => roles.find(({ status }) => status === wanted);
+  const explain = (role?: RoleStatus) => (role?.reason ? ` Reason: ${role.reason}` : "");
+  const suspended = find("suspended");
+  if (suspended || roles.length === 0) {
+    return { message: `Your account is not active.${explain(suspended)} Please contact the association.` };
+  }
+  // registerAccount in members.ts accepts a new form only if no role is approved, waiting or suspended.
+  const sentBack = find("rejected");
+  if (!sentBack) {
+    return { message: `Your registration was not accepted.${explain(find("refused"))} A fee you paid is returned in full.` };
+  }
   return {
-    message: `Your registration needs a correction.${reason} You can register again with the same email and password.`,
-    rejectedRole: roles[0].role,
+    message: `Your registration needs a correction.${explain(sentBack)} You can register again with the same email and password.`,
+    rejectedRole: sentBack.role,
   };
 }
 
@@ -62,7 +68,10 @@ const logIn: Handler = async ({ request, env, sql }) => {
   if (!isCorrect) return refuse(401, "Email, username or password is incorrect.");
   await clearAttempts(sql, attemptKey);
   const roles: RoleStatus[] = user.roles;
-  if (!roles.some(({ status }) => status === "active")) return reply(403, explainInactive(roles));
+  // The fee comes before the approval, so people who wait have to log in to pay it.
+  const canPayFirst = hasPayments(env)
+    && roles.some(({ role, status }) => status === "pending" && role !== "district_association");
+  if (!canPayFirst && !roles.some(({ status }) => status === "active")) return reply(403, explainInactive(roles));
 
   const cookie = await createSession(sql, request, user.id);
   return reply(200, { ok: true }, { "Set-Cookie": cookie });

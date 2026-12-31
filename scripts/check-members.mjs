@@ -192,8 +192,8 @@ async function decideInBrowser(page, role, button, reason) {
   const focusedLabel = await page.evaluate(() => document.activeElement.textContent);
   check(`cancelling ${button} for ${role} keeps the focus`, focusedLabel === button, focusedLabel);
   await page.getByRole("button", { name: button, exact: true }).click();
-  if (reason) await page.getByLabel(/^Reason/).fill(reason);
-  await page.getByRole("button", { name: `Yes, ${button.toLowerCase()}` }).click();
+  if (reason) await page.getByLabel(/The person will see it/).fill(reason);
+  await page.getByRole("button", { name: /^Yes, / }).click();
   await page.getByText(new RegExp(`${name} was`)).waitFor();
 }
 // The first screen counts what waits, and a tile opens the list of its role.
@@ -231,7 +231,7 @@ const relisted = await get(`${BASE}/api/public-members`).then((r) => r.json());
 const [{ member_id: childId }] = await sql`select member_id from user_roles where id = ${child.id}`;
 check("children are not in the public list", Boolean(childId) && !JSON.stringify(relisted).includes(childId));
 
-await decideInBrowser(adminPage, "coach", "Reject", "Certificate is not readable");
+await decideInBrowser(adminPage, "coach", "Send back for correction", "Certificate is not readable");
 const refused = await logIn(emailOf("coach"), PASSWORD);
 check("a rejected person sees the reason", refused.status === 403 && refused.message.includes("not readable"), refused.message);
 const thief = await sendForm({ ...fan, email: emailOf("coach"), password: "attacker password" }, fanFiles);

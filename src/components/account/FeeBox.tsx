@@ -61,13 +61,20 @@ function Receipts({ memberId }: { memberId: string }) {
   );
 }
 
-function describeForOffice({ paidUntil }: Member) {
+function describeForOffice({ status, paidUntil }: Member) {
+  if (status === "refused") return paidUntil ? "The fee is on its way back." : "No fee is held.";
   if (!paidUntil) return "Not paid yet.";
+  if (status !== "active") return "Paid.";
   return `${isPaid(paidUntil) ? "Paid up to" : "Ended on"} ${formatDate(paidUntil)}.`;
 }
 
-function describeFee({ paidUntil, role }: Member) {
+function describeFee({ status, paidUntil, role }: Member) {
   const fee = `₹${yearlyFees[role as PublicRole]}`;
+  if (status === "pending") {
+    if (paidUntil) return "Your fee is paid. The association is checking your registration now.";
+    return `Please pay the yearly fee of ${fee}. The association checks your registration after that. `
+      + "If it is not accepted, the full fee is returned.";
+  }
   const nextEnd = formatDate(findNextEnd(paidUntil));
   if (!paidUntil) return `The yearly fee is ${fee}. If you pay today, your ID card is valid up to ${nextEnd}.`;
   const day = formatDate(paidUntil);
@@ -88,6 +95,8 @@ export function FeeBox({ member, onPaid }: FeeBoxProps) {
   const [isBusy, setIsBusy] = useState(false);
   const { id, role, paidUntil } = member;
   const isRenewal = paidUntil !== null;
+  // Someone who waits for approval pays once. The next year starts only after that.
+  const isDue = member.status === "pending" ? !isRenewal : canPay(paidUntil);
 
   /** Returns what to show afterwards. An empty text means that the member closed the window. */
   async function pay(): Promise<typeof message> {
@@ -133,7 +142,7 @@ export function FeeBox({ member, onPaid }: FeeBoxProps) {
   return (
     <InfoBox title="Yearly fee">
       <p className="text-sm/[22px] text-body">{onPaid ? describeFee(member) : describeForOffice(member)}</p>
-      {onPaid && canPay(paidUntil) && (
+      {onPaid && isDue && (
         <ActionButton className="mt-3" disabled={isBusy} onClick={handlePay}>
           {isBusy ? "Please wait..." : `${isRenewal ? "Renew for" : "Pay"} ₹${yearlyFees[role as PublicRole]}`}
         </ActionButton>

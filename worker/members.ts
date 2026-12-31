@@ -4,12 +4,14 @@ import { publicRoles } from "../src/lib/roles.ts";
 import type { Answers, PublicRole } from "../src/lib/registration.ts";
 import type { StoredFiles } from "./files.ts";
 import { hashPassword, verifyPassword } from "./password.ts";
+import { countYears } from "./payments.ts";
 import { readDistrictLimit } from "./session.ts";
 import type { SessionUser, Sql } from "./session.ts";
 
 export type Account = { fullName: string; email: string; password: string };
 export type Application = { role: PublicRole; answers: Answers; files: StoredFiles };
-export type Decision = "active" | "rejected" | "suspended";
+/** "rejected" sends a registration back for correction. "refused" is final. */
+export type Decision = "active" | "rejected" | "suspended" | "refused";
 export type MemberFilter = {
   /** Empty for every status. The same goes for the others. */
   status: string;
@@ -75,7 +77,7 @@ async function addAccount(sql: Sql, account: Account, { role, answers, files }: 
 export async function registerAccount(sql: Sql, account: Account, application: Application) {
   const [known] = await sql`
     select id, password_hash, not exists (
-      select 1 from user_roles where user_id = users.id and status <> 'rejected'
+      select 1 from user_roles where user_id = users.id and status not in ('rejected', 'refused')
     ) as "isRejected"
     from users where email = ${account.email}
   `;
@@ -137,6 +139,7 @@ export async function listMembers(sql: Sql, user: SessionUser, filter: MemberFil
   const rows = await sql`
     select user_roles.id, users.full_name as "fullName", users.email, user_roles.role, user_roles.status,
       user_roles.member_id as "memberId", user_roles.created_at as "createdAt",
+      user_roles.paid_until::text as "paidUntil",
       district_associations.name as district, user_roles.details->>'dob' as dob,
       coalesce(
         user_roles.details->>'playingCategory', user_roles.details->>'level', user_roles.details->>'function',
@@ -252,7 +255,8 @@ export async function findMember(sql: Sql, user: SessionUser, id: string) {
 export async function listOwnRoles(sql: Sql, userId: string) {
   return sql`
     select user_roles.id, user_roles.role, user_roles.status, user_roles.member_id as "memberId",
-      user_roles.reject_reason as "rejectReason", district_associations.name as district
+      user_roles.reject_reason as "rejectReason", district_associations.name as district,
+      user_roles.paid_until::text as "paidUntil"
     from user_roles
     left join district_associations on district_associations.id = user_roles.district_association_id
     where user_roles.user_id = ${userId}
@@ -351,14 +355,19 @@ type LeavingMember = {
 
 /**
  * Deletes one registration, and the account too when it was the only one. The activity list keeps
- * what was done, but no longer the name.
+ * what was done, but no longer the name. The fee of someone who was never approved goes back: see returnFees.
  * Returns the files that are no longer needed, or null for a person who is entered in a tournament, so no
  * entry list loses them silently.
  */
 export async function deleteMember(
   sql: Sql, { id, userId, memberId, names }: LeavingMember,
 ): Promise<StoredFiles | null> {
-  const [rows] = await sql.transaction([
+  const [, rows] = await sql.transaction([
+    sql`
+      update payments set refund_due = true
+      where user_role_id = ${id} and status <> 'refunded'
+        and exists (select 1 from user_roles where id = ${id} and member_id is null)
+    `,
     sql`
       delete from user_roles
       where id = ${id} and role = any(${publicRoleList}::text[])
@@ -390,6 +399,7 @@ const ALLOWED_FROM: Record<Decision, string[]> = {
   // Sending an approved member back is how their details get corrected. They keep their number.
   rejected: ["pending", "active", "suspended"],
   suspended: ["active"],
+  refused: ["pending", "rejected"],
 };
 
 export type DecisionRequest = {
@@ -398,16 +408,20 @@ export type DecisionRequest = {
   reason: string;
   /** The version on the screen. District logins have none: they hold no answers and no files. */
   version: string;
+  /** Nobody is approved before the yearly fee is paid. */
+  needsFee: boolean;
 };
 
 /**
  * Returns false when it is out of scope, someone's own application, already decided, or no longer what was on the
- * screen: someone sent back may have applied again meanwhile. Only an admin can end a suspension that an admin made.
+ * screen: someone sent back may have applied again meanwhile. Only an admin can end a suspension that an admin made,
+ * and refuse someone for good, because that returns the fee. Whoever was approved once can only be suspended.
  */
-export async function decide(sql: Sql, user: SessionUser, { id, decision, reason, version }: DecisionRequest) {
+export async function decide(sql: Sql, user: SessionUser, request: DecisionRequest) {
+  const { id, decision, reason, version, needsFee } = request;
   const districtId = readDistrictLimit(user);
   const isAdmin = user.roles.includes("admin");
-  const rows = await sql`
+  const saved = sql`
     update user_roles
     set status = ${decision}, reviewed_by = ${user.id}, reviewed_at = now(),
       reject_reason = nullif(${reason}, ''),
@@ -424,6 +438,11 @@ export async function decide(sql: Sql, user: SessionUser, { id, decision, reason
         or (${isAdmin} and role = 'district_association' and ${decision} <> 'rejected')
       )
       and status = any(${ALLOWED_FROM[decision]}::text[])
+      and (${decision} <> 'refused' or (${isAdmin} and member_id is null))
+      and not (
+        ${needsFee} and ${decision} = 'active' and status = 'pending' and role <> 'district_association'
+        and paid_until is null
+      )
       and (${districtId}::uuid is null or district_association_id = ${districtId})
       and (${isAdmin} or status <> 'suspended' or not exists (
         select 1 from user_roles reviewer
@@ -431,6 +450,17 @@ export async function decide(sql: Sql, user: SessionUser, { id, decision, reason
       ))
     returning id
   `;
+  const markFees = sql`
+    update payments set refund_due = true
+    where user_role_id = ${id} and status <> 'refunded'
+      and exists (select 1 from user_roles where id = ${id} and status = 'refused')
+  `;
+  const [rows] = await sql.transaction([
+    saved,
+    markFees,
+    // The first approval may be in a later year than the payment.
+    ...(decision === "active" ? [countYears(sql, sql`select ${id}::uuid as id`)] : []),
+  ]);
   return rows.length > 0;
 }
 

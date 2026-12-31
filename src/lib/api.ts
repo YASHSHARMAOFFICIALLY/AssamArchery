@@ -45,9 +45,9 @@ export function reportFromBrowser(kind: (typeof browserProblems)[number], detail
 }
 
 /** Sends answers and files together. Files are added under their field names. */
-export function postForm(path: string, data: object, files: Record<string, File>) {
+export function postForm<Data = object>(path: string, data: object, files: Record<string, File>) {
   const form = new FormData();
   form.set("data", JSON.stringify(data));
   for (const [name, file] of Object.entries(files)) form.set(name, file);
-  return call<object>(path, { method: "POST", body: form });
+  return call<Data>(path, { method: "POST", body: form });
 }

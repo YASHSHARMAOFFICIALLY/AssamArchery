@@ -1,7 +1,8 @@
 import { isPaid } from "@/lib/fees";
 import type { Role } from "@/lib/roles";
 
-export type Status = "pending" | "active" | "rejected" | "suspended";
+/** "rejected" was sent back for correction. "refused" is final. */
+export type Status = "pending" | "active" | "rejected" | "suspended" | "refused";
 
 export type Membership = {
   id: string;
@@ -10,6 +11,8 @@ export type Membership = {
   memberId: string | null;
   rejectReason: string | null;
   district: string | null;
+  /** The last day that is paid for. */
+  paidUntil: string | null;
 };
 
 export type OwnEntry = {
@@ -62,21 +65,25 @@ export type Member = Omit<MemberRow, "dob" | "category" | "hasPhoto"> & {
   isArcherElsewhere: boolean;
   /** Sent with a decision, so nobody decides about something they did not see. */
   version: string;
-  /** The last day that is paid for. */
-  paidUntil: string | null;
   hasFee: boolean;
 };
 
 export const statusLabels: Record<Status, string> = {
   pending: "Waiting for approval",
   active: "Approved",
-  rejected: "Rejected",
+  rejected: "Sent back",
   suspended: "Suspended",
+  refused: "Rejected",
 };
 
 export function fileUrl({ id, filesVersion }: Pick<Member, "id" | "filesVersion">, name: string) {
   return `/api/member/file?id=${id}&name=${name}&v=${filesVersion}`;
 }
+
+/** Nobody is approved before the first fee is paid. */
+export const mustPayFirst = ({ status, paidUntil }: Pick<Membership, "status" | "paidUntil">, hasFee: boolean) => {
+  return hasFee && status === "pending" && !paidUntil;
+};
 
 /** Only an approved member with a number has an ID card, and only while the yearly fee is paid. */
 export const hasCard = ({ status, memberId, hasFee, paidUntil }: Member) => {

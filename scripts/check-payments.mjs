@@ -6,6 +6,7 @@ import { writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { chromium } from "playwright-core";
 import { readDay, yearlyFees } from "../src/lib/fees.ts";
+import { isFile, isShown, registrationForms } from "../src/lib/registration.ts";
 import { hashPassword } from "../worker/password.ts";
 import { accounts, BASE, check, finish, logIn, post, sql } from "./test-helpers.mjs";
 
@@ -18,6 +19,7 @@ const run = Date.now();
 const orders = new Map();
 let losesNextAnswer = false;
 let refusesKeys = false;
+let hasBalance = true;
 
 function createFakeOrder({ amount, receipt }) {
   const known = [...orders.values()].find((order) => order.receipt === receipt);
@@ -29,7 +31,21 @@ function createFakeOrder({ amount, receipt }) {
 
 const listFakePayments = () => [...orders.values()].flatMap(({ payments }) => payments);
 
+/** As at Razorpay: only captured money goes back, once, and only while the account has enough of it. */
+function refundAtRazorpay(paymentId, { amount }) {
+  const payment = listFakePayments().find(({ id }) => id === paymentId);
+  if (!hasBalance) return { error: { code: "BAD_REQUEST_ERROR", description: "Your account does not have enough balance" } };
+  if (payment.status !== "captured" || amount !== payment.amount) {
+    return { error: { code: "BAD_REQUEST_ERROR", description: "The payment has been fully refunded already" } };
+  }
+  payment.status = "refunded";
+  payment.amount_refunded = amount;
+  return { id: `rfnd_${paymentId}`, status: "processed" };
+}
+
 function answerAsRazorpay(url, body) {
+  const refundedId = url.match(/^\/payments\/(.+)\/refund$/)?.[1];
+  if (refundedId) return refundAtRazorpay(refundedId, JSON.parse(body));
   if (url.startsWith("/refunds")) {
     const refunded = listFakePayments().filter(({ status }) => status === "refunded");
     return { items: refunded.map(({ id }) => ({ payment_id: id })) };
@@ -53,7 +69,7 @@ const razorpay = createServer(async (request, response) => {
     response.end(JSON.stringify({ error: { code: "BAD_REQUEST_ERROR", description: "Authentication failed" } }));
     return;
   }
-  response.statusCode = losesNextAnswer ? 500 : 200;
+  response.statusCode = losesNextAnswer ? 500 : answer?.error ? 400 : 200;
   losesNextAnswer = false;
   response.end(JSON.stringify(answer));
 }).listen(RAZORPAY_PORT);
@@ -116,15 +132,15 @@ const people = [];
 
 async function addMember(name, role = "archer", status = "active") {
   const email = `pay-${name}-${run}@example.test`;
-  const memberId = `P-${name}-${run}`;
+  // A number comes with the approval.
+  const memberId = status === "active" ? `P-${name}-${run}` : null;
   const details = JSON.stringify({ phone: "9876543210", dob: "2000-01-31", playingCategory: "Recurve" });
   const [user] = await sql`
     insert into users (email, full_name, password_hash) values (${email}, ${`Payer ${name}`}, ${passwordHash}) returning id`;
   const [row] = await sql`
-    insert into user_roles (user_id, role, status, member_id, details)
-    values (${user.id}, ${role}, ${status}, ${memberId}, ${details}::jsonb) returning id`;
-  // Lets someone whose first role still waits log in.
-  if (status !== "active") await sql`insert into user_roles (user_id, role, status) values (${user.id}, 'fan', 'active')`;
+    insert into user_roles (user_id, role, status, member_id, details, district_association_id)
+    select ${user.id}, ${role}, ${status}, ${memberId}, ${details}::jsonb, id
+    from district_associations where name = 'Kamrup' returning id`;
   people.push(user.id);
   const { cookie } = await logIn(email, PASSWORD);
   return { id: row.id, email, memberId, cookie };
@@ -155,7 +171,7 @@ const waiting = await addMember("waiting", "archer", "pending");
 // Who may pay, and how much.
 check("visitors cannot start a payment", (await start({ ...ana, cookie: "" })).status === 401);
 check("nobody pays for someone else's registration", (await start({ ...ana, cookie: ben.cookie })).status === 404);
-check("nobody pays before approval", (await start(waiting)).status === 404);
+check("someone who waits for approval logs in and can pay", (await startOrder(waiting)).amount === yearlyFees.archer * 100);
 const evil = await post("/api/payment/start", { id: ana.id }, { cookie: ana.cookie, Origin: "https://evil.test" });
 check("another website cannot start a payment", evil.status === 403);
 const [first, sameMoment] = await Promise.all([startOrder(ana, { amount: 100 }), startOrder(ana)]);
@@ -343,13 +359,92 @@ payAtRazorpay(firstFee.order_id, { status: "refunded" });
 await fetch(`${BASE}/cdn-cgi/handler/scheduled`);
 check("the night finds a refund, and one fee is left for one year", (await readEnd(jon)) === thisYear, await readEnd(jon));
 
+// The fee comes before the approval, and goes back if there is none.
+const admin = accounts.find(({ roles }) => roles.includes("admin"));
+const { cookie: officeCookie } = await logIn(admin.login, admin.password);
+const readMember = (id) => fetch(`${BASE}/api/member?id=${id}`, { headers: { cookie: officeCookie } }).then((r) => r.json());
+async function decide(person, decision, cookie = officeCookie) {
+  const { version } = await readMember(person.id);
+  const response = await post("/api/members", { id: person.id, decision, reason: "Test reason", version }, { cookie });
+  return { status: response.status, ...await response.json() };
+}
+const readRole = async (person) => (await sql`select status, member_id from user_roles where id = ${person.id}`)[0];
+const readFee = async (person) => (await sql`select status from payments where user_role_id = ${person.id}`)[0]?.status;
+async function addPaid(name) {
+  const person = await addMember(name, "archer", "pending");
+  person.payment = payAtRazorpay((await startOrder(person)).orderId);
+  await sendMessage(person.payment);
+  return person;
+}
+
+const unpaidTry = await decide(waiting, "active");
+check("nobody is approved before the fee is paid", unpaidTry.status === 409 && (await readRole(waiting)).status === "pending", unpaidTry);
+const ivy = await addPaid("ivy");
+const secondTry = await startOrder(ivy);
+check("someone who waits cannot pay a second time", !secondTry.orderId, secondTry);
+await decide(ivy, "rejected");
+check("sending back for correction keeps the fee", (await readEnd(ivy)) === thisYear && (await readFee(ivy)) === "paid");
+await sql`update user_roles set status = 'pending' where id = ${ivy.id}`;
+const approval = await decide(ivy, "active");
+const approvedIvy = await readRole(ivy);
+check("a paid person is approved and gets a number", approval.status === 200 && approvedIvy.status === "active" && Boolean(approvedIvy.member_id), approval);
+check("and the fee still counts", (await readEnd(ivy)) === thisYear);
+const lateRefusal = await decide(ivy, "refused");
+check("an approved member cannot be rejected for good", lateRefusal.status === 409 && (await readFee(ivy)) === "paid", lateRefusal);
+
+const joy = await addPaid("joy");
+await sql`update payments set paid_at = paid_at - interval '1 year' where user_role_id = ${joy.id}`;
+await sql`update user_roles set paid_until = ${`${year - 1}-12-31`} where id = ${joy.id}`;
+await decide(joy, "active");
+check("a fee paid last year counts for the year of the approval", (await readEnd(joy)) === thisYear, await readEnd(joy));
+
+const leo = await addPaid("leo");
+check("only the office can reject", (await decide(leo, "refused", ana.cookie)).status === 403);
+const officer = await addMember("officer", "district_association");
+const officerTry = await decide(leo, "refused", officer.cookie);
+check("a district officer cannot return money", officerTry.status === 409 && leo.payment.status === "captured", officerTry);
+const refusal = await decide(leo, "refused");
+check("rejecting sends the whole fee back at once", refusal.status === 200 && !refusal.warning && leo.payment.status === "refunded", refusal);
+check("and the website knows", (await readFee(leo)) === "refunded" && (await readEnd(leo)) === null);
+const refusedLogin = await logIn(leo.email, PASSWORD);
+check("a rejected person reads why", refusedLogin.status === 403 && /not accepted.*Test reason.*returned/.test(refusedLogin.message), refusedLogin);
+check("a rejected person cannot pay again", (await start(leo)).status === 401);
+check("a rejection cannot be undone", (await decide(leo, "active")).status === 409);
+
+hasBalance = false;
+const mia = await addPaid("mia");
+const failedRefund = await decide(mia, "refused");
+check("a refund that fails is said to the admin", failedRefund.status === 200 && /could not be sent back/.test(failedRefund.warning), failedRefund);
+const readRefundProblem = async () => (await sql`select solved_at from problems where kind = 'refund-failed' and strpos(detail, ${mia.payment.id}) > 0`)[0];
+// Problems are saved after the answer.
+for (let attempt = 0; attempt < 20 && !(await readRefundProblem()); attempt++) {
+  await new Promise((resolve) => setTimeout(resolve, 250));
+}
+check("and stays in the Health tab", (await readRefundProblem())?.solved_at === null);
+hasBalance = true;
+
+// This one pays while the office rejects.
+const nia = await addMember("nia", "archer", "pending");
+const { orderId: niaOrder } = await startOrder(nia);
+await decide(nia, "refused");
+const niaPayment = payAtRazorpay(niaOrder);
+await fetch(`${BASE}/cdn-cgi/handler/scheduled`);
+check("the night tries a failed refund again", mia.payment.status === "refunded" && (await readFee(mia)) === "refunded");
+check("and closes the problem", Boolean((await readRefundProblem()).solved_at));
+check("money that arrives after the rejection goes back too", niaPayment.status === "refunded" && (await readFee(nia)) === "refunded", niaPayment);
+
+const pia = await addPaid("pia");
+const deletion = await post("/api/member/delete", { id: pia.id }, { cookie: officeCookie });
+check("deleting someone who waits returns the fee", deletion.status === 200 && pia.payment.status === "refunded", deletion.status);
+check("nobody else lost money", [ivy, joy].every(({ payment }) => payment.status === "captured"));
+
 // Who sees receipts.
 const readReceipts = (person, cookie) => fetch(`${BASE}/api/payments?id=${person.id}`, { headers: { cookie } });
 check("members see only their own receipts", (await readReceipts(ana, ben.cookie)).status === 404);
 const { payments } = await readReceipts(ana, ana.cookie).then((r) => r.json());
 check("a refund is shown", payments.length === 1 && payments[0].status === "refunded", payments);
 
-// The member's screen. The payment window itself belongs to Razorpay, so a small one stands in for it.
+// The screens.
 const browser = await chromium.launch({ channel: "chrome", headless: true });
 const problems = [];
 
@@ -371,24 +466,74 @@ async function findAxeProblems(page) {
   return violations.map(({ id, nodes }) => `${id}: ${nodes[0].html}`);
 }
 
+/** Fills in the shortest form, as a new visitor does. */
+async function registerFan(page, email) {
+  const samples = { text: "Some text", textarea: "Some text", phone: "9876543210", date: "2000-01-31", digits4: "12AB" };
+  const pixel = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
+  const photo = { name: "photo.png", mimeType: "image/png", buffer: pixel };
+  const fields = registrationForms.fan.flatMap((section) => section.fields);
+  const answers = Object.fromEntries(fields.map(({ name, kind, options }) => [name, options?.[0] ?? samples[kind]]));
+  await page.goto(`${BASE}/register/fan`);
+  await page.getByLabel("You agree to Accept").check();
+  await page.getByRole("button", { name: "Accept", exact: true }).click();
+  await page.locator("#fullName").fill(`Payer fan ${run}`);
+  await page.locator("#email").fill(email);
+  await page.locator("#password").fill(PASSWORD);
+  for (const field of fields.filter((one) => isShown(one, answers))) {
+    const input = page.locator(`[name="${field.name}"]`);
+    if (isFile(field)) await input.setInputFiles(photo);
+    else if (field.kind === "select") await input.selectOption(answers[field.name]);
+    else await input.fill(answers[field.name]);
+  }
+  await page.getByRole("button", { name: "Submit", exact: true }).click();
+}
+
+/** The payment window itself belongs to Razorpay, so a small one stands in for it. */
+async function standInForWindow(page, decidesToClose) {
+  await page.exposeFunction("payAtRazorpay", (orderId) => {
+    const isClosed = decidesToClose();
+    if (!isClosed) payAtRazorpay(orderId);
+    return isClosed;
+  });
+  await page.route("https://checkout.razorpay.com/**", (route) => route.fulfill({
+    contentType: "text/javascript",
+    body: `window.Razorpay = function (options) {
+      this.open = async () => {
+        window.lastOptions = JSON.parse(JSON.stringify(options));
+        const isClosed = await window.payAtRazorpay(options.order_id);
+        if (isClosed) options.modal.ondismiss(); else options.handler({});
+      };
+    };`,
+  }));
+}
+
+const newcomer = await browser.newPage({ viewport: { width: 390, height: 844 } });
+newcomer.setDefaultTimeout(15_000);
+newcomer.on("pageerror", (error) => problems.push(error.message));
+await standInForWindow(newcomer, () => false);
+const fanEmail = `pay-fan-${run}@example.test`;
+await registerFan(newcomer, fanEmail);
+await newcomer.waitForURL("**/account");
+const fanButton = newcomer.getByRole("button", { name: "Pay ₹100" });
+await fanButton.waitFor();
+check("after the form, a new person is in the account with the button to pay", true);
+people.push((await sql`select id from users where email = ${fanEmail}`)[0].id);
+const newcomerProblems = await findAxeProblems(newcomer);
+check("that page passes the accessibility rules", newcomerProblems.length === 0, newcomerProblems);
+const newcomerOverflow = await newcomer.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+check("and fits a phone", newcomerOverflow <= 0, newcomerOverflow);
+if (process.env.SHOTS) await newcomer.screenshot({ path: `${process.env.SHOTS}/newcomer-due.png`, fullPage: true });
+await fanButton.click();
+await newcomer.getByText("Your fee is paid. The association is checking").waitFor();
+check("after paying, the person waits for the approval", (await fanButton.count()) === 0);
+check("and has no ID card yet", (await newcomer.getByRole("article", { name: "ID card" }).count()) === 0);
+if (process.env.SHOTS) await newcomer.screenshot({ path: `${process.env.SHOTS}/newcomer-paid.png`, fullPage: true });
+
 const fay = await addMember("fay");
 const page = await signIn(fay.email, PASSWORD);
 const shoot = (name) => process.env.SHOTS && page.screenshot({ path: `${process.env.SHOTS}/${name}.png`, fullPage: true });
 let closesWindow = true;
-await page.exposeFunction("payAtRazorpay", (orderId) => {
-  if (!closesWindow) payAtRazorpay(orderId);
-  return closesWindow;
-});
-await page.route("https://checkout.razorpay.com/**", (route) => route.fulfill({
-  contentType: "text/javascript",
-  body: `window.Razorpay = function (options) {
-    this.open = async () => {
-      window.lastOptions = JSON.parse(JSON.stringify(options));
-      const isClosed = await window.payAtRazorpay(options.order_id);
-      if (isClosed) options.modal.ondismiss(); else options.handler({});
-    };
-  };`,
-}));
+await standInForWindow(page, () => closesWindow);
 const policy = (await page.goto(`${BASE}/account`)).headers()["content-security-policy"];
 const loginPolicy = (await fetch(`${BASE}/login`)).headers.get("content-security-policy");
 check("only the account page may load Razorpay", policy.split("razorpay.com").length === 3 && !loginPolicy.includes("razorpay"), policy);
@@ -427,7 +572,6 @@ await shoot("fee-paid-phone");
 await page.close();
 
 // The office.
-const admin = accounts.find(({ roles }) => roles.includes("admin"));
 const office = await signIn(admin.login, admin.password);
 await office.getByRole("button", { name: "Members", exact: true }).click();
 await office.getByRole("button", { name: "Fee due", exact: true }).click();
@@ -437,6 +581,33 @@ check("the office lists whose fee is due", await office.getByText("Payer ana").i
 await office.getByRole("button", { name: "Open Payer ana" }).click();
 await office.getByText("Not paid yet.").waitFor();
 check("the office cannot pay for someone", (await office.getByRole("button", { name: /₹/ }).count()) === 0);
+const search = async (text) => {
+  await office.getByRole("button", { name: "Pending", exact: true }).click();
+  await office.getByLabel("Search members").fill(text);
+  await office.getByText("1 found", { exact: true }).waitFor();
+};
+await search(waiting.email);
+await office.getByText("(Waiting for approval, Fee not paid)").waitFor();
+await office.getByRole("button", { name: "Open Payer waiting" }).click();
+await office.getByText("You can approve this person once the yearly fee is paid.").waitFor();
+check("the office cannot approve someone who has not paid", (await office.getByRole("button", { name: "Approve", exact: true }).count()) === 0);
+await search(fanEmail);
+await office.getByText("(Waiting for approval, Fee paid)").waitFor();
+await office.getByRole("button", { name: `Open Payer fan ${run}` }).click();
+await office.getByRole("button", { name: "Approve", exact: true }).waitFor();
+if (process.env.SHOTS) await office.screenshot({ path: `${process.env.SHOTS}/office-decide.png`, fullPage: true });
+await office.getByRole("button", { name: "Reject and return the fee" }).click();
+await office.getByLabel(/rejected for good/).fill("Not from Assam");
+const decideProblems = await findAxeProblems(office);
+check("the decision passes the accessibility rules", decideProblems.length === 0, decideProblems);
+if (process.env.SHOTS) await office.screenshot({ path: `${process.env.SHOTS}/office-reject.png`, fullPage: true });
+await office.getByRole("button", { name: "Yes, reject for good" }).click();
+await office.getByText(`Payer fan ${run} was rejected.`).waitFor();
+const [fanFee] = await sql`select payments.status from payments join user_roles on user_roles.id = user_role_id join users on users.id = user_id where email = ${fanEmail}`;
+check("the admin rejects in the browser, and the fee goes back", fanFee.status === "refunded", fanFee);
+await newcomer.goto(`${BASE}/account`);
+check("the rejected person is signed out", newcomer.url().endsWith("/login"), newcomer.url());
+await newcomer.close();
 // The Health tab: what works, what does not, and why.
 const zoe = await addMember("zoe");
 const { orderId: zoeOrder } = await startOrder(zoe);
@@ -542,7 +713,7 @@ check("and the office is told once", alerts.length === 1 && alerts[0].count === 
 const [kept] = await sql`select user_role_id, status from payments where member_id = ${cai.memberId}`;
 check("a payment stays after the member is deleted", kept?.status === "paid" && kept.user_role_id === null, kept);
 
-await sql`delete from payments where member_id like ${`P-%-${run}`}`;
+await sql`delete from payments where order_id like ${`order_${run}_%`} or member_id like ${`P-%-${run}`}`;
 await sql`delete from users where id = any(${people}::uuid[])`;
 finish();
 stopServer();

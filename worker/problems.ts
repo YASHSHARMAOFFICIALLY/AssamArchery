@@ -134,7 +134,7 @@ export async function solvePaymentChecks(sql: Sql, names: string[]) {
   if (names.length === 0) return;
   await sql`
     update problems set solved_at = now()
-    where kind = 'payment-check' and solved_at is null
+    where kind in ('payment-check', 'refund-failed') and solved_at is null
       and exists (select 1 from unnest(${names}::text[]) as name where strpos(detail, name) > 0)
   `;
 }
@@ -146,7 +146,7 @@ export async function solvePaymentChecks(sql: Sql, names: string[]) {
 export async function solveSettledChecks(sql: Sql) {
   await sql`
     update problems set solved_at = now()
-    where kind = 'payment-check' and solved_at is null and exists (
+    where kind in ('payment-check', 'refund-failed') and solved_at is null and exists (
       select 1 from payments
       where (status in ('paid', 'refunded') and strpos(detail, 'order ' || order_id || ' ') > 0)
         or (status = 'refunded' and strpos(detail, 'refund of ' || payment_id || ' ') > 0)

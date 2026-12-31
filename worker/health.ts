@@ -132,9 +132,11 @@ export async function readNumbers(sql: Sql): Promise<HealthNumber[]> {
 /** Payments that members started and did not finish, with the reason of the bank if there was one. */
 export async function listStoppedPayments(sql: Sql) {
   const rows = await sql`
-    select id, member_id as "memberId", amount, opened_at as "openedAt", last_failure as reason
-    from payments
-    where status = 'open' and opened_at > now() - make_interval(days => ${STOPPED_DAYS})
+    select payments.id, amount, opened_at as "openedAt", last_failure as reason,
+      -- Someone who is not approved yet has no number. The search of the Members tab finds the registration too.
+      coalesce(user_roles.member_id, payments.member_id, user_role_id::text, 'Deleted registration') as "memberId"
+    from payments left join user_roles on user_roles.id = user_role_id
+    where payments.status = 'open' and opened_at > now() - make_interval(days => ${STOPPED_DAYS})
     order by last_failure is null, opened_at desc limit 50
   `;
   return rows as StoppedPayment[];

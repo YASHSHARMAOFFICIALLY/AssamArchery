@@ -425,6 +425,11 @@ test("a decision email names the role, the member ID or the reason, and where to
   const sentBack = describeDecision("rejected", { ...member, reason: "Photo is dark" }).lines.join(" ");
   assert.match(sentBack, /Reason: Photo is dark.*\/register\/team-official/);
   assert.doesNotMatch(describeDecision("suspended", member).lines.join(" "), /Reason/);
+  const refused = (isFeeReturned: boolean) => {
+    return describeDecision("refused", { ...member, reason: "Not from Assam", isFeeReturned }).lines.join(" ");
+  };
+  assert.match(refused(true), /did not accept.*Not from Assam.*returned in full/);
+  assert.doesNotMatch(refused(false), /returned|\/register/);
 });
 
 test("someone with another role gets a way to correct this one that really works", () => {
@@ -443,7 +448,7 @@ test("the email about a decision is sent even if the rest of the request fails",
   const id = "00000000-0000-4000-8000-000000000000";
   const admin = { id: "a", full_name: "Admin", roles: ["admin"], district_id: null };
   const member = { email: "rima@example.com", fullName: "Rima", role: "coach", memberId: null, reason: "Dark", otherStatuses: ["active"] };
-  const sql = (parts: TemplateStringsArray) => {
+  const answerSql = (parts: TemplateStringsArray) => {
     const text = parts.join("?");
     if (text.includes("from sessions")) return Promise.resolve([admin]);
     if (text.includes("set status =")) return Promise.resolve([{ id }]);
@@ -451,6 +456,7 @@ test("the email about a decision is sent even if the rest of the request fails",
     if (text.includes('as "archerName"')) return Promise.reject(new Error("connection lost"));
     return Promise.resolve([]);
   };
+  const sql = Object.assign(answerSql, { transaction: (queries: Promise<object[]>[]) => Promise.all(queries) });
   const sent: { text: string }[] = [];
   const waiting: Promise<unknown>[] = [];
   const env = { DATABASE_URL: "x", EMAIL: { send: async (message: { text: string }) => void sent.push(message) } };

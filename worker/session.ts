@@ -60,18 +60,24 @@ export async function createSession(sql: Sql, request: Request, userId: string) 
   return `${COOKIE_NAME}=${token}; Max-Age=${MAX_AGE_SECONDS}; ${COOKIE_RULES}`;
 }
 
-/** Finds the signed-in user. Roles are read fresh, so a suspended role stops at once. */
+/**
+ * Finds the signed-in user. Roles are read fresh, so a suspended role stops at once. "roles" has only approved ones:
+ * someone who waits for approval is signed in without any, to pay the fee and see the own registration.
+ */
 export async function readSession(sql: Sql, request: Request): Promise<SessionUser | null> {
   const token = readToken(request);
   if (!token) return null;
 
   const rows = await sql`
-    select users.id, users.full_name, array_agg(user_roles.role order by user_roles.created_at) as roles,
+    select users.id, users.full_name, coalesce(
+        array_agg(user_roles.role order by user_roles.created_at) filter (where user_roles.status = 'active'), '{}'
+      ) as roles,
       min(user_roles.district_association_id::text)
-        filter (where user_roles.role = 'district_association') as district_id
+        filter (where user_roles.role = 'district_association' and user_roles.status = 'active') as district_id
     from sessions
     join users on users.id = sessions.user_id
-    join user_roles on user_roles.user_id = users.id and user_roles.status = 'active'
+    join user_roles on user_roles.user_id = users.id
+      and (user_roles.status = 'active' or (user_roles.status = 'pending' and user_roles.role <> 'district_association'))
     where sessions.token_hash = ${hashToken(token)} and sessions.expires_at > now()
     group by users.id
   `;

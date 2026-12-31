@@ -11,7 +11,7 @@ import { readRegistration } from "@/components/auth/read-registration";
 import { useAddRoleSuffix } from "@/components/auth/use-adding-role";
 import { FormField, REMOVED_FILES } from "@/components/ui/FormField";
 import { Input } from "@/components/ui/Input";
-import { getJson, postForm } from "@/lib/api";
+import { getJson, postForm, postJson } from "@/lib/api";
 import { isFile, isShown, listFields, registrationForms } from "@/lib/registration";
 import type { Answers, Field, PublicRole, Section } from "@/lib/registration";
 import { MIN_PASSWORD_LENGTH } from "@/lib/roles";
@@ -180,7 +180,7 @@ const openAccount = () => window.location.replace("/account");
 // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- a full load is the purpose
 const openRoles = (suffix: string) => window.location.assign(`/register${suffix}`);
 
-function DoneMessage({ isMember }: { isMember: boolean }) {
+function DoneMessage({ isMember, hasFee }: { isMember: boolean; hasFee: boolean }) {
   const box = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -195,7 +195,9 @@ function DoneMessage({ isMember }: { isMember: boolean }) {
       className="mt-5 rounded-[10px] border border-line bg-card px-5 py-10 text-center text-sm/[24px] text-body shadow-form outline-none"
     >
       <p className="font-heading text-lg/[28px] font-semibold text-primary">
-        Thank you. The association will check your registration.
+        {hasFee
+          ? "Thank you. Please log in now and pay the yearly fee."
+          : "Thank you. The association will check your registration."}
       </p>
       {isMember ? (
         <Link href="/account" prefetch={false} target="_top" className="font-semibold text-primary underline">
@@ -203,7 +205,15 @@ function DoneMessage({ isMember }: { isMember: boolean }) {
         </Link>
       ) : (
         <p>
-          You can log in once it is approved. If this email already had an account, your form counts only if
+          {hasFee && (
+            <Link href="/login" prefetch={false} className="block font-semibold text-primary underline">
+              Log in and pay
+            </Link>
+          )}
+          {hasFee
+            ? "The association checks your registration after the payment. "
+            : "You can log in once it is approved. "}
+          If this email already had an account, your form counts only if
           it was sent back to you and you used that account&apos;s password. Otherwise log in and add the
           role from your account, or ask the association office.
         </p>
@@ -239,6 +249,7 @@ function ApplicationForm({ role, known }: ApplicationFormProps) {
   const [error, setError] = useState("");
   const [isSending, setIsSending] = useState(false);
   const [isDone, setIsDone] = useState(false);
+  const [hasFee, setHasFee] = useState(false);
   const [hasTyped, setHasTyped] = useState(false);
   const isAddingRole = Boolean(known);
   useWarningBeforeLeaving(hasTyped && !isDone);
@@ -264,13 +275,21 @@ function ApplicationForm({ role, known }: ApplicationFormProps) {
     }
     const reusedFiles = listReusedFiles(form, files);
     const data = { ...answers, role, hasConsent, isAddingRole, reusedFiles };
-    const result = await postForm("/api/register", data, files);
+    const result = await postForm<{ hasFee: boolean }>("/api/register", data, files);
     setIsSending(false);
-    if (result.error) setError(result.error);
-    else setIsDone(true);
+    if (result.error !== undefined) {
+      setError(result.error);
+      return;
+    }
+    setIsDone(true);
+    if (!result.data.hasFee) return;
+    setHasFee(true);
+    // The fee is paid in the account. If the login does not work, the message says what to do.
+    const login = isAddingRole ? null : await postJson("/api/login", { login: answers.email, password: answers.password });
+    if (!login?.error) openAccount();
   }
 
-  if (isDone) return <DoneMessage isMember={isAddingRole} />;
+  if (isDone) return <DoneMessage isMember={isAddingRole} hasFee={hasFee} />;
 
   return (
     <>
@@ -327,9 +346,10 @@ function ApplicationForm({ role, known }: ApplicationFormProps) {
 }
 
 const closedMessages: Record<string, string> = {
-  pending: "You already registered for this role. The association is checking it, and you do not need to do anything.",
+  pending: "You already registered for this role. Your account shows what happens next.",
   active: "You already have this role.",
   suspended: "This role is suspended. Please contact the association office.",
+  refused: "The association did not accept this registration. Please contact the association office.",
 };
 
 /** Loads what the member already told us, then opens the form with it. */

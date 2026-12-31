@@ -19,6 +19,7 @@ import {
 import type { Application, Decision, MemberFilter } from "./members.ts";
 import { sendDecision } from "./email.ts";
 import { countOpenProblems } from "./problems.ts";
+import { returnFees } from "./payments.ts";
 import { hasPayments } from "./razorpay.ts";
 import {
   cleanLine, isId, readAccount, readEmail, readFields, readForm, readName, readNetwork, readRole,
@@ -33,7 +34,7 @@ import type { Role } from "../src/lib/roles.ts";
 const MAX_REGISTRATIONS = 20;
 // Per person, every 15 minutes. Each change writes files and the public lists again.
 const MAX_OWN_CHANGES = 10;
-const statuses = ["latest", "pending", "active", "rejected", "suspended", "unpaid"];
+const statuses = ["latest", "pending", "active", "rejected", "suspended", "refused", "unpaid"];
 
 type ApplicationForm = { role: PublicRole; data: Record<string, unknown>; form: FormData };
 
@@ -78,10 +79,11 @@ const showKnown = forUsers(anyone, async ({ url, sql }, user) => {
 const OTHER_BIRTH_DATE = "This date of birth is not the one in your other registration. "
   + "If the other one is wrong, please ask the association to correct it.";
 
-/** A registration that was sent back does not count: its date may be what was wrong. */
+/** A registration that was sent back or refused does not count: its date may be what was wrong. */
 function hasOtherBirthDate(records: OwnRecord[], role: PublicRole, { dob }: Answers) {
   return records.some(({ role: other, status, details }) => {
-    return other !== role && status !== "rejected" && details.dob !== undefined && details.dob !== dob;
+    const isClosed = status === "rejected" || status === "refused";
+    return other !== role && !isClosed && details.dob !== undefined && details.dob !== dob;
   });
 }
 
@@ -118,7 +120,7 @@ const register: Handler = async ({ request, env, sql }) => {
   });
   if (user && !isSaved) return refuse(409, "You already have this role, or it is waiting for approval.");
   // The same answer for new and known emails, so nobody can find out who has an account.
-  return reply(200, { ok: true });
+  return reply(200, { ok: true, hasFee: hasPayments(env) });
 };
 
 /** Returns null when the status is unknown. */
@@ -295,8 +297,9 @@ const removeMember = forUsers(isAdmin, async ({ request, env, sql }, user) => {
   // The name is left out: the person's details are meant to be gone.
   await recordActivity(sql, user, "Deleted registration", member.memberId ?? roleLabels[member.role as Role]);
   const areFilesGone = await deleteFiles(env.FILES, files);
-  const warning = await tryPublish(env, publishMembers(sql, env.FILES));
-  return replySaved(areFilesGone ? warning : FILES_LEFT);
+  const publishWarning = await tryPublish(env, publishMembers(sql, env.FILES));
+  const warnings = [areFilesGone ? publishWarning : FILES_LEFT, await returnFees(sql, env)];
+  return replySaved(warnings.filter(Boolean).join(" ") || undefined);
 });
 
 const showMemberFile = forUsers(anyone, async ({ url, env, sql }, user) => {
@@ -312,31 +315,42 @@ const decisionWords: Record<Decision, string> = {
   active: "Approved",
   rejected: "Sent back",
   suspended: "Suspended",
+  refused: "Rejected",
 };
+
+const isDecision = (value: unknown): value is Decision => Object.hasOwn(decisionWords, String(value));
+
+const NOT_PAID = "The yearly fee is not paid yet. You can approve this person once it is.";
 
 const NOT_DECIDED = "Not saved. This was already decided, changed meanwhile, or is not yours to decide. "
   + "Please close this person and open them again.";
 
 const decideMember = forUsers(canManageMembers, async ({ request, env, sql, background }, user) => {
   const { id, decision, reason, version } = await readFields(request);
-  const isDecision = decision === "active" || decision === "rejected" || decision === "suspended";
-  if (!isId(id) || !isDecision) return refuse(400, "Request not understood.");
+  if (!isId(id) || !isDecision(decision)) return refuse(400, "Request not understood.");
   const cleanReason = cleanLine(reason, 300) ?? "";
-  if (decision === "rejected" && !cleanReason) return refuse(400, "Write a reason, so the person can correct it.");
+  const needsReason = decision === "rejected" || decision === "refused";
+  if (needsReason && !cleanReason) return refuse(400, "Write a reason. The person will see it.");
+  const needsFee = hasPayments(env);
+  if (needsFee && decision === "active") {
+    const waiting = await findMember(sql, user, id);
+    if (waiting?.status === "pending" && !waiting.paidUntil) return refuse(409, NOT_PAID);
+  }
 
-  const isDecided = await decide(sql, user, { id, decision, reason: cleanReason, version: String(version) });
+  const decided = { id, decision, reason: cleanReason, version: String(version), needsFee };
+  const isDecided = await decide(sql, user, decided);
   if (isDecided) {
     // First, because a second try is refused as already decided, and would never send it.
     sendDecision(sql, env, background, id, decision);
     const member = await findMember(sql, user, id);
     // District logins are decided here too, but they are not members.
     const subject = member ? describe(member as NamedMember) : "District login";
-    await recordActivity(sql, user, decisionWords[decision as Decision], subject, id);
+    await recordActivity(sql, user, decisionWords[decision], subject, id);
   }
   // Also after a refusal: an earlier try may have saved the decision but failed to publish it.
-  const warning = await publishPeople(sql, env);
+  const warnings = [await publishPeople(sql, env), decision === "refused" && await returnFees(sql, env)];
   if (!isDecided) return refuse(409, NOT_DECIDED);
-  return replySaved(warning);
+  return replySaved(warnings.filter(Boolean).join(" ") || undefined);
 });
 
 const giveNewPassword = forUsers(isAdmin, async ({ request, sql }, user) => {

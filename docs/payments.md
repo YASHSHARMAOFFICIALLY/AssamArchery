@@ -5,18 +5,27 @@ documentation on 26 December 2026.
 
 ## How it works
 
-1. A person registers for free. The association approves them.
-2. The member logs in, presses Pay, and pays in Razorpay's window by UPI, card, net banking or wallet.
+1. A person fills in the registration form, and is then in their account with the button to pay. Whoever leaves can
+   log in later and pay. They pay in Razorpay's window by UPI, card, net banking or wallet.
+2. The office sees "Fee paid" or "Fee not paid" in the Pending list. Approve appears only once the fee is paid.
 3. Our server asks Razorpay whether the money arrived. What the browser says is never used.
-4. The ID card opens, with "Valid up to". Every membership ends on 31 December, whatever day it was
-   paid: a fee paid on 30 December ends the next day. From 1 November, members can also pay for the next year.
+4. The office decides:
+   - **Approve**: the person gets a member ID, and the ID card opens, with "Valid up to".
+   - **Send back for correction**: the fee stays valid. The person corrects the form and sends it again.
+   - **Reject and return the fee**: final, and only for admins. The full fee goes back through Razorpay by itself,
+     and the person gets an email. Deleting someone who was never approved returns the fee too.
+5. If a refund fails, for example because the Razorpay account has too little balance, it is tried again every night,
+   and the Health tab shows the reason. Razorpay cannot return a payment that is older than 6 months.
+
+Every membership ends on 31 December, whatever day it was paid. From 1 November, members can also pay for the next year.
 
 Three things can report a payment: the return from the window, Razorpay's message (webhook), and a check every night.
 All three use `settle` in `worker/payments.ts`, which counts an order only once. The night also looks for refunds
 whose message never arrived.
 
-A payment counts for the year it was made in, or for the year after the payment before it. After every payment and
-refund the years are counted again from all payments that still stand, so nothing else may change `paid_until`.
+A payment counts for the year it was made in, or for the year after the payment before it. If the first
+approval is in a later year than the payment, it counts for the year of the approval. After every payment, refund and
+approval the years are counted again from all payments that still stand, so nothing else may change `paid_until`.
 
 | Role | Rupees a year |
 |---|---|
@@ -60,7 +69,8 @@ Test keys work before the documents are checked, and move no money.
    ```
 
 3. `npm run dev:login -- --env-file .dev.vars --env-file .dev.vars.razorpay`
-4. Log in as an approved member of the test database and pay with UPI ID `success@razorpay`.
+4. Register a new person, pay with UPI ID `success@razorpay`, and approve them as an admin. Do the same with a second
+   person and press "Reject and return the fee". The refund must appear in the Razorpay dashboard.
 
 Razorpay cannot send messages to localhost, so the return from the window does the work here.
 
@@ -89,24 +99,27 @@ Two things rest only on Razorpay's documentation, so try them here too:
    ```
 
    Never use a test key here: test payments would open real ID cards.
-5. Pay one real fee, look for it in the dashboard, and check that the webhook shows a 200 answer. Then refund it in
-   the dashboard and check that the ID card closes.
+5. Register, pay one real fee, look for it in the dashboard, and check that the webhook shows a 200 answer. Then reject
+   that person and check that the money goes back.
 
-From this moment every approved member without a payment loses the ID card until they pay. Tell members first.
+From this moment every approved member without a payment loses the ID card until they pay, and people who wait for
+approval have to log in and pay first. Tell them before.
 To switch the fee off again, delete the secret `RAZORPAY_KEY_ID`. Keep `RAZORPAY_WEBHOOK_SECRET`: payments and
 refunds already on their way are then still recorded.
 
 ## Everyday work
 
 - Who has not paid: Members, list "Fee due". The download has the column "Fee paid up to".
-- Refund: in the Razorpay dashboard, in full. The site takes the year back by itself. A partial refund changes nothing.
+- Who paid and waits: Members, list "Pending".
+- Refund of an approved member: in the Razorpay dashboard, in full. The site takes the year back by itself. A partial refund changes nothing.
 - The Health tab lists payments that failed, with the reason of the bank, and money that arrived but fits no
   membership. Look up the payment number in the Razorpay dashboard.
 
 ## Not built
 
 - Fees paid in cash or by bank transfer cannot be entered.
-- Reminders by email. They need a domain first.
+- Reminders by email.
+- The website does not hear when a bank refuses a refund that Razorpay had accepted. Look in the dashboard if someone asks.
 - The ID card is drawn in the member's browser, so someone skilled can print one without paying, or change it. The
   card has nothing an official could check. The list "Fee due" in the office is what counts.
 - If the fee or key changes while a member has the payment window open, and they also pay in a second tab, both

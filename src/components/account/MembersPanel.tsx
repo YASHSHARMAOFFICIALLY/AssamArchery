@@ -22,9 +22,10 @@ type MemberList = {
 const lists = [
   { name: "latest", label: "Latest" },
   { name: "active", label: "Affiliated" },
-  { name: "rejected", label: "Rejected" },
+  { name: "rejected", label: "Sent back" },
   { name: "pending", label: "Pending" },
   { name: "suspended", label: "Suspended" },
+  { name: "refused", label: "Rejected" },
 ];
 const unpaidList = { name: "unpaid", label: "Fee due" };
 
@@ -145,7 +146,13 @@ export function MembersPanel({ isAdmin, hasFee, firstRole }: MembersPanelProps) 
           </div>
           <ul className="divide-y divide-line">
             {list.members.map((row) => (
-              <MemberItem key={row.id} row={row} isAdmin={isAdmin} onDecided={handleDecided} />
+              <MemberItem
+                key={row.id}
+                row={row}
+                isAdmin={isAdmin}
+                hasFee={hasFee}
+                onDecided={handleDecided}
+              />
             ))}
           </ul>
           {pages > 1 && (

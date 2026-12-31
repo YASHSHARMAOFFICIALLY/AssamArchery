@@ -9,7 +9,7 @@ import { MemberDecisions } from "@/components/account/MemberDecisions";
 import { MemberDetails } from "@/components/account/MemberDetails";
 import { MemberEditForm } from "@/components/account/MemberEditForm";
 import { useMember } from "@/components/account/queries";
-import { fileUrl, statusLabels } from "@/components/account/types";
+import { fileUrl, mustPayFirst, statusLabels } from "@/components/account/types";
 import type { Member, MemberRow, Status } from "@/components/account/types";
 import { ActionButton, Message } from "@/components/account/ui";
 import { postJson } from "@/lib/api";
@@ -19,6 +19,7 @@ import { formatDate } from "@/lib/utils";
 type MemberItemProps = {
   row: MemberRow;
   isAdmin: boolean;
+  hasFee: boolean;
   /** Called after every change, with what happened. */
   onDecided: (text: string) => void;
 };
@@ -27,6 +28,7 @@ const doneWords: Partial<Record<Status, string>> = {
   active: "approved",
   rejected: "sent back",
   suspended: "suspended",
+  refused: "rejected",
 };
 
 function RowPhoto({ row }: { row: MemberRow }) {
@@ -45,7 +47,7 @@ function describeArcher({ archerName, isArcherElsewhere }: Member) {
 type ApplicationProps = MemberItemProps & { onClose: () => void };
 
 /** The whole registration, and what an officer or admin can do with it. */
-function Application({ row, isAdmin, onDecided, onClose }: ApplicationProps) {
+function Application({ row, isAdmin, hasFee, onDecided, onClose }: ApplicationProps) {
   const { data: member, error: loadError } = useMember(row.id, { isAlwaysFresh: true });
   const [error, setError] = useState("");
   const [isEditing, setIsEditing] = useState(false);
@@ -95,7 +97,7 @@ function Application({ row, isAdmin, onDecided, onClose }: ApplicationProps) {
             <CardDownloads member={member} />
           </div>
           <MemberDetails member={member} />
-          {member.hasFee && member.status === "active" && (
+          {member.hasFee && (
             <div className="mt-4 max-w-[460px]">
               <FeeBox member={member} />
             </div>
@@ -105,7 +107,14 @@ function Application({ row, isAdmin, onDecided, onClose }: ApplicationProps) {
           )}
           {member.rejectReason && <p className="mt-3 text-sm text-body">Reason given: {member.rejectReason}</p>}
           <div className="mt-4 flex flex-wrap gap-2">
-            <MemberDecisions key={row.status} row={row} isSaving={isSaving} onDecide={decide} />
+            <MemberDecisions
+              key={row.status}
+              row={row}
+              isAdmin={isAdmin}
+              hasFee={hasFee}
+              isSaving={isSaving}
+              onDecide={decide}
+            />
             {isAdmin && (
               <>
                 <ActionButton
@@ -144,9 +153,10 @@ function Application({ row, isAdmin, onDecided, onClose }: ApplicationProps) {
 }
 
 /** One person in the member list. Opens to show the full application and the decisions. */
-export function MemberItem({ row, isAdmin, onDecided }: MemberItemProps) {
+export function MemberItem({ row, isAdmin, hasFee, onDecided }: MemberItemProps) {
   const [isOpen, setIsOpen] = useState(false);
   const { fullName, email, role, status, memberId, category, district, dob, createdAt } = row;
+  const feeText = hasFee && status === "pending" && (mustPayFirst(row, hasFee) ? "Fee not paid" : "Fee paid");
   const facts = [roleLabels[role], category, memberId, district && `${district} district`];
   const dates = [dob && `Born ${formatDate(dob)}`, `Registered ${formatDate(createdAt)}`];
 
@@ -156,7 +166,7 @@ export function MemberItem({ row, isAdmin, onDecided }: MemberItemProps) {
         <RowPhoto row={row} />
         <div className="min-w-0 flex-1 basis-52 text-sm/[21px] text-body">
           <p className="font-semibold wrap-anywhere text-ink">
-            {fullName} <span className="font-normal text-body">({statusLabels[status]})</span>
+            {fullName} <span className="font-normal text-body">({[statusLabels[status], feeText].filter(Boolean).join(", ")})</span>
           </p>
           <p>{facts.filter(Boolean).join(", ")}</p>
           <p>{dates.filter(Boolean).join(", ")}</p>
@@ -172,7 +182,13 @@ export function MemberItem({ row, isAdmin, onDecided }: MemberItemProps) {
         </ActionButton>
       </div>
       {isOpen && (
-        <Application row={row} isAdmin={isAdmin} onDecided={onDecided} onClose={() => setIsOpen(false)} />
+        <Application
+          row={row}
+          isAdmin={isAdmin}
+          hasFee={hasFee}
+          onDecided={onDecided}
+          onClose={() => setIsOpen(false)}
+        />
       )}
     </li>
   );

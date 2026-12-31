@@ -100,7 +100,9 @@ export function PersonalDetails({ member, onChanged }: PersonalDetailsProps) {
         </p>
       </div>
       <div className="grid min-w-0 gap-4">
-        {member.hasFee && member.status === "active" && <FeeBox member={member} onPaid={onChanged} />}
+        {member.hasFee && ["active", "pending"].includes(member.status) && (
+          <FeeBox member={member} onPaid={onChanged} />
+        )}
         <div>
           <p className="mb-3 text-sm/[20px] font-medium text-brand-red print:hidden">
             Carry your latest ID card, printed in colour, at every archery event.

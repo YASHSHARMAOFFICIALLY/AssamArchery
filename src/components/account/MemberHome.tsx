@@ -11,6 +11,7 @@ import { useMember, useRefresh } from "@/components/account/queries";
 import { RegistrationRecord } from "@/components/account/RegistrationRecord";
 import { TabBar } from "@/components/account/TabBar";
 import type { Tab } from "@/components/account/TabBar";
+import { mustPayFirst } from "@/components/account/types";
 import type { Me } from "@/components/account/types";
 import { Message } from "@/components/account/ui";
 import { publicRoles, roleLabels } from "@/lib/roles";
@@ -27,13 +28,16 @@ export function listRegistered({ memberships }: Me) {
 /** What a member sees after login. Officers and admins who are also members find it in a tab. */
 export function MemberHome({ me }: { me: Me }) {
   const memberships = listRegistered(me);
-  const firstActive = memberships.find(({ status }) => status === "active") ?? memberships[0];
-  const [currentId, setCurrentId] = useState(firstActive.id);
+  // A fee that is due comes first, so whoever just registered sees the button to pay.
+  const first = memberships.find((membership) => mustPayFirst(membership, me.hasFee))
+    ?? memberships.find(({ status }) => status === "active")
+    ?? memberships[0];
+  const [currentId, setCurrentId] = useState(first.id);
   const [tabName, setTabName] = useState("Personal Details");
   const { data: member, error } = useMember(currentId);
   const refresh = useRefresh();
 
-  const { role } = memberships.find(({ id }) => id === currentId) ?? firstActive;
+  const { role } = memberships.find(({ id }) => id === currentId) ?? first;
   const entries = me.entries.filter((entry) => entry.role === role);
   const canBeEntered = entries.length > 0 || enteredRoles.includes(role);
   const loading = !error && <p className="text-sm text-body">Loading your details...</p>;
@@ -63,7 +67,7 @@ export function MemberHome({ me }: { me: Me }) {
   return (
     <>
       <MemberHeader me={{ ...me, memberships }} currentId={currentId} onChoose={setCurrentId} />
-      <MemberNotices memberships={me.memberships} />
+      <MemberNotices memberships={me.memberships} hasFee={me.hasFee} />
       <TabBar label="Membership" tabs={tabs} currentName={current.name} onChoose={setTabName} />
       {error && <Message text="Could not load your details. Please refresh the page." isError />}
       {current.content}

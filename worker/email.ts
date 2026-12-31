@@ -55,6 +55,8 @@ type Decided = {
   role: Role;
   memberId: string | null;
   reason: string | null;
+  /** Whether a yearly fee goes back. */
+  isFeeReturned?: boolean;
   /** The status of each other role this person has. */
   otherStatuses: string[];
 };
@@ -78,7 +80,8 @@ function explainCorrection(role: Role, otherStatuses: string[]) {
     + "Once it is approved, log in and correct the other one in your account. A second form sent before that is not saved.";
 }
 
-export function describeDecision(decision: Decision, { fullName, role, memberId, reason, otherStatuses }: Decided) {
+export function describeDecision(decision: Decision, decided: Decided) {
+  const { fullName, role, memberId, reason, isFeeReturned, otherStatuses } = decided;
   const label = roleLabels[role];
   const why = reason ? [`Reason: ${reason}`] : [];
   const letters: Record<Decision, Omit<Letter, "to" | "about">> = {
@@ -97,6 +100,16 @@ export function describeDecision(decision: Decision, { fullName, role, memberId,
         `Your registration as ${label} could not be approved yet.`,
         ...why,
         explainCorrection(role, otherStatuses),
+      ],
+    },
+    refused: {
+      name: fullName,
+      subject: "Your registration was not accepted",
+      lines: [
+        `The association did not accept your registration as ${label}.`,
+        ...why,
+        ...(isFeeReturned ? ["Your yearly fee is returned in full. It usually takes 5 to 7 working days to arrive."] : []),
+        `If you have a question, write to ${site.email}.`,
       ],
     },
     suspended: {
@@ -118,6 +131,10 @@ export function sendDecision(sql: Sql, env: Env, background: Background, id: str
     const [member] = await sql`
       select users.email, users.full_name as "fullName", user_roles.role, user_roles.member_id as "memberId",
         user_roles.reject_reason as reason,
+        exists (
+          select 1 from payments
+          where user_role_id = user_roles.id and refund_due and status in ('paid', 'refunded')
+        ) as "isFeeReturned",
         array(
           select other.status from user_roles other
           where other.user_id = user_roles.user_id and other.id <> user_roles.id

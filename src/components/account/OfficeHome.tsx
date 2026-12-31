@@ -15,7 +15,10 @@ import type { Me } from "@/components/account/types";
 import type { PublicRole } from "@/lib/registration";
 
 // Opened rarely, so it is not part of the first download.
-const HealthPanel = dynamic(() => import("@/components/account/HealthPanel").then((file) => file.HealthPanel));
+const HealthPanel = dynamic(() => import("@/components/account/HealthPanel").then((file) => file.HealthPanel), {
+  // Without it, the whole page would disappear while this part loads.
+  loading: () => <p className="text-sm text-body">Loading...</p>,
+});
 
 const HOME = "Home";
 const MEMBERS = "Members";

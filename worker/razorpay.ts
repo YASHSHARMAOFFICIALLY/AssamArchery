@@ -11,6 +11,8 @@ export type RazorpayPayment = {
   amount: number;
   currency: string;
   status: "created" | "authorized" | "captured" | "refunded" | "failed";
+  /** In paise. */
+  amount_refunded?: number;
   /** When the member paid, in seconds since 1970. */
   created_at: number;
   /** Only for a failed try, for example "Payment was cancelled by the customer." */
@@ -75,6 +77,15 @@ export async function checkKeys(env: PayingEnv) {
 
 export async function readPayment(env: PayingEnv, paymentId: string) {
   return await readRazorpay(env, `/payments/${paymentId}`) as RazorpayPayment;
+}
+
+/**
+ * Sends money back. It needs no key against sending twice: Razorpay never returns more than was paid. A key could
+ * repeat an old failure, such as too little balance, for as long as it is used.
+ */
+export async function createRefund(env: PayingEnv, paymentId: string, amount: number) {
+  const refund = await callRazorpay(env, `/payments/${paymentId}/refund`, { amount }) as { status: string };
+  if (refund.status === "failed") throw new Error("Razorpay could not return the money.");
 }
 
 /** The payments that got money back since then, also only a part of it. */

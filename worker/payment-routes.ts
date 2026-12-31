@@ -16,16 +16,17 @@ const MAX_MESSAGE_LENGTH = 100_000;
 const NO_PAYMENTS = "Online payment is not open yet.";
 const WAITING = "Your bank has not confirmed the payment yet. Do not pay again. Please look here again in a few minutes.";
 
-/** Only their own registration, and only once it is approved. */
+/** Only their own registration, while it waits for approval or once it is approved. */
 async function findPayer(sql: Sql, user: SessionUser, id: unknown) {
   const member = isId(id) ? await findMember(sql, user, id) : null;
   const role = readRole(member?.role);
-  if (!member || !role || member.userId !== user.id || member.status !== "active" || !member.memberId) return null;
+  const canStillPay = member?.status === "pending" || member?.status === "active";
+  if (!member || !role || member.userId !== user.id || !canStillPay) return null;
   const { fullName, email, details } = member;
   return {
     id: String(member.id),
     role,
-    memberId: String(member.memberId),
+    memberId: member.memberId as string | null,
     paidUntil: member.paidUntil as string | null,
     contact: { name: fullName, email, contact: details.phone ?? "" },
   };

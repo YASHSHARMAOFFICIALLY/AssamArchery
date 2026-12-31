@@ -1,7 +1,10 @@
 import { yearlyFees } from "../src/lib/fees.ts";
 import type { PublicRole } from "../src/lib/registration.ts";
 import { reportProblem, saveProblemNow, solvePaymentChecks, solveSettledChecks } from "./problems.ts";
-import { createOrder, isOrderPaid, listOrderPayments, listRefundedIds, readPayment } from "./razorpay.ts";
+import {
+  createOrder, createRefund, hasPayments, isOrderPaid, listOrderPayments, listRefundedIds, readPayment,
+} from "./razorpay.ts";
+import type { Env } from "./http.ts";
 import type { PayingEnv, RazorpayPayment } from "./razorpay.ts";
 import type { Sql } from "./session.ts";
 
@@ -11,7 +14,7 @@ const MAX_NIGHTLY = 200;
 const TOO_MANY_OPEN = "too many open payments";
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-export type Payer = { id: string; role: PublicRole; memberId: string };
+export type Payer = { id: string; role: PublicRole; memberId: string | null };
 
 /**
  * Gives the open payment of this registration, with an order at Razorpay. The same one is used until it is paid,
@@ -31,7 +34,8 @@ export async function openPayment(sql: Sql, env: PayingEnv, payer: Payer, seenPa
   const [payment] = await sql`
     insert into payments (user_role_id, member_id, role, amount, key_id)
     select id, member_id, role, ${amount}::integer, ${keyId}::text from user_roles
-    where id = ${id} and status = 'active' and paid_until::text is not distinct from ${seenPaidUntil}::text
+    where id = ${id} and (status = 'active' or (status = 'pending' and paid_until is null))
+      and paid_until::text is not distinct from ${seenPaidUntil}::text
     for update
     on conflict (user_role_id) where status = 'open' do update set opened_at = now()
     returning id, order_id as "orderId"
@@ -39,7 +43,8 @@ export async function openPayment(sql: Sql, env: PayingEnv, payer: Payer, seenPa
   if (!payment) return null;
   if (payment.orderId) return { orderId: String(payment.orderId), amount };
 
-  const newOrderId = await createOrder(env, { receipt: payment.id, amount, notes: { memberId, role } });
+  const notes = { registration: id, memberId: memberId ?? "not approved yet", role };
+  const newOrderId = await createOrder(env, { receipt: payment.id, amount, notes });
   // Of two clicks at the same time, both get the order that was saved first.
   const [{ orderId }] = await sql`
     update payments set order_id = coalesce(order_id, ${newOrderId}) where id = ${payment.id}
@@ -49,10 +54,34 @@ export async function openPayment(sql: Sql, env: PayingEnv, payer: Payer, seenPa
 }
 
 /**
- * Runs one change to an order, then counts the years of its registration again from all payments that still stand.
- * A payment counts for the year it was made in, or for the year after the payment before it. So the result does not
- * depend on when or in which order we hear about payments and refunds.
+ * Counts the years of a registration again from all payments that still stand. A payment counts for the year it was
+ * made in, or for the year after the payment before it. So the result does not depend on when or in which order we
+ * hear about payments and refunds. Someone who paid in December and was approved in January gets the new year.
+ * "registration" is a query that gives the id.
  */
+export function countYears(sql: Sql, registration: ReturnType<Sql>) {
+  return sql`
+    with registration as (${registration}), paid as (
+      select payments.id, greatest(
+          extract(year from paid_at at time zone 'Asia/Kolkata'),
+          extract(year from user_roles.member_since at time zone 'Asia/Kolkata')
+        ) as year,
+        row_number() over (order by paid_at, payments.id) as place
+      from payments
+      join registration on registration.id = payments.user_role_id
+      join user_roles on user_roles.id = registration.id
+      where payments.status = 'paid'
+    ), ends as (
+      select id, make_date((max(year - place) over (order by place) + place)::int, 12, 31) as day from paid
+    ), receipts as (
+      update payments set valid_until = ends.day from ends where payments.id = ends.id
+    )
+    update user_roles set paid_until = (select max(day) from ends)
+    from registration where user_roles.id = registration.id
+  `;
+}
+
+/** Runs one change to an order, then counts the years of its registration again. */
 async function changeOrder(sql: Sql, orderId: string, change: ReturnType<Sql>) {
   const [, changed] = await sql.transaction([
     // One change at a time for each registration.
@@ -61,22 +90,7 @@ async function changeOrder(sql: Sql, orderId: string, change: ReturnType<Sql>) {
       where id = (select user_role_id from payments where order_id = ${orderId}) for update
     `,
     change,
-    sql`
-      with registration as (
-        select user_role_id as id from payments where order_id = ${orderId}
-      ), paid as (
-        select payments.id, extract(year from paid_at at time zone 'Asia/Kolkata') as year,
-          row_number() over (order by paid_at, payments.id) as place
-        from payments join registration on registration.id = payments.user_role_id
-        where status = 'paid'
-      ), ends as (
-        select id, make_date((max(year - place) over (order by place) + place)::int, 12, 31) as day from paid
-      ), receipts as (
-        update payments set valid_until = ends.day from ends where payments.id = ends.id
-      )
-      update user_roles set paid_until = (select max(day) from ends)
-      from registration where user_roles.id = registration.id
-    `,
+    countYears(sql, sql`select user_role_id as id from payments where order_id = ${orderId}`),
   ]);
   return changed;
 }
@@ -85,7 +99,8 @@ const describeLost = ({ id, order_id }: RazorpayPayment) => `payment ${id} order
 
 /**
  * Records that an order was paid. Only the first call changes something. If the registration was deleted meanwhile,
- * the alert is saved in the same step: later calls find the payment recorded, and would not report it.
+ * the alert is saved in the same step: later calls find the payment recorded, and would not report it. Money that
+ * goes back anyway needs no alert.
  * Returns false for a payment that fits no order of ours.
  */
 async function savePaid(sql: Sql, payment: RazorpayPayment) {
@@ -95,16 +110,16 @@ async function savePaid(sql: Sql, payment: RazorpayPayment) {
       set status = 'paid', payment_id = ${payment.id}, paid_at = to_timestamp(${payment.created_at})
       where order_id = ${payment.order_id} and amount = ${payment.amount} and status in ('open', 'replaced')
         and not ${payment.id}::text = any(refunded_ids)
-      returning user_role_id
+      returning user_role_id, refund_due
     ), alert as (
       insert into problems (kind, detail)
-      select 'payment-lost', ${describeLost(payment)}::text from saved where user_role_id is null
+      select 'payment-lost', ${describeLost(payment)}::text from saved where user_role_id is null and not refund_due
       on conflict (kind, detail) where solved_at is null do nothing
     )
-    select user_role_id as "userRoleId" from saved
+    select user_role_id is null and not refund_due as "isLost" from saved
   `);
   // The list of problems has it already. This is for the log at Cloudflare.
-  if (saved && saved.userRoleId === null) console.error("payment-lost", describeLost(payment));
+  if (saved?.isLost) console.error("payment-lost", describeLost(payment));
   if (saved) return true;
   const [known] = await sql`
     select 1 from payments
@@ -254,10 +269,44 @@ async function checkRefunds(sql: Sql, env: PayingEnv) {
   await solvePaymentChecks(sql, answered);
 }
 
+/** Asks first: an earlier try may have worked although its answer was lost, or the office was faster. */
+async function returnPayment(sql: Sql, env: PayingEnv, paymentId: string) {
+  const payment = await readPayment(env, paymentId);
+  const rest = payment.amount - (payment.amount_refunded ?? 0);
+  if (payment.status === "captured" && rest > 0) await createRefund(env, paymentId, rest);
+  await settle(sql, { ...payment, status: "refunded" });
+}
+
+const REFUND_FAILED = "A fee could not be sent back yet. It is tried again every night. The Health tab has the reason.";
+
+/**
+ * Sends back every fee that is due: of people who were refused for good, or deleted before they were approved.
+ * Safe to run at any time. Returns a warning if one did not work.
+ */
+export async function returnFees(sql: Sql, env: Env) {
+  const payments = await sql`
+    select payment_id as "paymentId" from payments where refund_due and status = 'paid' order by paid_at
+  `;
+  const returned: string[] = [];
+  for (const { paymentId } of payments) {
+    try {
+      if (!hasPayments(env)) throw new Error("Online payment is switched off.");
+      await returnPayment(sql, env, paymentId);
+      returned.push(`refund of ${paymentId} `);
+    } catch (error) {
+      reportProblem("refund-failed", "refund of", paymentId, error);
+    }
+  }
+  await solvePaymentChecks(sql, returned);
+  return returned.length < payments.length ? REFUND_FAILED : undefined;
+}
+
 /** Every night: finds payments and refunds whose message never arrived. One failure does not stop the others. */
 export async function checkPayments(sql: Sql, env: PayingEnv) {
   await solveSettledChecks(sql);
   await checkOpenOrders(sql, env);
+  // After that, because it may have found money of someone who was refused meanwhile.
+  await returnFees(sql, env);
   await checkRefunds(sql, env);
 }
 

@@ -194,8 +194,8 @@ stay private until an admin presses Show on website, and then appear on the Resu
 
 | Person | Can do |
 |---|---|
-| Admin | approve, reject and suspend anyone who registered, reset passwords, change or delete any registration and its documents, download member lists, publish content, create district logins and tournaments, enter and publish results, see all entries and the activity list |
-| District officer | approve, suspend, download and enter members of their own district, send travel details |
+| Admin | approve, send back for correction, reject for good and suspend anyone who registered, reset passwords, change or delete any registration and its documents, download member lists, publish content, create district logins and tournaments, enter and publish results, see all entries and the activity list |
+| District officer | approve, send back for correction, suspend, download and enter members of their own district, send travel details |
 | Member | see their details, registration form, tournaments, results, events and news, download their ID card and full profile, add another role or switch between roles, change their password. An approved archer can also change their own photo and playing category |
 
 An admin or officer who is also a member finds their card and form in the tab My membership.
@@ -204,7 +204,10 @@ Only an admin can end a suspension that an admin made. An entry in a tournament 
 made it, even if the archer moves to another district later.
 
 The first screen of an admin or officer counts the members of each role and those who wait. Each number opens
-its list. Approving, rejecting and suspending always ask once more.
+its list. Every decision asks once more.
+
+"Send back" lets the person correct the form and send it again. "Reject" is final, and only for people who were never
+approved. With the yearly fee switched on, people pay before they are approved, and a rejection returns the fee.
 
 `/register` shows the roles, and each role has its own form, such as `/register/team-official`. The terms
 shown before a form, and on `/terms`, are in `src/data/terms.ts`. The privacy policy is in `src/data/privacy.ts`.
