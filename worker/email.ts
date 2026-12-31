@@ -5,6 +5,7 @@ import type { Env } from "./http.ts";
 import type { Decision } from "./members.ts";
 import { collectProblems, reportProblem } from "./problems.ts";
 import type { Background } from "./problems.ts";
+import { hasPayments } from "./razorpay.ts";
 import type { Sql } from "./session.ts";
 
 type Address = { email: string; name: string };
@@ -59,11 +60,16 @@ type Decided = {
   isFeeReturned?: boolean;
   /** The status of each other role this person has. */
   otherStatuses: string[];
+  /** Whether there is a yearly fee, which lets people log in before the approval. */
+  hasFee: boolean;
 };
 
-/** A login needs one active role, and registerAccount in members.ts takes a new form only if every role was sent back. */
-function explainCorrection(role: Role, otherStatuses: string[]) {
-  if (otherStatuses.includes("active")) {
+/**
+ * A login needs one active role or, with a yearly fee, one that waits: see logIn in auth-routes.ts. registerAccount in
+ * members.ts takes a new form only if every role was sent back.
+ */
+function explainCorrection(role: Role, otherStatuses: string[], hasFee: boolean) {
+  if (otherStatuses.includes("active") || (hasFee && otherStatuses.includes("pending"))) {
     return `Please log in and correct it in your account: ${site.url}/login`;
   }
   if (otherStatuses.includes("suspended")) {
@@ -75,13 +81,17 @@ function explainCorrection(role: Role, otherStatuses: string[]) {
   }
   const link = `Please correct it and register again with the same email and password: ${site.url}/register/${roleSlug(role)}`;
   if (!otherStatuses.includes("rejected")) return link;
+  if (hasFee) {
+    return `${link}\n\nAnother registration of yours was sent back too. Send only one of the two forms this way. `
+      + "Then log in and correct the other one in your account.";
+  }
   // The first form makes that role wait again, and then registerAccount takes no second one.
   return `${link}\n\nAnother registration of yours was sent back too. Send only one of the two forms now. `
     + "Once it is approved, log in and correct the other one in your account. A second form sent before that is not saved.";
 }
 
 export function describeDecision(decision: Decision, decided: Decided) {
-  const { fullName, role, memberId, reason, isFeeReturned, otherStatuses } = decided;
+  const { fullName, role, memberId, reason, isFeeReturned, otherStatuses, hasFee } = decided;
   const label = roleLabels[role];
   const why = reason ? [`Reason: ${reason}`] : [];
   const letters: Record<Decision, Omit<Letter, "to" | "about">> = {
@@ -99,7 +109,7 @@ export function describeDecision(decision: Decision, decided: Decided) {
       lines: [
         `Your registration as ${label} could not be approved yet.`,
         ...why,
-        explainCorrection(role, otherStatuses),
+        explainCorrection(role, otherStatuses, hasFee),
       ],
     },
     refused: {
@@ -144,6 +154,6 @@ export function sendDecision(sql: Sql, env: Env, background: Background, id: str
         and user_roles.status = ${decision}
     `;
     if (!member) return null;
-    return { to: member.email, ...describeDecision(decision, member as Decided) };
+    return { to: member.email, ...describeDecision(decision, { ...member, hasFee: hasPayments(env) } as Decided) };
   });
 }

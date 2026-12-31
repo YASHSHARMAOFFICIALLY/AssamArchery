@@ -9,10 +9,11 @@ import { MemberDecisions } from "@/components/account/MemberDecisions";
 import { MemberDetails } from "@/components/account/MemberDetails";
 import { MemberEditForm } from "@/components/account/MemberEditForm";
 import { useMember } from "@/components/account/queries";
-import { fileUrl, mustPayFirst, statusLabels } from "@/components/account/types";
+import { fileUrl, statusLabels } from "@/components/account/types";
 import type { Member, MemberRow, Status } from "@/components/account/types";
 import { ActionButton, Message } from "@/components/account/ui";
 import { postJson } from "@/lib/api";
+import { mustPayFirst } from "@/lib/fees";
 import { roleLabels } from "@/lib/roles";
 import { formatDate } from "@/lib/utils";
 
@@ -152,11 +153,16 @@ function Application({ row, isAdmin, hasFee, onDecided, onClose }: ApplicationPr
   );
 }
 
+function describeFirstFee(row: MemberRow) {
+  if (row.memberId) return "Approved before";
+  return mustPayFirst(row, true) ? "Fee not paid" : "Fee paid";
+}
+
 /** One person in the member list. Opens to show the full application and the decisions. */
 export function MemberItem({ row, isAdmin, hasFee, onDecided }: MemberItemProps) {
   const [isOpen, setIsOpen] = useState(false);
   const { fullName, email, role, status, memberId, category, district, dob, createdAt } = row;
-  const feeText = hasFee && status === "pending" && (mustPayFirst(row, hasFee) ? "Fee not paid" : "Fee paid");
+  const feeText = hasFee && status === "pending" && describeFirstFee(row);
   const facts = [roleLabels[role], category, memberId, district && `${district} district`];
   const dates = [dob && `Born ${formatDate(dob)}`, `Registered ${formatDate(createdAt)}`];
 

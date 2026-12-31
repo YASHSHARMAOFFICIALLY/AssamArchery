@@ -7,7 +7,9 @@ import { createServer } from "node:http";
 import { chromium } from "playwright-core";
 import { readDay, yearlyFees } from "../src/lib/fees.ts";
 import { isFile, isShown, registrationForms } from "../src/lib/registration.ts";
+import worker from "../worker/index.ts";
 import { hashPassword } from "../worker/password.ts";
+import { readSession } from "../worker/session.ts";
 import { accounts, BASE, check, finish, logIn, post, sql } from "./test-helpers.mjs";
 
 const RAZORPAY_PORT = 8797;
@@ -20,6 +22,8 @@ const orders = new Map();
 let losesNextAnswer = false;
 let refusesKeys = false;
 let hasBalance = true;
+/** Someone else returns the money at the same moment, so our own try is refused. */
+let isRefundedElsewhere = false;
 
 function createFakeOrder({ amount, receipt }) {
   const known = [...orders.values()].find((order) => order.receipt === receipt);
@@ -40,6 +44,7 @@ function refundAtRazorpay(paymentId, { amount }) {
   }
   payment.status = "refunded";
   payment.amount_refunded = amount;
+  if (isRefundedElsewhere) return refundAtRazorpay(paymentId, { amount });
   return { id: `rfnd_${paymentId}`, status: "processed" };
 }
 
@@ -389,6 +394,8 @@ const approval = await decide(ivy, "active");
 const approvedIvy = await readRole(ivy);
 check("a paid person is approved and gets a number", approval.status === 200 && approvedIvy.status === "active" && Boolean(approvedIvy.member_id), approval);
 check("and the fee still counts", (await readEnd(ivy)) === thisYear);
+const [ivyFee] = await sql`select member_id from payments where user_role_id = ${ivy.id}`;
+check("the first fee gets the member number at the approval", ivyFee.member_id === approvedIvy.member_id, ivyFee);
 const lateRefusal = await decide(ivy, "refused");
 check("an approved member cannot be rejected for good", lateRefusal.status === 409 && (await readFee(ivy)) === "paid", lateRefusal);
 
@@ -421,7 +428,75 @@ for (let attempt = 0; attempt < 20 && !(await readRefundProblem()); attempt++) {
   await new Promise((resolve) => setTimeout(resolve, 250));
 }
 check("and stays in the Health tab", (await readRefundProblem())?.solved_at === null);
+const unpaidRefusal = await decide(await addMember("una", "archer", "pending"), "refused");
+check("the failed refund of one person is not said about another", unpaidRefusal.status === 200 && !unpaidRefusal.warning, unpaidRefusal);
+
+// Razorpay can never return this one, so the office sends the money itself.
+const ola = await addPaid("ola");
+await decide(ola, "refused");
+const findOlaLine = async () => (await sql`select id, solved_at from problems where strpos(detail, ${ola.payment.id}) > 0`)[0];
+for (let attempt = 0; attempt < 20 && !(await findOlaLine()); attempt++) {
+  await new Promise((resolve) => setTimeout(resolve, 250));
+}
+const olaLine = { id: (await findOlaLine()).id };
+const memberClose = await post("/api/health/returned", olaLine, { cookie: ana.cookie });
+check("members cannot close a refund", memberClose.status === 403 && (await readFee(ola)) === "paid", memberClose.status);
+const closed = await post("/api/health/returned", olaLine, { cookie: officeCookie });
+check("a fee returned by bank transfer can be closed", closed.status === 200 && (await readFee(ola)) === "refunded", closed.status);
+check("its line closes, and the year ends", (await findOlaLine()).solved_at !== null && (await readEnd(ola)) === null);
+check("it closes only once", (await post("/api/health/returned", olaLine, { cookie: officeCookie })).status === 409);
 hasBalance = true;
+
+isRefundedElsewhere = true;
+const sam = await addPaid("sam");
+const samRefusal = await decide(sam, "refused");
+check("two refunds at the same moment raise no alarm", !samRefusal.warning && (await readFee(sam)) === "refunded", samRefusal);
+isRefundedElsewhere = false;
+
+// Approved before there was a fee, and sent back once: pays after the new approval, like every member.
+const tia = await addMember("tia");
+await decide(tia, "rejected");
+await sql`update user_roles set status = 'pending' where id = ${tia.id}`;
+const tiaStart = await startOrder(tia);
+check("someone approved before pays nothing while the office checks", !tiaStart.orderId, tiaStart);
+const tiaApproval = await decide(tia, "active");
+check("and is approved again without a fee", tiaApproval.status === 200 && Boolean((await startOrder(tia)).orderId), tiaApproval);
+
+// The office deletes someone at the moment they open a payment.
+const gone = await addMember("gone", "archer", "pending");
+const goneOrder = `order_${run}_gone`;
+const opening = sql.transaction([
+  sql`select id from user_roles where id = ${gone.id} for update`,
+  sql`select pg_sleep(3)`,
+  sql`insert into payments (user_role_id, role, amount, key_id, order_id)
+      values (${gone.id}, 'archer', 20000, ${keys.RAZORPAY_KEY_ID}, ${goneOrder})`,
+]);
+await new Promise((resolve) => setTimeout(resolve, 1000));
+const goneDeletion = await post("/api/member/delete", { id: gone.id }, { cookie: officeCookie });
+await opening;
+const [goneFee] = await sql`select refund_due, user_role_id from payments where order_id = ${goneOrder}`;
+check("an order opened during the deletion is marked too", goneDeletion.status === 200 && goneFee.refund_due && !goneFee.user_role_id, goneFee);
+
+// Whom the office can decide about.
+const listIds = async (status) => {
+  const response = await fetch(`${BASE}/api/members?status=${status}&search=${run}`, { headers: { cookie: officeCookie } });
+  return (await response.json()).members.map(({ id }) => id);
+};
+const raj = await addPaid("raj");
+const [ready, unpaidNew] = [await listIds("ready"), await listIds("first-fee")];
+check("paid people are ready to check", ready.includes(raj.id) && !ready.includes(waiting.id), ready);
+check("new people who have not paid are apart", unpaidNew.includes(waiting.id) && !unpaidNew.includes(raj.id), unpaidNew);
+
+// The fee is switched off, and the keys stay.
+const quietStorage = { list: async () => ({ objects: [] }), get: async () => null, put: async () => ({ etag: "x" }), delete: async () => {} };
+const offEnv = { ...keys, YEARLY_FEE: "off", FILES: quietStorage };
+const later = [];
+await worker.scheduled(null, offEnv, { waitUntil: (work) => later.push(work) });
+await Promise.all(later);
+check("refunds go on after the fee was switched off", mia.payment.status === "refunded" && (await readFee(mia)) === "refunded");
+const waitingRequest = new Request(BASE, { headers: { cookie: waiting.cookie } });
+check("with a fee, someone who waits is logged in", Boolean(await readSession(sql, waitingRequest, true)));
+check("without one, they are not", (await readSession(sql, waitingRequest, false)) === null);
 
 // This one pays while the office rejects.
 const nia = await addMember("nia", "archer", "pending");
@@ -531,6 +606,21 @@ check("after paying, the person waits for the approval", (await fanButton.count(
 check("and has no ID card yet", (await newcomer.getByRole("article", { name: "ID card" }).count()) === 0);
 if (process.env.SHOTS) await newcomer.screenshot({ path: `${process.env.SHOTS}/newcomer-paid.png`, fullPage: true });
 
+// The same email again, from the public form.
+const returning = await browser.newPage({ viewport: { width: 390, height: 844 } });
+returning.setDefaultTimeout(15_000);
+returning.on("pageerror", (error) => problems.push(error.message));
+await registerFan(returning, ivy.email);
+await returning.getByText("This form was not saved.").waitFor();
+const [{ count: ivyRoles }] = await sql`select count(*)::int from user_roles join users on users.id = user_id where email = ${ivy.email}`;
+check("a second role from the public form is not lost silently", ivyRoles === 1 && returning.url().includes("/register/fan"));
+const unsavedProblems = await findAxeProblems(returning);
+check("that message passes the accessibility rules", unsavedProblems.length === 0, unsavedProblems);
+if (process.env.SHOTS) await returning.screenshot({ path: `${process.env.SHOTS}/not-saved.png` });
+await returning.getByRole("link", { name: "Add this role to my account" }).click();
+await returning.waitForURL("**/register/fan?add-role");
+await returning.close();
+
 const fay = await addMember("fay");
 const page = await signIn(fay.email, PASSWORD);
 const shoot = (name) => process.env.SHOTS && page.screenshot({ path: `${process.env.SHOTS}/${name}.png`, fullPage: true });
@@ -583,17 +673,17 @@ check("the office lists whose fee is due", await office.getByText("Payer ana").i
 await office.getByRole("button", { name: "Open Payer ana" }).click();
 await office.getByText("Not paid yet.").waitFor();
 check("the office cannot pay for someone", (await office.getByRole("button", { name: /₹/ }).count()) === 0);
-const search = async (text) => {
-  await office.getByRole("button", { name: "Pending", exact: true }).click();
+const search = async (list, text) => {
+  await office.getByRole("button", { name: list, exact: true }).click();
   await office.getByLabel("Search members").fill(text);
   await office.getByText("1 found", { exact: true }).waitFor();
 };
-await search(waiting.email);
+await search("New, fee not paid", waiting.email);
 await office.getByText("(Waiting for approval, Fee not paid)").waitFor();
 await office.getByRole("button", { name: "Open Payer waiting" }).click();
 await office.getByText("You can approve this person once the yearly fee is paid.").waitFor();
 check("the office cannot approve someone who has not paid", (await office.getByRole("button", { name: "Approve", exact: true }).count()) === 0);
-await search(fanEmail);
+await search("Ready to check", fanEmail);
 await office.getByText("(Waiting for approval, Fee paid)").waitFor();
 await office.getByRole("button", { name: `Open Payer fan ${run}` }).click();
 await office.getByRole("button", { name: "Approve", exact: true }).waitFor();
@@ -609,6 +699,9 @@ const [fanFee] = await sql`select payments.status from payments join user_roles 
 check("the admin rejects in the browser, and the fee goes back", fanFee.status === "refunded", fanFee);
 await newcomer.goto(`${BASE}/account`);
 check("the rejected person is signed out", newcomer.url().endsWith("/login"), newcomer.url());
+await registerFan(newcomer, fanEmail);
+await newcomer.getByText(/not accepted.*Not from Assam/).waitFor();
+check("a rejected person who tries again reads the reason", !newcomer.url().endsWith("/account"));
 await newcomer.close();
 // The Health tab: what works, what does not, and why.
 const zoe = await addMember("zoe");
@@ -638,6 +731,7 @@ await sql`delete from problems where detail like 'flood %'`;
 await addProblem("publish-failed", "public/results.json: down");
 check("members cannot publish", (await post("/api/health/publish", {}, { cookie: ana.cookie })).status === 403);
 const stopped = health.stoppedPayments.find(({ memberId }) => memberId === zoe.memberId);
+check("someone rejected is not listed as able to pay", !health.stoppedPayments.some(({ memberId }) => [nia.id].includes(memberId)));
 check("a failed payment is listed with the reason of the bank", stopped?.reason === "Bank declined (payment_failed)", stopped);
 const crash = { kind: "browser-error", detail: `Test crash ${run}` };
 await Promise.all([1, 2, 3].map(() => post("/api/problem", crash, { cookie: ana.cookie })));
@@ -645,6 +739,21 @@ await post("/api/problem", { ...crash, kind: "payment-lost" }, { cookie: ana.coo
 check("visitors cannot report", (await post("/api/problem", crash)).status === 401);
 const counted = (await readHealth().then((r) => r.json())).problems.filter(({ detail }) => detail === crash.detail);
 check("the same error is counted, and a browser cannot invent a payment problem", counted.length === 1 && counted[0].count === 3, counted);
+
+hasBalance = false;
+await decide(raj, "refused");
+hasBalance = true;
+await office.goto(`${BASE}/account`);
+await office.getByRole("button", { name: /^Website health/ }).click();
+await office.getByRole("button", { name: "Returned by bank transfer" }).click();
+await office.getByText("Did the person get the full fee back?").waitFor();
+const returnedProblems = await findAxeProblems(office);
+check("the question about a returned fee passes the accessibility rules", returnedProblems.length === 0, returnedProblems);
+if (process.env.SHOTS) await office.screenshot({ path: `${process.env.SHOTS}/returned.png`, fullPage: true });
+await office.getByRole("button", { name: "Yes, it is returned" }).click();
+await office.getByRole("button", { name: "Returned by bank transfer" }).waitFor({ state: "detached" });
+await office.getByText("Did the person get the full fee back?").waitFor({ state: "detached" });
+check("the admin closes a fee returned by bank transfer", (await readFee(raj)) === "refunded" && raj.payment.status === "captured");
 
 refusesKeys = true;
 await office.goto(`${BASE}/account`);

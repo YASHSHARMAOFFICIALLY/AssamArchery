@@ -8,7 +8,7 @@ import { ActionButton, Message } from "@/components/account/ui";
 import { site } from "@/data/site";
 import { postJson, reportFromBrowser } from "@/lib/api";
 import { openCheckout } from "@/lib/checkout";
-import { canPay, findNextEnd, isPaid, yearlyFees } from "@/lib/fees";
+import { canPay, findNextEnd, isPaid, mustPayFirst, yearlyFees } from "@/lib/fees";
 import type { PublicRole } from "@/lib/registration";
 import { roleLabels } from "@/lib/roles";
 import { formatDate } from "@/lib/utils";
@@ -61,17 +61,22 @@ function Receipts({ memberId }: { memberId: string }) {
   );
 }
 
-function describeForOffice({ status, paidUntil }: Member) {
+function describeForOffice({ status, memberId, paidUntil }: Member) {
   if (status === "refused") return paidUntil ? "The fee is on its way back." : "No fee is held.";
   if (!paidUntil) return "Not paid yet.";
-  if (status !== "active") return "Paid.";
+  // The year of a first fee is only certain after the approval.
+  if (!memberId) return "Paid.";
   return `${isPaid(paidUntil) ? "Paid up to" : "Ended on"} ${formatDate(paidUntil)}.`;
 }
 
-function describeFee({ status, paidUntil, role }: Member) {
+function describeFee(member: Member) {
+  const { status, memberId, paidUntil, role } = member;
   const fee = `₹${yearlyFees[role as PublicRole]}`;
   if (status === "pending") {
-    if (paidUntil) return "Your fee is paid. The association is checking your registration now.";
+    if (isPaid(paidUntil) || (!memberId && paidUntil)) {
+      return "Your fee is paid. The association is checking your registration now.";
+    }
+    if (memberId) return `The association is checking your registration now. You can pay the yearly fee of ${fee} after that.`;
     return `Please pay the yearly fee of ${fee}. The association checks your registration after that. `
       + "If it is not accepted, the full fee is returned.";
   }
@@ -96,7 +101,7 @@ export function FeeBox({ member, onPaid }: FeeBoxProps) {
   const { id, role, paidUntil } = member;
   const isRenewal = paidUntil !== null;
   // Someone who waits for approval pays once. The next year starts only after that.
-  const isDue = member.status === "pending" ? !isRenewal : canPay(paidUntil);
+  const isDue = member.status === "pending" ? mustPayFirst(member, true) : canPay(paidUntil);
 
   /** Returns what to show afterwards. An empty text means that the member closed the window. */
   async function pay(): Promise<typeof message> {

@@ -6,6 +6,8 @@ import { listStoppedPayments, publishEverything, readNumbers, runChecks } from "
 import { anyone, describeError, forUsers, isAdmin, LOCKED, refuse, reply } from "./http.ts";
 import type { Routes } from "./http.ts";
 import { countOpenProblems, listProblems, readWaiting, reportProblem, solveProblem } from "./problems.ts";
+import { closeReturnedFee } from "./payments.ts";
+import { hasPayments } from "./razorpay.ts";
 import { cleanLine, isId, readFields } from "./request.ts";
 
 // Per person, every 15 minutes. A broken page may repeat its error without end.
@@ -28,7 +30,7 @@ const showHealth = forUsers(isAdmin, async ({ env, sql }) => {
   }
   const [checks, numbers, problems, openProblems, stoppedPayments] = await Promise.all([
     runChecks(sql, env),
-    readPart("Numbers", readNumbers(sql)),
+    readPart("Numbers", readNumbers(sql, hasPayments(env))),
     readPart("List of problems", listProblems(sql)),
     readPart("Number of problems", countOpenProblems(sql)),
     readPart("Payments not finished", listStoppedPayments(sql)),
@@ -42,6 +44,15 @@ const solve = forUsers(isAdmin, async ({ request, sql }, user) => {
   const isSolved = isId(id) && await solveProblem(sql, user, id);
   if (!isSolved) return refuse(409, "This was already marked as solved.");
   await recordActivity(sql, user, "Marked a problem as solved", "Website health");
+  return reply(200, { ok: true });
+});
+
+/** The office returned a fee by bank transfer, because Razorpay could not. */
+const closeFee = forUsers(isAdmin, async ({ request, sql }, user) => {
+  const { id } = await readFields(request);
+  const paymentId = isId(id) ? await closeReturnedFee(sql, id) : null;
+  if (!paymentId) return refuse(409, "This fee is no longer waiting to be returned.");
+  await recordActivity(sql, user, "Returned a fee without Razorpay", paymentId);
   return reply(200, { ok: true });
 });
 
@@ -66,6 +77,7 @@ const reportFromBrowser = forUsers(anyone, async ({ request, sql }, user) => {
 export const healthRoutes: Routes = {
   "GET /api/health": showHealth,
   "POST /api/health/solve": solve,
+  "POST /api/health/returned": closeFee,
   "POST /api/health/publish": publishAgain,
   "POST /api/problem": reportFromBrowser,
 };

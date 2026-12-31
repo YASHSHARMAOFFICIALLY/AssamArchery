@@ -4,7 +4,7 @@ import { publicRoles } from "../src/lib/roles.ts";
 import type { Answers, PublicRole } from "../src/lib/registration.ts";
 import type { StoredFiles } from "./files.ts";
 import { hashPassword, verifyPassword } from "./password.ts";
-import { countYears } from "./payments.ts";
+import { countYears, isReady } from "./payments.ts";
 import { readDistrictLimit } from "./session.ts";
 import type { SessionUser, Sql } from "./session.ts";
 
@@ -120,6 +120,10 @@ function matchMembers(sql: Sql, user: SessionUser, filter: MemberFilter) {
       and (${filter.status} = '' or user_roles.status = ${filter.status} or (
         ${filter.status} = 'unpaid' and user_roles.status = 'active'
         and coalesce(user_roles.paid_until, '-infinity') < (now() at time zone 'Asia/Kolkata')::date
+      ) or (
+        ${filter.status} = 'ready' and ${isReady(sql, true)}
+      ) or (
+        ${filter.status} = 'first-fee' and user_roles.status = 'pending' and not ${isReady(sql, true)}
       ))
       and (${filter.gender} = '' or user_roles.details->>'gender' = ${filter.gender})
       and (${filter.category} = '' or ${filter.category} in (
@@ -163,13 +167,13 @@ export async function listMembers(sql: Sql, user: SessionUser, filter: MemberFil
   return { members: rows, total: rows[0]?.total ?? 0, page, pageSize: PAGE_SIZE };
 }
 
-/** How many people each role has, and how many wait for approval. */
-export async function countMembers(sql: Sql, user: SessionUser) {
+/** How many people each role has, and how many the office can decide about now. */
+export async function countMembers(sql: Sql, user: SessionUser, hasFee: boolean) {
   const districtId = readDistrictLimit(user);
   const [roles, [tournaments]] = await Promise.all([
     sql`
       select role, count(*) filter (where status = 'active')::int as approved,
-        count(*) filter (where status = 'pending')::int as pending
+        count(*) filter (where ${isReady(sql, hasFee)})::int as pending
       from user_roles
       where role = any(${publicRoleList}::text[])
         and (${districtId}::uuid is null or district_association_id = ${districtId})
@@ -356,17 +360,20 @@ type LeavingMember = {
 /**
  * Deletes one registration, and the account too when it was the only one. The activity list keeps
  * what was done, but no longer the name. The fee of someone who was never approved goes back: see returnFees.
- * Returns the files that are no longer needed, or null for a person who is entered in a tournament, so no
+ * Returns the files that are no longer needed and the payments to return, or null for a person who is entered in a tournament, so no
  * entry list loses them silently.
  */
 export async function deleteMember(
   sql: Sql, { id, userId, memberId, names }: LeavingMember,
-): Promise<StoredFiles | null> {
-  const [, rows] = await sql.transaction([
+): Promise<{ files: StoredFiles; feeIds: string[] } | null> {
+  const [, fees, rows] = await sql.transaction([
+    // Like changeOrder: waits for a payment that is just being opened or saved, so that it is marked too.
+    sql`select id from user_roles where id = ${id} for update`,
     sql`
       update payments set refund_due = true
       where user_role_id = ${id} and status <> 'refunded'
         and exists (select 1 from user_roles where id = ${id} and member_id is null)
+      returning id
     `,
     sql`
       delete from user_roles
@@ -391,7 +398,8 @@ export async function deleteMember(
         )
     `,
   ]);
-  return rows[0]?.files ?? null;
+  if (rows.length === 0) return null;
+  return { files: rows[0].files, feeIds: fees.map((fee) => String(fee.id)) };
 }
 
 const ALLOWED_FROM: Record<Decision, string[]> = {
@@ -408,7 +416,7 @@ export type DecisionRequest = {
   reason: string;
   /** The version on the screen. District logins have none: they hold no answers and no files. */
   version: string;
-  /** Nobody is approved before the yearly fee is paid. */
+  /** Whether there is a yearly fee. Nobody new is approved before it is paid. */
   needsFee: boolean;
 };
 
@@ -440,8 +448,8 @@ export async function decide(sql: Sql, user: SessionUser, request: DecisionReque
       and status = any(${ALLOWED_FROM[decision]}::text[])
       and (${decision} <> 'refused' or (${isAdmin} and member_id is null))
       and not (
-        ${needsFee} and ${decision} = 'active' and status = 'pending' and role <> 'district_association'
-        and paid_until is null
+        ${decision} = 'active' and status = 'pending' and role <> 'district_association'
+        and not ${isReady(sql, needsFee)}
       )
       and (${districtId}::uuid is null or district_association_id = ${districtId})
       and (${isAdmin} or status <> 'suspended' or not exists (
@@ -455,9 +463,15 @@ export async function decide(sql: Sql, user: SessionUser, request: DecisionReque
     where user_role_id = ${id} and status <> 'refunded'
       and exists (select 1 from user_roles where id = ${id} and status = 'refused')
   `;
+  // The fee was paid before there was a number. It stays readable after the registration is deleted.
+  const numberFees = sql`
+    update payments set member_id = user_roles.member_id
+    from user_roles where user_roles.id = ${id} and user_role_id = user_roles.id and payments.member_id is null
+  `;
   const [rows] = await sql.transaction([
     saved,
     markFees,
+    numberFees,
     // The first approval may be in a later year than the payment.
     ...(decision === "active" ? [countYears(sql, sql`select ${id}::uuid as id`)] : []),
   ]);

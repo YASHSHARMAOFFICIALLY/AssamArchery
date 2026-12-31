@@ -11,9 +11,9 @@ import { useMember, useRefresh } from "@/components/account/queries";
 import { RegistrationRecord } from "@/components/account/RegistrationRecord";
 import { TabBar } from "@/components/account/TabBar";
 import type { Tab } from "@/components/account/TabBar";
-import { mustPayFirst } from "@/components/account/types";
 import type { Me } from "@/components/account/types";
 import { Message } from "@/components/account/ui";
+import { mustPayFirst } from "@/lib/fees";
 import { publicRoles, roleLabels } from "@/lib/roles";
 import { entryRoles } from "@/lib/tournaments";
 

@@ -23,9 +23,14 @@ export type RazorpayPayment = {
 type RazorpayKeys = { RAZORPAY_KEY_ID: string; RAZORPAY_KEY_SECRET: string; RAZORPAY_WEBHOOK_SECRET: string };
 export type PayingEnv = Env & RazorpayKeys;
 
-/** Fees are off until all three keys exist. Everything then works as before there were fees. */
-export function hasPayments(env: Env): env is PayingEnv {
+/** Whether we can ask Razorpay. Also true after the fee was switched off, for payments and refunds on their way. */
+export function hasKeys(env: Env): env is PayingEnv {
   return Boolean(env.RAZORPAY_KEY_ID && env.RAZORPAY_KEY_SECRET && env.RAZORPAY_WEBHOOK_SECRET);
+}
+
+/** Whether there is a yearly fee. Without it, everything works as before there were fees. */
+export function hasPayments(env: Env): env is PayingEnv {
+  return hasKeys(env) && env.YEARLY_FEE !== "off";
 }
 
 /** Reading is tried twice, because a short break in the connection is the most common failure. */

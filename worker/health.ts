@@ -4,7 +4,8 @@ import type { Bucket } from "./files.ts";
 import { describeError, tryPublish } from "./http.ts";
 import type { Env } from "./http.ts";
 import { solvePublishing } from "./problems.ts";
-import { checkKeys, hasPayments } from "./razorpay.ts";
+import { isReady } from "./payments.ts";
+import { checkKeys, hasKeys, hasPayments } from "./razorpay.ts";
 import { publishResults } from "./results.ts";
 import type { Sql } from "./session.ts";
 
@@ -39,8 +40,11 @@ async function testStorage(bucket: Bucket): Promise<Omit<HealthCheck, "name">> {
 }
 
 async function testRazorpay(env: Env): Promise<Omit<HealthCheck, "name">> {
-  if (!hasPayments(env)) return { state: "off", text: "Switched off. Members cannot pay online yet, and need not pay." };
+  if (!hasKeys(env)) return { state: "off", text: "Switched off. Members cannot pay online yet, and need not pay." };
   await checkKeys(env);
+  if (!hasPayments(env)) {
+    return { state: "off", text: "The yearly fee is switched off. Razorpay still answers, so refunds work." };
+  }
   const isTest = env.RAZORPAY_KEY_ID.startsWith("rzp_test");
   return { state: "good", text: isTest ? "Works, with test keys. No real money moves." : "Razorpay answers and accepts our keys." };
 }
@@ -85,18 +89,19 @@ export function runChecks(sql: Sql, env: Env): Promise<HealthCheck[]> {
 
 const rupees = (paise: number) => `₹${(paise / 100).toLocaleString("en-IN")}`;
 
-export async function readNumbers(sql: Sql): Promise<HealthNumber[]> {
+export async function readNumbers(sql: Sql, hasFee: boolean): Promise<HealthNumber[]> {
   const [row] = await sql`
     with days as (
       select date_trunc('day', now() at time zone 'Asia/Kolkata') at time zone 'Asia/Kolkata' as today,
         date_trunc('year', now() at time zone 'Asia/Kolkata') at time zone 'Asia/Kolkata' as this_year
     ), roles as (
-      select status, created_at from user_roles where role not in ('admin', 'district_association')
+      select status, created_at, ${isReady(sql, hasFee)} as is_ready from user_roles where role not in ('admin', 'district_association')
     )
     select
       (select count(*) from roles where status = 'active')::int as approved,
-      (select count(*) from roles where status = 'pending')::int as waiting,
-      (select coalesce(extract(day from now() - min(created_at)), 0) from roles where status = 'pending')::int as "longestWait",
+      (select count(*) from roles where is_ready)::int as waiting,
+      (select count(*) from roles where status = 'pending' and not is_ready)::int as "firstFee",
+      (select coalesce(extract(day from now() - min(created_at)), 0) from roles where is_ready)::int as "longestWait",
       (select count(*) from roles, days where created_at >= today)::int as "newToday",
       (select count(*) from roles where created_at >= now() - interval '7 days')::int as "newWeek",
       (select count(*) from users, days where last_login_at >= today)::int as "loginsToday",
@@ -115,6 +120,7 @@ export async function readNumbers(sql: Sql): Promise<HealthNumber[]> {
     ["Approved registrations", row.approved],
     ["Waiting for approval", row.waiting],
     ["Longest wait, in days", row.longestWait],
+    ...(hasFee ? [["New, fee not paid", row.firstFee] satisfies [string, number]] : []),
     ["New registrations today", row.newToday],
     ["New in the last 7 days", row.newWeek],
     ["People who logged in today", row.loginsToday],
@@ -129,14 +135,18 @@ export async function readNumbers(sql: Sql): Promise<HealthNumber[]> {
   return numbers.map(([label, value]) => ({ label, value: String(value) }));
 }
 
-/** Payments that members started and did not finish, with the reason of the bank if there was one. */
+/**
+ * Payments that members started and did not finish, with the reason of the bank if there was one. Only of people who
+ * can still pay: the same as findPayer in payment-routes.ts.
+ */
 export async function listStoppedPayments(sql: Sql) {
   const rows = await sql`
     select payments.id, amount, opened_at as "openedAt", last_failure as reason,
       -- Someone who is not approved yet has no number. The search of the Members tab finds the registration too.
-      coalesce(user_roles.member_id, payments.member_id, user_role_id::text, 'Deleted registration') as "memberId"
-    from payments left join user_roles on user_roles.id = user_role_id
-    where payments.status = 'open' and opened_at > now() - make_interval(days => ${STOPPED_DAYS})
+      coalesce(user_roles.member_id, user_role_id::text) as "memberId"
+    from payments join user_roles on user_roles.id = user_role_id
+    where payments.status = 'open' and user_roles.status in ('pending', 'active')
+      and opened_at > now() - make_interval(days => ${STOPPED_DAYS})
     order by last_failure is null, opened_at desc limit 50
   `;
   return rows as StoppedPayment[];

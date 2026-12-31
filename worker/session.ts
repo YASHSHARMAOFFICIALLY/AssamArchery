@@ -62,9 +62,9 @@ export async function createSession(sql: Sql, request: Request, userId: string) 
 
 /**
  * Finds the signed-in user. Roles are read fresh, so a suspended role stops at once. "roles" has only approved ones:
- * someone who waits for approval is signed in without any, to pay the fee and see the own registration.
+ * with a yearly fee, someone who waits for approval is signed in without any, to pay it. logIn has the same rule.
  */
-export async function readSession(sql: Sql, request: Request): Promise<SessionUser | null> {
+export async function readSession(sql: Sql, request: Request, hasFee: boolean): Promise<SessionUser | null> {
   const token = readToken(request);
   if (!token) return null;
 
@@ -77,7 +77,9 @@ export async function readSession(sql: Sql, request: Request): Promise<SessionUs
     from sessions
     join users on users.id = sessions.user_id
     join user_roles on user_roles.user_id = users.id
-      and (user_roles.status = 'active' or (user_roles.status = 'pending' and user_roles.role <> 'district_association'))
+      and (user_roles.status = 'active' or (
+        ${hasFee}::boolean and user_roles.status = 'pending' and user_roles.role <> 'district_association'
+      ))
     where sessions.token_hash = ${hashToken(token)} and sessions.expires_at > now()
     group by users.id
   `;

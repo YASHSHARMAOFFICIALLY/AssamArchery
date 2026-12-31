@@ -27,6 +27,7 @@ import {
 import { publishResults } from "./results.ts";
 import { readSession } from "./session.ts";
 import type { Sql } from "./session.ts";
+import { mustPayFirst } from "../src/lib/fees.ts";
 import { roleLabels } from "../src/lib/roles.ts";
 import type { Role } from "../src/lib/roles.ts";
 
@@ -34,7 +35,7 @@ import type { Role } from "../src/lib/roles.ts";
 const MAX_REGISTRATIONS = 20;
 // Per person, every 15 minutes. Each change writes files and the public lists again.
 const MAX_OWN_CHANGES = 10;
-const statuses = ["latest", "pending", "active", "rejected", "suspended", "refused", "unpaid"];
+const statuses = ["latest", "pending", "active", "rejected", "suspended", "refused", "unpaid", "ready", "first-fee"];
 
 type ApplicationForm = { role: PublicRole; data: Record<string, unknown>; form: FormData };
 
@@ -99,7 +100,7 @@ const register: Handler = async ({ request, env, sql }) => {
 
   // Said openly, so a signed-in parent can still register a child as a new person.
   const isAddingRole = body.data.isAddingRole === true;
-  const user = isAddingRole ? await readSession(sql, request) : null;
+  const user = isAddingRole ? await readSession(sql, request, hasPayments(env)) : null;
   if (isAddingRole && !user) return refuse(401, "Please log in again.");
   const account = user ? null : readAccount(body.data);
   if (typeof account === "string") return refuse(400, account);
@@ -144,8 +145,11 @@ const showMembers = forUsers(canManageMembers, async ({ url, sql }, user) => {
   return reply(200, await listMembers(sql, user, filter, page));
 });
 
-const showSummary = forUsers(canManageMembers, async ({ sql }, user) => {
-  const [counts, problems] = await Promise.all([countMembers(sql, user), isAdmin(user) ? countOpenProblems(sql) : 0]);
+const showSummary = forUsers(canManageMembers, async ({ env, sql }, user) => {
+  const [counts, problems] = await Promise.all([
+    countMembers(sql, user, hasPayments(env)),
+    isAdmin(user) ? countOpenProblems(sql) : 0,
+  ]);
   return reply(200, { ...counts, problems });
 });
 
@@ -292,13 +296,14 @@ const removeMember = forUsers(isAdmin, async ({ request, env, sql }, user) => {
   }
   // How the activity list names this person, before and after they got a number.
   const names = [describe(member as NamedMember), describe({ ...(member as NamedMember), memberId: null })];
-  const files = await deleteMember(sql, { id, userId: member.userId, memberId: member.memberId, names });
-  if (!files) return refuse(409, "This person is entered in a tournament. Remove the entry first.");
+  const deleted = await deleteMember(sql, { id, userId: member.userId, memberId: member.memberId, names });
+  if (!deleted) return refuse(409, "This person is entered in a tournament. Remove the entry first.");
   // The name is left out: the person's details are meant to be gone.
   await recordActivity(sql, user, "Deleted registration", member.memberId ?? roleLabels[member.role as Role]);
-  const areFilesGone = await deleteFiles(env.FILES, files);
+  const areFilesGone = await deleteFiles(env.FILES, deleted.files);
   const publishWarning = await tryPublish(env, publishMembers(sql, env.FILES));
-  const warnings = [areFilesGone ? publishWarning : FILES_LEFT, await returnFees(sql, env)];
+  const feeWarning = await returnFees(sql, env, sql`select unnest(${deleted.feeIds}::uuid[])`);
+  const warnings = [areFilesGone ? publishWarning : FILES_LEFT, feeWarning];
   return replySaved(warnings.filter(Boolean).join(" ") || undefined);
 });
 
@@ -320,6 +325,8 @@ const decisionWords: Record<Decision, string> = {
 
 const isDecision = (value: unknown): value is Decision => Object.hasOwn(decisionWords, String(value));
 
+type Payable = Parameters<typeof mustPayFirst>[0];
+
 const NOT_PAID = "The yearly fee is not paid yet. You can approve this person once it is.";
 
 const NOT_DECIDED = "Not saved. This was already decided, changed meanwhile, or is not yours to decide. "
@@ -334,7 +341,7 @@ const decideMember = forUsers(canManageMembers, async ({ request, env, sql, back
   const needsFee = hasPayments(env);
   if (needsFee && decision === "active") {
     const waiting = await findMember(sql, user, id);
-    if (waiting?.status === "pending" && !waiting.paidUntil) return refuse(409, NOT_PAID);
+    if (waiting && mustPayFirst(waiting as Payable, needsFee)) return refuse(409, NOT_PAID);
   }
 
   const decided = { id, decision, reason: cleanReason, version: String(version), needsFee };
@@ -348,7 +355,10 @@ const decideMember = forUsers(canManageMembers, async ({ request, env, sql, back
     await recordActivity(sql, user, decisionWords[decision], subject, id);
   }
   // Also after a refusal: an earlier try may have saved the decision but failed to publish it.
-  const warnings = [await publishPeople(sql, env), decision === "refused" && await returnFees(sql, env)];
+  const publishWarning = await publishPeople(sql, env);
+  const isRefused = isDecided && decision === "refused";
+  const feeWarning = isRefused && await returnFees(sql, env, sql`select id from payments where user_role_id = ${id}`);
+  const warnings = [publishWarning, feeWarning];
   if (!isDecided) return refuse(409, NOT_DECIDED);
   return replySaved(warnings.filter(Boolean).join(" ") || undefined);
 });

@@ -80,11 +80,6 @@ export function fileUrl({ id, filesVersion }: Pick<Member, "id" | "filesVersion"
   return `/api/member/file?id=${id}&name=${name}&v=${filesVersion}`;
 }
 
-/** Nobody is approved before the first fee is paid. */
-export const mustPayFirst = ({ status, paidUntil }: Pick<Membership, "status" | "paidUntil">, hasFee: boolean) => {
-  return hasFee && status === "pending" && !paidUntil;
-};
-
 /** Only an approved member with a number has an ID card, and only while the yearly fee is paid. */
 export const hasCard = ({ status, memberId, hasFee, paidUntil }: Member) => {
   return status === "active" && Boolean(memberId) && (!hasFee || isPaid(paidUntil));

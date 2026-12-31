@@ -2,6 +2,7 @@ import type { EmailService } from "./email.ts";
 import type { Bucket } from "./files.ts";
 import { hideAddress, reportProblem } from "./problems.ts";
 import type { Background } from "./problems.ts";
+import { hasPayments } from "./razorpay.ts";
 import { readSession } from "./session.ts";
 import type { SessionUser, Sql } from "./session.ts";
 
@@ -21,6 +22,8 @@ export type Env = {
   RAZORPAY_KEY_ID?: string;
   RAZORPAY_KEY_SECRET?: string;
   RAZORPAY_WEBHOOK_SECRET?: string;
+  /** "off" stops new fees. The keys stay, because refunds still need them. */
+  YEARLY_FEE?: string;
   /** Only for the checks, which use a stand-in for Razorpay. */
   RAZORPAY_URL?: string;
 };
@@ -73,7 +76,7 @@ type UserHandler = (context: Context, user: SessionUser) => Promise<Response>;
 /** Runs the handler only for signed-in people who pass the check. */
 export function forUsers(isAllowed: (user: SessionUser) => boolean, handler: UserHandler): Handler {
   return async (context) => {
-    const user = await readSession(context.sql, context.request);
+    const user = await readSession(context.sql, context.request, hasPayments(context.env));
     if (!user) return refuse(401, "Please log in.");
     if (!isAllowed(user)) return refuse(403, "You do not have permission to do this.");
     return handler(context, user);

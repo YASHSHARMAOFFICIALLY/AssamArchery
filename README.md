@@ -113,7 +113,8 @@ The password is saved in `.accounts.prod`. Hand it over safely, and change it af
 3. Log in as the admin, open the Website tab and publish something. Until then `/api/content` answers `{}`. The lists
    of members and results are written after the first approval or result, and every night.
 
-The yearly fee stays off until its three Razorpay secrets exist. Follow [docs/payments.md](docs/payments.md).
+The yearly fee stays off until its three Razorpay secrets exist, and `YEARLY_FEE` set to `off` stops it again. Follow
+[docs/payments.md](docs/payments.md).
 
 ## Names to change
 

@@ -1,13 +1,14 @@
 # Yearly fee with Razorpay
 
-The code is ready and switched off. It switches on when the three secrets below exist. Checked against Razorpay's
+The code is ready and switched off. It switches on when the three secrets below exist, unless `YEARLY_FEE` is `off`. Checked against Razorpay's
 documentation on 26 December 2026.
 
 ## How it works
 
 1. A person fills in the registration form, and is then in their account with the button to pay. Whoever leaves can
    log in later and pay. They pay in Razorpay's window by UPI, card, net banking or wallet.
-2. The office sees "Fee paid" or "Fee not paid" in the Pending list. Approve appears only once the fee is paid.
+2. The office finds paid people under "Ready to check", and the others under "New, fee not paid". Approve appears only
+   once the fee is paid. Someone who was approved before and sent back is approved again first, and pays after that.
 3. Our server asks Razorpay whether the money arrived. What the browser says is never used.
 4. The office decides:
    - **Approve**: the person gets a member ID, and the ID card opens, with "Valid up to".
@@ -15,7 +16,8 @@ documentation on 26 December 2026.
    - **Reject and return the fee**: final, and only for admins. The full fee goes back through Razorpay by itself,
      and the person gets an email. Deleting someone who was never approved returns the fee too.
 5. If a refund fails, for example because the Razorpay account has too little balance, it is tried again every night,
-   and the Health tab shows the reason. Razorpay cannot return a payment that is older than 6 months.
+   and the Health tab shows the reason. Razorpay cannot return a payment that is older than 6 months: send the money by
+   bank transfer, and press "Returned by bank transfer" there.
 
 Every membership ends on 31 December, whatever day it was paid. From 1 November, members can also pay for the next year.
 
@@ -104,13 +106,13 @@ Two things rest only on Razorpay's documentation, so try them here too:
 
 From this moment every approved member without a payment loses the ID card until they pay, and people who wait for
 approval have to log in and pay first. Tell them before.
-To switch the fee off again, delete the secret `RAZORPAY_KEY_ID`. Keep `RAZORPAY_WEBHOOK_SECRET`: payments and
-refunds already on their way are then still recorded.
+To switch the fee off again, run `npx wrangler secret put YEARLY_FEE` and type `off`. Delete that secret to switch it
+on again. Keep the three Razorpay secrets: without them, refunds and payments already on their way stop.
 
 ## Everyday work
 
 - Who has not paid: Members, list "Fee due". The download has the column "Fee paid up to".
-- Who paid and waits: Members, list "Pending".
+- Who paid and waits: Members, list "Ready to check".
 - Refund of an approved member: in the Razorpay dashboard, in full. The site takes the year back by itself. A partial refund changes nothing.
 - The Health tab lists payments that failed, with the reason of the bank, and money that arrived but fits no
   membership. Look up the payment number in the Razorpay dashboard.

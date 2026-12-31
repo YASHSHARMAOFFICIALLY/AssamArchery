@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { readContentForm } from "../src/lib/content.ts";
-import { canPay, findNextEnd, isPaid, readDay } from "../src/lib/fees.ts";
+import { canPay, findNextEnd, isPaid, readDay, mustPayFirst } from "../src/lib/fees.ts";
 import { toCsv } from "../src/lib/csv.ts";
 import { groupByEvent, readResults } from "../src/lib/results.ts";
 import { districts, isMinor, isShown, listFields } from "../src/lib/registration.ts";
@@ -386,6 +386,15 @@ test("the next year can be paid from 1 November", () => {
   assert.equal(canPay("2028-12-31", november), false);
 });
 
+test("only someone new has to pay before the approval", () => {
+  const waiting = { status: "pending", memberId: null, paidUntil: null };
+  assert.equal(mustPayFirst(waiting, true), true);
+  assert.equal(mustPayFirst(waiting, false), false);
+  assert.equal(mustPayFirst({ ...waiting, paidUntil: "2026-12-31" }, true), false);
+  assert.equal(mustPayFirst({ ...waiting, memberId: "AAA-00001" }, true), false);
+  assert.equal(mustPayFirst({ ...waiting, status: "active" }, true), false);
+});
+
 test("every membership ends on 31 December", () => {
   assert.equal(findNextEnd(null, "2027-01-01"), "2027-12-31");
   assert.equal(findNextEnd(null, "2027-12-30"), "2027-12-31");
@@ -419,7 +428,7 @@ test("messages from Razorpay are still read after the fee was switched off", asy
 });
 
 test("a decision email names the role, the member ID or the reason, and where to go next", () => {
-  const member = { fullName: "Rima Das", role: "team_official" as const, memberId: "AAA-00001", reason: null, otherStatuses: [] };
+  const member = { fullName: "Rima Das", role: "team_official" as const, memberId: "AAA-00001", reason: null, otherStatuses: [], hasFee: false };
   const approved = describeDecision("active", member).lines.join(" ");
   assert.match(approved, /Team Official is approved.*AAA-00001.*\/login/);
   const sentBack = describeDecision("rejected", { ...member, reason: "Photo is dark" }).lines.join(" ");
@@ -434,12 +443,19 @@ test("a decision email names the role, the member ID or the reason, and where to
 
 test("someone with another role gets a way to correct this one that really works", () => {
   const member = { fullName: "Rima", role: "coach" as const, memberId: null, reason: "Dark photo" };
-  const explain = (otherStatuses: string[]) => describeDecision("rejected", { ...member, otherStatuses }).lines.join(" ");
+  const explain = (otherStatuses: string[], hasFee = false) => {
+    return describeDecision("rejected", { ...member, otherStatuses, hasFee }).lines.join(" ");
+  };
   assert.match(explain(["rejected"]), /\/register\/coach[^]*Send only one of the two forms/);
   assert.doesNotMatch(explain([]), /only one/);
   assert.match(explain(["active", "pending"]), /log in.*\/login/);
   assert.match(explain(["pending"]), /still being checked/);
   assert.match(explain(["suspended", "pending"]), /suspended.*Write to/);
+  // With a yearly fee, someone who waits can log in.
+  assert.match(explain(["pending"], true), /log in.*\/login/);
+  assert.match(explain(["suspended", "pending"], true), /log in.*\/login/);
+  assert.match(explain(["rejected"], true), /\/register\/coach[^]*Then log in/);
+  assert.doesNotMatch(explain(["rejected"], true), /Once it is approved/);
   for (const others of [["active"], ["pending"], ["suspended"]]) assert.doesNotMatch(explain(others), /\/register/);
 });
 

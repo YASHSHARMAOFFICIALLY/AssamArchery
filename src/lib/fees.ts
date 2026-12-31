@@ -28,7 +28,17 @@ export function canPay(paidUntil: string | null, now = Date.now()) {
   return !isPaid(paidUntil, readDay(now + RENEWAL_DAYS * DAY_MS));
 }
 
-/** The last day after paying today. The database counts in the same way in changeOrder, in worker/payments.ts. */
+type Registration = { status: string; memberId: string | null; paidUntil: string | null };
+
+/**
+ * Nobody new is approved before the first fee is paid. Someone with a number was approved before: they are approved
+ * again without paying, and then pay like every other member. isReady in worker/payments.ts is the same rule in SQL.
+ */
+export function mustPayFirst({ status, memberId, paidUntil }: Registration, hasFee: boolean) {
+  return hasFee && status === "pending" && !memberId && !paidUntil;
+}
+
+/** The last day after paying today. The database counts in the same way in countYears, in worker/payments.ts. */
 export function findNextEnd(paidUntil: string | null, today = readDay()) {
   const yearAfterPaid = paidUntil ? Number(paidUntil.slice(0, 4)) + 1 : 0;
   return `${Math.max(yearAfterPaid, Number(today.slice(0, 4)))}-12-31`;

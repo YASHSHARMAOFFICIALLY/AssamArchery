@@ -33,7 +33,8 @@ export const problemTexts = {
     meaning: "The person was rejected or deleted before the approval, and still waits for the money. The website tries "
       + "again every night.",
     action: "Most often the Razorpay account has too little balance. Add money there, or refund the payment below by "
-      + "hand in the Razorpay dashboard. A payment older than 6 months must be returned by bank transfer.",
+      + "hand in the Razorpay dashboard. A payment older than 6 months must be returned by bank transfer. Then press "
+      + "\"Returned by bank transfer\". \"Mark as solved\" alone does not stop the nightly tries.",
     isUrgent: true,
   },
   "payment-message": {

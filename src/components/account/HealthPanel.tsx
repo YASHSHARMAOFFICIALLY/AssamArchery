@@ -46,9 +46,41 @@ function CheckLine({ name, state, text, detail }: HealthCheck) {
   );
 }
 
-type ProblemLineProps = { problem: Problem; isBusy: boolean; onSolve: (id: string) => void };
+type ProblemLineProps = {
+  problem: Problem;
+  isBusy: boolean;
+  onSolve: (id: string) => void;
+  onReturned: (id: string) => void;
+};
 
-function ProblemLine({ problem, isBusy, onSolve }: ProblemLineProps) {
+/** Asks first, because the website never sends this fee back afterwards. */
+function ReturnedButton({ isBusy, onConfirm }: { isBusy: boolean; onConfirm: () => void }) {
+  const [isAsking, setIsAsking] = useState(false);
+  if (!isAsking) {
+    return (
+      <ActionButton look="plain" disabled={isBusy} onClick={() => setIsAsking(true)}>
+        Returned by bank transfer
+      </ActionButton>
+    );
+  }
+  return (
+    <div className="w-full rounded-[10px] border border-line bg-card p-4">
+      <p role="alert" className="font-medium text-ink">
+        Did the person get the full fee back? The website will not try to return it again.
+      </p>
+      <div className="mt-3 flex flex-wrap gap-2">
+        <ActionButton autoFocus disabled={isBusy} onClick={onConfirm}>
+          Yes, it is returned
+        </ActionButton>
+        <ActionButton look="plain" onClick={() => setIsAsking(false)}>
+          Cancel
+        </ActionButton>
+      </div>
+    </div>
+  );
+}
+
+function ProblemLine({ problem, isBusy, onSolve, onReturned }: ProblemLineProps) {
   const { id, kind, detail, count, firstAt, lastAt, solvedAt, solvedBy } = problem;
   const { title, meaning, action, isUrgent } = readProblemText(kind);
   const times = count === 1 ? `Once, ${formatTime(lastAt)}` : `${count} times, last ${formatTime(lastAt)}, first ${formatTime(firstAt)}`;
@@ -75,15 +107,17 @@ function ProblemLine({ problem, isBusy, onSolve }: ProblemLineProps) {
       )}
       <ExactReason text={detail} />
       {!solvedAt && (
-        <ActionButton
-          look="plain"
-          className="mt-3"
-          disabled={isBusy}
-          aria-label={`Mark as solved: ${title}`}
-          onClick={() => onSolve(id)}
-        >
-          Mark as solved
-        </ActionButton>
+        <div className="mt-3 flex flex-wrap gap-2">
+          {kind === "refund-failed" && <ReturnedButton isBusy={isBusy} onConfirm={() => onReturned(id)} />}
+          <ActionButton
+            look="plain"
+            disabled={isBusy}
+            aria-label={`Mark as solved: ${title}`}
+            onClick={() => onSolve(id)}
+          >
+            Mark as solved
+          </ActionButton>
+        </div>
       )}
     </li>
   );
@@ -136,9 +170,9 @@ export function HealthPanel() {
     await refresh();
     setIsBusy(false);
   }
-  async function solve(id: string) {
+  async function settle(path: string, id: string) {
     setIsBusy(true);
-    const result = await postJson("/api/health/solve", { id });
+    const result = await postJson(path, { id });
     setError(result.error ?? "");
     await checkAgain();
   }
@@ -162,7 +196,13 @@ export function HealthPanel() {
   const hiddenCount = data.problems ? (data.openProblems ?? 0) - open.length : 0;
   const isGood = open.length === 0 && data.checks.every(({ state }) => state !== "bad");
   const renderProblem = (problem: Problem) => (
-    <ProblemLine key={problem.id} problem={problem} isBusy={isBusy} onSolve={solve} />
+    <ProblemLine
+      key={problem.id}
+      problem={problem}
+      isBusy={isBusy}
+      onSolve={(id) => settle("/api/health/solve", id)}
+      onReturned={(id) => settle("/api/health/returned", id)}
+    />
   );
   return (
     <div className="grid gap-6">

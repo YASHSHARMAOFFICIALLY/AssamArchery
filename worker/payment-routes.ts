@@ -5,7 +5,7 @@ import type { Handler, Routes } from "./http.ts";
 import { findMember } from "./members.ts";
 import { checkRegistration, listPayments, openPayment, settle } from "./payments.ts";
 import { reportProblem } from "./problems.ts";
-import { hasPayments, isSignedByRazorpay } from "./razorpay.ts";
+import { hasKeys, hasPayments, isSignedByRazorpay } from "./razorpay.ts";
 import type { RazorpayPayment } from "./razorpay.ts";
 import { isId, readFields, readLimitedText, readRole } from "./request.ts";
 import type { SessionUser, Sql } from "./session.ts";
@@ -64,7 +64,7 @@ const startPayment = forUsers(anyone, async ({ request, env, sql }, user) => {
  * forge: the server asks Razorpay.
  */
 const confirmPayment = forUsers(anyone, async ({ request, env, sql }, user) => {
-  if (!hasPayments(env)) return refuse(503, NO_PAYMENTS);
+  if (!hasKeys(env)) return refuse(503, NO_PAYMENTS);
   const fields = await readFields(request);
   const payer = await findPayer(sql, user, fields.id);
   if (!payer) return refuse(404, "Not found.");

@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import { fileUrl } from "@/components/account/types";
-import type { Member, Status } from "@/components/account/types";
+import type { Me, Member, Status } from "@/components/account/types";
 import { PasswordInput } from "@/components/auth/PasswordInput";
 import { TermsDialog } from "@/components/auth/TermsDialog";
 import { readRegistration } from "@/components/auth/read-registration";
@@ -14,7 +14,7 @@ import { Input } from "@/components/ui/Input";
 import { getJson, postForm, postJson } from "@/lib/api";
 import { isFile, isShown, listFields, registrationForms } from "@/lib/registration";
 import type { Answers, Field, PublicRole, Section } from "@/lib/registration";
-import { MIN_PASSWORD_LENGTH } from "@/lib/roles";
+import { MIN_PASSWORD_LENGTH, roleSlug } from "@/lib/roles";
 import { cn } from "@/lib/utils";
 
 type SavedFile = Pick<Member, "id" | "filesVersion">;
@@ -180,6 +180,48 @@ const openAccount = () => window.location.replace("/account");
 // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- a full load is the purpose
 const openRoles = (suffix: string) => window.location.assign(`/register${suffix}`);
 
+/** What the automatic login found out after the form was sent. */
+type LoginResult = { state: "not-saved" } | { state: "failed"; reason: string };
+
+const messageStyle = "mt-5 rounded-[10px] border border-line bg-card px-5 py-10 text-center text-sm/[24px] text-body "
+  + "shadow-form outline-none";
+const linkStyle = "inline-flex min-h-11 items-center font-semibold text-primary underline";
+
+/** After the login the password is proven, so it can be said openly that this email already had an account. */
+function LoginMessage({ result, role }: { result: LoginResult; role: PublicRole }) {
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => box.current?.focus(), []);
+  const isUnsaved = result.state === "not-saved";
+  return (
+    <div ref={box} role="status" tabIndex={-1} className={messageStyle}>
+      <p className="font-heading text-lg/[28px] font-semibold text-primary">
+        {isUnsaved ? "This form was not saved." : "The form was sent, but you are not logged in."}
+      </p>
+      <p>
+        {isUnsaved
+          ? "This email already has an account, and you are logged in to it now. Please add the role from there. "
+            + "What we already know is filled in for you."
+          : result.reason}
+      </p>
+      {isUnsaved ? (
+        <Link href={`/register/${roleSlug(role)}?add-role`} prefetch={false} target="_top" className={linkStyle}>
+          Add this role to my account
+        </Link>
+      ) : (
+        <>
+          <p>
+            If this email already had an account, your form counts only if it was sent back to you and you used that
+            account&apos;s password.
+          </p>
+          <Link href="/login" prefetch={false} className={linkStyle}>
+            Log in
+          </Link>
+        </>
+      )}
+    </div>
+  );
+}
+
 function DoneMessage({ isMember, hasFee }: { isMember: boolean; hasFee: boolean }) {
   const box = useRef<HTMLDivElement>(null);
 
@@ -192,28 +234,20 @@ function DoneMessage({ isMember, hasFee }: { isMember: boolean; hasFee: boolean 
       ref={box}
       tabIndex={-1}
       role="status"
-      className="mt-5 rounded-[10px] border border-line bg-card px-5 py-10 text-center text-sm/[24px] text-body shadow-form outline-none"
+      className={messageStyle}
     >
       <p className="font-heading text-lg/[28px] font-semibold text-primary">
         {hasFee
-          ? "Thank you. Please log in now and pay the yearly fee."
+          ? "Thank you. Opening your account..."
           : "Thank you. The association will check your registration."}
       </p>
       {isMember ? (
         <Link href="/account" prefetch={false} target="_top" className="font-semibold text-primary underline">
           See its status in your account
         </Link>
-      ) : (
+      ) : !hasFee && (
         <p>
-          {hasFee && (
-            <Link href="/login" prefetch={false} className="block font-semibold text-primary underline">
-              Log in and pay
-            </Link>
-          )}
-          {hasFee
-            ? "The association checks your registration after the payment. "
-            : "You can log in once it is approved. "}
-          If this email already had an account, your form counts only if
+          You can log in once it is approved. If this email already had an account, your form counts only if
           it was sent back to you and you used that account&apos;s password. Otherwise log in and add the
           role from your account, or ask the association office.
         </p>
@@ -236,6 +270,19 @@ function useWarningBeforeLeaving(hasUnsent: boolean) {
   }, [hasUnsent]);
 }
 
+/**
+ * Logs in the person who just sent the form. The server never says that an email was already in use, so this looks
+ * whether the new registration is really there. Returns null if it is.
+ */
+async function logInAfterForm(role: PublicRole, { email, password }: Record<string, unknown>): Promise<LoginResult | null> {
+  const login = await postJson("/api/login", { login: email, password });
+  if (login.error !== undefined) return { state: "failed", reason: login.error };
+  const me = await getJson<Me>("/api/me");
+  if (me.error !== undefined) return null;
+  const isSaved = me.data.memberships.some((membership) => membership.role === role && membership.status === "pending");
+  return isSaved ? null : { state: "not-saved" };
+}
+
 type ApplicationFormProps = {
   role: PublicRole;
   /** Set for a member who adds a role. New people also choose an email and a password. */
@@ -250,6 +297,7 @@ function ApplicationForm({ role, known }: ApplicationFormProps) {
   const [isSending, setIsSending] = useState(false);
   const [isDone, setIsDone] = useState(false);
   const [hasFee, setHasFee] = useState(false);
+  const [loginResult, setLoginResult] = useState<LoginResult | null>(null);
   const [hasTyped, setHasTyped] = useState(false);
   const isAddingRole = Boolean(known);
   useWarningBeforeLeaving(hasTyped && !isDone);
@@ -284,11 +332,13 @@ function ApplicationForm({ role, known }: ApplicationFormProps) {
     setIsDone(true);
     if (!result.data.hasFee) return;
     setHasFee(true);
-    // The fee is paid in the account. If the login does not work, the message says what to do.
-    const login = isAddingRole ? null : await postJson("/api/login", { login: answers.email, password: answers.password });
-    if (!login?.error) openAccount();
+    // The fee is paid in the account.
+    const failedLogin = isAddingRole ? null : await logInAfterForm(role, answers);
+    if (failedLogin) setLoginResult(failedLogin);
+    else openAccount();
   }
 
+  if (loginResult) return <LoginMessage result={loginResult} role={role} />;
   if (isDone) return <DoneMessage isMember={isAddingRole} hasFee={hasFee} />;
 
   return (

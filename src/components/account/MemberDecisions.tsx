@@ -2,9 +2,9 @@
 
 import { useId, useState } from "react";
 import type { FormEvent } from "react";
-import { mustPayFirst } from "@/components/account/types";
 import type { MemberRow, Status } from "@/components/account/types";
 import { ActionButton } from "@/components/account/ui";
+import { mustPayFirst } from "@/lib/fees";
 
 type Decision = {
   status: Status;

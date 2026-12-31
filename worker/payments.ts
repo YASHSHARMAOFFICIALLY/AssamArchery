@@ -2,7 +2,7 @@ import { yearlyFees } from "../src/lib/fees.ts";
 import type { PublicRole } from "../src/lib/registration.ts";
 import { reportProblem, saveProblemNow, solvePaymentChecks, solveSettledChecks } from "./problems.ts";
 import {
-  createOrder, createRefund, hasPayments, isOrderPaid, listOrderPayments, listRefundedIds, readPayment,
+  createOrder, createRefund, hasKeys, isOrderPaid, listOrderPayments, listRefundedIds, readPayment,
 } from "./razorpay.ts";
 import type { Env } from "./http.ts";
 import type { PayingEnv, RazorpayPayment } from "./razorpay.ts";
@@ -15,6 +15,15 @@ const TOO_MANY_OPEN = "too many open payments";
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 export type Payer = { id: string; role: PublicRole; memberId: string | null };
+
+/**
+ * A condition on user_roles: the office can decide now, and no first fee is missing. mustPayFirst in src/lib/fees.ts
+ * is the same rule.
+ */
+export const isReady = (sql: Sql, hasFee: boolean) => sql`(
+  user_roles.status = 'pending'
+  and (not ${hasFee}::boolean or user_roles.member_id is not null or user_roles.paid_until is not null)
+)`;
 
 /**
  * Gives the open payment of this registration, with an order at Razorpay. The same one is used until it is paid,
@@ -34,7 +43,7 @@ export async function openPayment(sql: Sql, env: PayingEnv, payer: Payer, seenPa
   const [payment] = await sql`
     insert into payments (user_role_id, member_id, role, amount, key_id)
     select id, member_id, role, ${amount}::integer, ${keyId}::text from user_roles
-    where id = ${id} and (status = 'active' or (status = 'pending' and paid_until is null))
+    where id = ${id} and (status = 'active' or (status = 'pending' and not ${isReady(sql, true)}))
       and paid_until::text is not distinct from ${seenPaidUntil}::text
     for update
     on conflict (user_role_id) where status = 'open' do update set opened_at = now()
@@ -128,11 +137,13 @@ async function savePaid(sql: Sql, payment: RazorpayPayment) {
   return Boolean(known);
 }
 
+type Refunded = Pick<RazorpayPayment, "id" | "order_id">;
+
 /**
  * Takes back the year of a payment that was returned completely. Razorpay also returns a second, late try for an
  * order that is already paid. That one is only remembered, so that an older message cannot count it.
  */
-async function saveRefunded(sql: Sql, payment: RazorpayPayment) {
+async function saveRefunded(sql: Sql, payment: Refunded) {
   await changeOrder(sql, payment.order_id, sql`
     update payments
     set refunded_ids = array_append(refunded_ids, ${payment.id}::text),
@@ -273,24 +284,35 @@ async function checkRefunds(sql: Sql, env: PayingEnv) {
 async function returnPayment(sql: Sql, env: PayingEnv, paymentId: string) {
   const payment = await readPayment(env, paymentId);
   const rest = payment.amount - (payment.amount_refunded ?? 0);
-  if (payment.status === "captured" && rest > 0) await createRefund(env, paymentId, rest);
+  if (payment.status === "captured" && rest > 0) {
+    try {
+      await createRefund(env, paymentId, rest);
+    } catch (error) {
+      // Someone else may have sent it back at the same moment.
+      const { status } = await readPayment(env, paymentId);
+      if (status !== "refunded") throw error;
+    }
+  }
   await settle(sql, { ...payment, status: "refunded" });
 }
 
 const REFUND_FAILED = "A fee could not be sent back yet. It is tried again every night. The Health tab has the reason.";
 
 /**
- * Sends back every fee that is due: of people who were refused for good, or deleted before they were approved.
+ * Sends back fees that are due: of people who were refused for good, or deleted before they were approved. After a
+ * decision only the fees of that person, and at night all of them. "ids" is a query that gives the rows of payments.
  * Safe to run at any time. Returns a warning if one did not work.
  */
-export async function returnFees(sql: Sql, env: Env) {
+export async function returnFees(sql: Sql, env: Env, ids = sql`select id from payments`) {
   const payments = await sql`
-    select payment_id as "paymentId" from payments where refund_due and status = 'paid' order by paid_at
+    select payment_id as "paymentId" from payments
+    where refund_due and status = 'paid' and id in (${ids})
+    order by paid_at
   `;
   const returned: string[] = [];
   for (const { paymentId } of payments) {
     try {
-      if (!hasPayments(env)) throw new Error("Online payment is switched off.");
+      if (!hasKeys(env)) throw new Error("The Razorpay keys are missing.");
       await returnPayment(sql, env, paymentId);
       returned.push(`refund of ${paymentId} `);
     } catch (error) {
@@ -301,12 +323,27 @@ export async function returnFees(sql: Sql, env: Env) {
   return returned.length < payments.length ? REFUND_FAILED : undefined;
 }
 
+/**
+ * For a fee that Razorpay cannot return, for example after 6 months: the office sent the money by bank transfer.
+ * "problemId" is the line about it in the Health tab. Returns the payment number, or null if nothing is due.
+ */
+export async function closeReturnedFee(sql: Sql, problemId: string) {
+  const [payment] = await sql`
+    select payments.payment_id as id, payments.order_id
+    from payments join problems on strpos(problems.detail, 'refund of ' || payments.payment_id || ' ') > 0
+    where problems.id = ${problemId} and problems.kind = 'refund-failed'
+      and payments.refund_due and payments.status = 'paid'
+  `;
+  if (!payment) return null;
+  await saveRefunded(sql, payment as Refunded);
+  await solvePaymentChecks(sql, [`refund of ${payment.id} `]);
+  return String(payment.id);
+}
+
 /** Every night: finds payments and refunds whose message never arrived. One failure does not stop the others. */
 export async function checkPayments(sql: Sql, env: PayingEnv) {
   await solveSettledChecks(sql);
   await checkOpenOrders(sql, env);
-  // After that, because it may have found money of someone who was refused meanwhile.
-  await returnFees(sql, env);
   await checkRefunds(sql, env);
 }
 

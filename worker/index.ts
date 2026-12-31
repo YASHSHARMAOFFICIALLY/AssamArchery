@@ -9,11 +9,11 @@ import { publishEverything, recordNight } from "./health.ts";
 import { healthRoutes } from "./health-routes.ts";
 import { memberRoutes } from "./member-routes.ts";
 import { passwordResetRoutes } from "./password-reset.ts";
-import { checkPayments } from "./payments.ts";
+import { checkPayments, returnFees } from "./payments.ts";
 import { paymentRoutes, receiveMessage } from "./payment-routes.ts";
 import { collectProblems, readWaiting, removeOldProblems, reportProblem } from "./problems.ts";
 import type { Background } from "./problems.ts";
-import { hasPayments } from "./razorpay.ts";
+import { hasKeys, hasPayments } from "./razorpay.ts";
 import { readNetwork } from "./request.ts";
 import { readSession } from "./session.ts";
 import { tournamentRoutes } from "./tournament-routes.ts";
@@ -58,7 +58,7 @@ function allowRazorpay(policy: string) {
 }
 
 async function servePrivatePage({ request, env, sql }: Context) {
-  const user = await readSession(sql, request);
+  const user = await readSession(sql, request, hasPayments(env));
   if (!user) return Response.redirect(new URL("/login", request.url).toString(), 302);
 
   const page = await env.ASSETS.fetch(request);
@@ -83,7 +83,10 @@ async function runNight(env: Env) {
     () => readWaiting(sql, env.FILES),
     // After that, because it closes the problems with publishing that it repairs, also those that waited.
     () => publishEverything(sql, env),
-    async () => hasPayments(env) && checkPayments(sql, env),
+    async () => hasKeys(env) && checkPayments(sql, env),
+    // After that, because it may have found money of someone who was refused meanwhile. Also without keys: then it
+    // reports every fee that is still due.
+    () => returnFees(sql, env),
     () => removeOldProblems(sql),
     () => recordNight(sql, env.FILES),
   ];

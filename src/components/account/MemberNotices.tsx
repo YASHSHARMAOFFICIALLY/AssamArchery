@@ -1,7 +1,8 @@
 import Link from "next/link";
-import { mustPayFirst, statusLabels } from "@/components/account/types";
+import { statusLabels } from "@/components/account/types";
 import type { Membership } from "@/components/account/types";
 import { Panel } from "@/components/account/ui";
+import { mustPayFirst } from "@/lib/fees";
 import { roleLabels, roleSlug } from "@/lib/roles";
 
 function Notice({ membership, hasFee }: { membership: Membership; hasFee: boolean }) {

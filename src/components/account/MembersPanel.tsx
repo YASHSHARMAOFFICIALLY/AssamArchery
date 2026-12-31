@@ -27,7 +27,14 @@ const lists = [
   { name: "suspended", label: "Suspended" },
   { name: "refused", label: "Rejected" },
 ];
-const unpaidList = { name: "unpaid", label: "Fee due" };
+/** With a yearly fee, new people who have not paid are apart: the office cannot decide about them yet. */
+const feeLists = [
+  ...lists.flatMap((list) => (list.name === "pending" ? [
+    { name: "ready", label: "Ready to check" },
+    { name: "first-fee", label: "New, fee not paid" },
+  ] : [list])),
+  { name: "unpaid", label: "Fee due" },
+];
 
 const genders = ["Male", "Female", "Other"];
 const noFilter = { gender: "", category: "", search: "" };
@@ -96,7 +103,7 @@ export function MembersPanel({ isAdmin, hasFee, firstRole }: MembersPanelProps) 
     >
       <TabBar
         label="Lists"
-        tabs={hasFee ? [...lists, unpaidList] : lists}
+        tabs={hasFee ? feeLists : lists}
         currentName={filter.status}
         onChoose={(status) => change({ status })}
       />
