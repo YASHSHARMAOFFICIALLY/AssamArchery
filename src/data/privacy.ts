@@ -1,7 +1,7 @@
 import { site } from "@/data/site";
 import type { LegalSection } from "@/lib/types";
 
-/** Shown on /privacy-policy. A draft: the association must approve this wording. */
+/** Shown on /privacy-policy. */
 export const privacy: LegalSection[] = [
   {
     title: "What is collected",

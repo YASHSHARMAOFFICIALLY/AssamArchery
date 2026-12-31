@@ -166,7 +166,8 @@ async function checkSitemap() {
   const about = await fetch(`${BASE}/about`);
   const aboutPage = await about.text();
   check("Google may list the site", !about.headers.has("x-robots-tag") && !aboutPage.includes("noindex"));
-  check("a draft legal text stays out of Google", /name="robots" content="noindex/.test(page));
+  check("the sitemap lists the legal pages", ["/fees", "/terms", "/privacy-policy", "/refund-policy"].every((path) => paths.includes(path)));
+  check("an approved legal text has no draft notice", !page.includes("has not approved this wording"));
   check("a page names its own address", /rel="canonical" href="[^"]*\/about"/.test(aboutPage));
   const article = await fetch(`${BASE}/article`).then((r) => r.text());
   check("articles do not share one address", !/rel="canonical"|og:url/.test(article));

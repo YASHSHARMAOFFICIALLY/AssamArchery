@@ -54,8 +54,7 @@ Upload these only in the Razorpay dashboard. Never put them in this repository, 
 
 Razorpay also checks the website before it allows real payments. It asks for these links:
 About us `/about`, contact `/contact`, prices `/fees`, terms `/terms`, privacy `/privacy-policy`, refunds `/refund-policy`,
-a sample invoice, and a test login, because paying needs a login. The fee, refund, terms and privacy pages still say
-"Draft": the association must approve them first.
+a sample invoice, and a test login, because paying needs a login.
 
 ## 2. Try it with test keys
 

@@ -212,8 +212,6 @@ approved. With the yearly fee switched on, people pay before they are approved, 
 
 `/register` shows the roles, and each role has its own form, such as `/register/team-official`. The terms
 shown before a form, and on `/terms`, are in `src/data/terms.ts`. The privacy policy is in `src/data/privacy.ts`.
-Both say "Draft" until the association approves them: then remove that line in `src/components/shared/LegalPage.tsx`,
-remove `robots` in the `page.tsx` of the four legal pages, and add `legalLinks` in `src/app/sitemap.ts`.
 
 The form of a further role starts with the answers and files the person already gave. Each role gets its own copy
 of the files, so deleting one role never takes a file from another.
