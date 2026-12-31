@@ -12,7 +12,8 @@ export const site = {
   registrationNumber: "RS/KAM(M)/263/Z/514 of 2021-2022",
   address: "Nehru Stadium, Ulubari, Guwahati - 781007",
   email: "archeryassociationofassam@gmail.com",
-  copyrightYear: 2026,
+  // Not computed: the footer also runs in the browser, and would differ from the built page after New Year.
+  copyrightYear: 2027,
 };
 
 // CLIENT CONTENT: put the association's profile links here. Empty links are not shown.

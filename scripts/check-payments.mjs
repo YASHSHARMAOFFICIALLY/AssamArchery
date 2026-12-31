@@ -518,6 +518,8 @@ const fanButton = newcomer.getByRole("button", { name: "Pay ₹100" });
 await fanButton.waitFor();
 check("after the form, a new person is in the account with the button to pay", true);
 people.push((await sql`select id from users where email = ${fanEmail}`)[0].id);
+const buttonTop = (await fanButton.boundingBox()).y;
+check("on a phone, the button to pay is near the top", buttonTop < 844, buttonTop);
 const newcomerProblems = await findAxeProblems(newcomer);
 check("that page passes the accessibility rules", newcomerProblems.length === 0, newcomerProblems);
 const newcomerOverflow = await newcomer.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);

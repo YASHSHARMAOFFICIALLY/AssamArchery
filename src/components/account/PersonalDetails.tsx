@@ -8,10 +8,11 @@ import { FeeBox } from "@/components/account/FeeBox";
 import { InfoBox, InfoRows } from "@/components/account/InfoBox";
 import type { Row } from "@/components/account/InfoBox";
 import { MemberCard } from "@/components/account/MemberCard";
-import { fileUrl, hasCard } from "@/components/account/types";
+import { fileUrl, hasCard, mustPayFirst } from "@/components/account/types";
 import type { Member } from "@/components/account/types";
 import { ActionButton, Message } from "@/components/account/ui";
 import { isFile, listFields } from "@/lib/registration";
+import { cn } from "@/lib/utils";
 import type { Field, PublicRole } from "@/lib/registration";
 
 /** Answers that have a box of their own. All others are in "Details". */
@@ -99,7 +100,8 @@ export function PersonalDetails({ member, onChanged }: PersonalDetailsProps) {
           Something wrong or out of date? Ask the association office to correct it.
         </p>
       </div>
-      <div className="grid min-w-0 gap-4">
+      {/* On a phone, the button to pay must not be below all the details. */}
+      <div className={cn("grid min-w-0 gap-4", mustPayFirst(member, member.hasFee) && "max-lg:order-first")}>
         {member.hasFee && ["active", "pending"].includes(member.status) && (
           <FeeBox member={member} onPaid={onChanged} />
         )}
