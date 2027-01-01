@@ -17,6 +17,7 @@ export async function readRegistration(form: HTMLFormElement, role: PublicRole) 
     if (field.kind === "checks") answers[field.name] = all;
     if (field.isList) answers[field.name] = all.filter((text) => String(text).trim()).join(", ");
     const [value] = all;
+    // One after the other: a phone may not have the memory to open many photos at once.
     if (isFile(field) && value instanceof File && value.size > 0) files[field.name] = await shrinkImage(value);
   }
   const tooLarge = listFields(role).find(({ name }) => files[name]?.size > MAX_FILE_MEGABYTES * 1_000_000);

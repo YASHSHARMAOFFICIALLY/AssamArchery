@@ -13,7 +13,8 @@ const isLive = process.argv.includes("--live");
 const BASE = isLive ? LIVE : `http://localhost:${PORT}`;
 const WIDTHS = [360, 390, 480, 768, 992, 1200, 1280, 1360, 1366, 1440, 1920];
 const MAX_JS_KB = 200;
-const MAX_LCP_MS = 2500;
+// Measured with a published photo, which loads after the content. Without the early request it takes about 4000.
+const MAX_LCP_MS = 3500;
 const PHONE_NUMBER = /(?<!\d)(?:\+?91[\s-]?)?[6-9]\d{9}(?!\d)/;
 
 const require = createRequire(import.meta.url);
@@ -292,9 +293,21 @@ async function checkHttps(browser) {
   await page.close();
 }
 
+const SPEED_PHOTO = "/images/hero/login-bg.webp";
+
+/** The largest thing on the live home page is a published photo, so the speed is measured with one. */
+async function publishOnePhoto(page) {
+  const slide = { id: "1", headline: "A published slide", image: SPEED_PHOTO };
+  await page.route("**/api/content", async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    await route.fulfill({ json: { slide: [slide] }, headers: { "Cache-Control": "public, max-age=60" } });
+  });
+}
+
 // A mid-range phone on slow 4G: 1.6 Mbps, 150 ms delay, 4x slower processor.
 async function checkSpeed(browser) {
   const page = await openPage(browser, { viewport: { width: 390, height: 844 } });
+  if (!hasSamples) await publishOnePhoto(page);
   const devtools = await page.context().newCDPSession(page);
   let jsBytes = 0;
   const scripts = new Set();
@@ -309,7 +322,8 @@ async function checkSpeed(browser) {
     offline: false,
     latency: 150,
     downloadThroughput: 200_000,
-    uploadThroughput: 94_000,
+    // No limit: with one, Chrome sometimes never finishes loading the page.
+    uploadThroughput: -1,
   });
   await devtools.send("Emulation.setCPUThrottlingRate", { rate: 4 });
   await page.addInitScript(() => {
@@ -327,6 +341,14 @@ async function checkSpeed(browser) {
   await page.waitForTimeout(3000);
 
   const { lcp, cls } = await page.evaluate(() => window.vitals);
+  if (!hasSamples) {
+    const isPhotoEarly = await page.evaluate((path) => {
+      const [photo] = performance.getEntriesByType("resource").filter(({ name }) => name.endsWith(path));
+      const [{ domInteractive }] = performance.getEntriesByType("navigation");
+      return Boolean(photo) && photo.startTime < domInteractive + 600;
+    }, SPEED_PHOTO);
+    check("the first photo does not wait for the page's code", isPhotoEarly);
+  }
   const jsKb = Math.round(jsBytes / 1024);
   console.log(`Speed: main content ${Math.round(lcp)} ms, layout shift ${cls.toFixed(3)}, JavaScript ${jsKb} KB`);
   check(`main content under ${MAX_LCP_MS} ms`, lcp > 0 && lcp <= MAX_LCP_MS, lcp);

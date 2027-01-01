@@ -1,4 +1,7 @@
+"use client";
+
 import Link from "next/link";
+import { useState } from "react";
 import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
 
@@ -12,15 +15,20 @@ type ButtonLinkProps = {
   href: string;
   children: ReactNode;
   variant?: keyof typeof variants;
-  /** Set to false for pages most visitors never open, so their code is not loaded early. */
-  prefetch?: false;
+  /** For pages most visitors never open: their code loads when someone is about to click, not before. */
+  isLoadedOnIntent?: boolean;
 };
 
-export function ButtonLink({ href, children, variant = "red", prefetch }: ButtonLinkProps) {
+export function ButtonLink({ href, children, variant = "red", isLoadedOnIntent = false }: ButtonLinkProps) {
+  const [canLoad, setCanLoad] = useState(!isLoadedOnIntent);
+  const load = () => setCanLoad(true);
   return (
     <Link
       href={href}
-      prefetch={prefetch}
+      prefetch={canLoad ? null : false}
+      onMouseEnter={load}
+      onTouchStart={load}
+      onFocus={load}
       className={cn(
         "inline-block rounded-button text-center font-heading font-semibold transition-colors duration-200",
         variants[variant],

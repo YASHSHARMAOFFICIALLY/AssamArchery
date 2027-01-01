@@ -2,8 +2,9 @@
 
 import { ImageUp } from "lucide-react";
 import { useState } from "react";
-import type { ComponentProps } from "react";
+import type { ChangeEvent, ComponentProps } from "react";
 import { labelStyle, requiredMark } from "@/components/ui/Input";
+import { shrinkImage } from "@/lib/shrink-image";
 import { cn } from "@/lib/utils";
 
 type UploadBoxProps = Omit<ComponentProps<"input">, "type"> & {
@@ -18,6 +19,13 @@ type UploadBoxProps = Omit<ComponentProps<"input">, "type"> & {
 export function UploadBox({ id, label, formats, isMarked, ...props }: UploadBoxProps) {
   const [fileName, setFileName] = useState("");
 
+  function handleChange(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    setFileName(file?.name ?? "");
+    // Starts now, while the person answers the next question. Sending the form uses the result.
+    if (file) void shrinkImage(file);
+  }
+
   return (
     <div className="max-w-[300px]">
       <label htmlFor={id} className={cn(labelStyle, isMarked && requiredMark)}>
@@ -31,7 +39,7 @@ export function UploadBox({ id, label, formats, isMarked, ...props }: UploadBoxP
         <input
           id={id}
           type="file"
-          onChange={(event) => setFileName(event.target.files?.[0]?.name ?? "")}
+          onChange={handleChange}
           className="absolute inset-0 cursor-pointer opacity-0"
           {...props}
         />

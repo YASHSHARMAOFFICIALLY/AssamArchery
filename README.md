@@ -166,10 +166,10 @@ Save the new photo over the old one with the same name. No code change is needed
 
 | Folder in `public/images` | Files | Suggested size |
 |---|---|---|
-| `logo` | `logo.png` (also replace `src/app/icon.png`, the browser tab icon) | square, transparent |
-| `hero` | `hero-1.jpg` to `hero-3.jpg`, `login-bg.jpg` | 1920 x 900 |
+| `logo` | `logo.webp` (also replace `src/app/icon.png`, the browser tab icon) | square, transparent |
+| `hero` | `hero-1.jpg` to `hero-3.jpg`, `login-bg.webp` | 1920 x 900 |
 | `news` | `news-1.jpg` to `news-4.jpg` | 820 x 462 |
-| `hero` | `page-banner.jpg`, behind every page title | 1920 x 640 |
+| `hero` | `page-banner.webp`, behind every page title | 1920 x 640 |
 | `roles` | one `.svg` icon for each role | square |
 | `events` | `event-1.jpg` to `event-4.jpg` | 830 x 500 |
 | `gallery` | `gallery-1.jpg` to `gallery-8.jpg` | 800 x 600 |

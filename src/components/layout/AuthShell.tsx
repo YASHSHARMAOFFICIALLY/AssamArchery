@@ -13,7 +13,7 @@ type AuthShellProps = {
 export function AuthShell({ title, description, children }: AuthShellProps) {
   return (
     <main className="relative flex min-h-dvh items-center justify-center px-4 py-10 lg:justify-start lg:px-(--container-inset)">
-      <Image src="/images/hero/login-bg.jpg" alt="" fill loading="eager" className="-z-10 object-cover" />
+      <Image src="/images/hero/login-bg.webp" alt="" fill loading="eager" className="-z-10 object-cover" />
       <div
         className="w-full rounded-[10px] bg-card p-6 shadow-box md:p-8 max-w-[400px]"
       >

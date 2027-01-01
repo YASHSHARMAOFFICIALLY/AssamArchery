@@ -7,6 +7,9 @@ Published content is not in the built pages. The browser loads it from `/api/con
 the worker rewrites each time an admin saves something. Visitors never cause a database query. Until it
 arrives, and where nothing is published, pages show what is in `src/data`.
 
+To save time, the HTML of the public pages asks for `/api/content` at once (`NewsTicker.tsx`), and the home page also
+asks for the first photo of the slideshow (`page.tsx`). Both would otherwise wait until all code has run.
+
 | Route | Content comes from |
 |---|---|
 | `/` | published content, `src/data` until then |

@@ -148,6 +148,20 @@
   }
 }
 
+/* A new slide comes in from the right while the old one fades out. */
+@keyframes slide-enter {
+  from {
+    opacity: 0;
+    transform: translateX(60px);
+  }
+}
+
+@keyframes slide-leave {
+  to {
+    opacity: 0;
+  }
+}
+
 html {
   scroll-behavior: smooth;
 }
@@ -189,9 +203,31 @@ textarea {
   }
 }
 
+/* See Reveal.tsx, which marks it as shown. */
+@utility reveal {
+  opacity: 0;
+  transform: translateY(24px);
+  transition:
+    opacity 0.5s ease-out,
+    transform 0.5s ease-out;
+
+  &[data-shown] {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@utility slide-enter {
+  animation: slide-enter 0.7s ease-out;
+}
+
+@utility slide-leave {
+  animation: slide-leave 0.7s ease-out forwards;
+}
+
 /* The dark archery targets behind every page title. */
 @utility banner-photo {
-  background-image: linear-gradient(rgb(0 0 0 / 0.7), rgb(0 0 0 / 0.7)), url("/images/hero/page-banner.jpg");
+  background-image: linear-gradient(rgb(0 0 0 / 0.7), rgb(0 0 0 / 0.7)), url("/images/hero/page-banner.webp");
   background-position: center;
   background-size: cover;
 }
@@ -224,7 +260,9 @@ textarea {
     transition-duration: 0.01ms !important;
   }
 
-  .marquee-track {
+  .marquee-track,
+  .slide-enter,
+  .slide-leave {
     animation: none;
   }
 

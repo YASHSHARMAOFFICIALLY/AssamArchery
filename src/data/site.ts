@@ -4,7 +4,7 @@ export const site = {
   localName: "",
   // Public address of the site.
   url: "https://assamarchery.com",
-  logo: "/images/logo/logo.png",
+  logo: "/images/logo/logo.webp",
   about:
     "Archery Association of Assam promotes and develops the sport of archery across the state. "
     + "Affiliated to the Archery Association of India and the Assam Olympic Association.",
