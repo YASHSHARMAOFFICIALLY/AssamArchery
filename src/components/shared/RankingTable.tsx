@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowDown, ArrowUp, Minus, Plus } from "lucide-react";
+import { Minus, Plus, Triangle } from "lucide-react";
 import { Fragment, useState } from "react";
 import type { RankingEntry } from "@/lib/types";
 
@@ -15,10 +15,12 @@ function Movement({ places }: { places: number }) {
     );
   }
   const isUp = places > 0;
-  const Icon = isUp ? ArrowUp : ArrowDown;
   return (
     <span className={isUp ? "flex items-center text-success" : "flex items-center text-brand-red"}>
-      <Icon aria-label={isUp ? "Up" : "Down"} className="size-4" />
+      <Triangle
+        aria-label={isUp ? "Up" : "Down"}
+        className={isUp ? "mr-1 size-2.5 fill-current" : "mr-1 size-2.5 rotate-180 fill-current"}
+      />
       {Math.abs(places)}
     </span>
   );
@@ -51,7 +53,7 @@ export function RankingTable({ entries }: { entries: RankingEntry[] }) {
                 <tr className="border-b border-line transition-colors hover:bg-card-gray/60">
                   <td className="p-2.5">
                     <div className="flex items-center gap-3">
-                      <span className="grid size-8 place-items-center rounded-full bg-navy font-semibold text-white">
+                      <span className="grid size-8 place-items-center rounded bg-line font-medium text-ink">
                         {entry.rank}
                       </span>
                       {entry.movement !== undefined && <Movement places={entry.movement} />}

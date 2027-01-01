@@ -158,7 +158,7 @@ The domain is not included.
 ## Change colors
 
 Edit the variables at the top of `src/app/globals.css`. Do not write color codes in components.
-The logo and the background pattern are images with their own colors.
+The logo and the pictures in `public/images/pages` are images with their own colors.
 
 ## Replace photos
 

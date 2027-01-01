@@ -3,6 +3,7 @@ import { cn } from "@/lib/utils";
 
 const buttonStyles = {
   main: "bg-primary text-white hover:bg-navy",
+  red: "bg-brand-red text-white hover:bg-brand-red-dark",
   plain: "border border-line bg-card text-primary hover:border-primary",
   danger: "border border-line bg-card text-brand-red-dark hover:border-brand-red-dark",
 };

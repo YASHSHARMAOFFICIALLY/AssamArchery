@@ -1,5 +1,6 @@
 "use client";
 
+import { FunnelX } from "lucide-react";
 import { useState } from "react";
 import { Select } from "@/components/ui/Select";
 
@@ -25,11 +26,13 @@ export function useFilters<Item>(items: Item[], filters: Filter<Item>[]) {
   const selects = filters
     .map((filter) => ({ label: filter.label, choices: listChoices(items, filter) }))
     .filter(({ choices }) => choices.length > 1);
+  const isFiltered = Object.values(chosen).some(Boolean);
+  const clear = () => setChosen({});
 
   const controls = selects.length > 0 && (
-    <div className="flex flex-wrap gap-2.5">
+    <div className="flex flex-col items-end justify-end gap-3 sm:flex-row sm:flex-wrap sm:items-center">
       {selects.map(({ label, choices }) => {
-        const all = `${label}: all`;
+        const all = `Select ${label}`;
         return (
           <Select
             key={label}
@@ -40,7 +43,17 @@ export function useFilters<Item>(items: Item[], filters: Filter<Item>[]) {
           />
         );
       })}
+      {isFiltered && (
+        <button
+          type="button"
+          aria-label="Clear filters"
+          onClick={clear}
+          className="grid h-[39px] w-[42px] place-items-center rounded-md bg-brand-red text-white hover:bg-brand-red-dark"
+        >
+          <FunnelX aria-hidden className="size-5" />
+        </button>
+      )}
     </div>
   );
-  return { visible, controls };
+  return { visible, controls, chosen };
 }

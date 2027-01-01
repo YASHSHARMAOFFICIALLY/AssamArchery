@@ -15,3 +15,9 @@ const dateFormat = new Intl.DateTimeFormat("en-IN", {
 export function formatDate(isoDate: string) {
   return dateFormat.format(new Date(isoDate));
 }
+
+/** "8 Jan 2027 - 18 Jan 2027", or one date when it lasts a single day. */
+export function formatDays(firstDay: string, lastDay = firstDay) {
+  const first = formatDate(firstDay);
+  return firstDay === lastDay ? first : `${first} - ${formatDate(lastDay)}`;
+}

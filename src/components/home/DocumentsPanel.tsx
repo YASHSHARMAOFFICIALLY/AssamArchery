@@ -1,29 +1,24 @@
 "use client";
 
-import { Download, FileText, Search } from "lucide-react";
+import { Download, Search } from "lucide-react";
 import { useState } from "react";
+import { BarContent, barPadding } from "@/components/shared/BarRow";
+import type { BarIcon } from "@/components/shared/BarRow";
+import { PillTabs } from "@/components/ui/PillTabs";
 import { documentTabs } from "@/lib/document-categories";
 import { useContent } from "@/lib/site-content";
 import type { DocumentItem } from "@/lib/types";
-import { cn, formatDate } from "@/lib/utils";
+import { cn } from "@/lib/utils";
 
-export function DocumentRow({ document }: { document: DocumentItem }) {
-  const { date, level, ageGroup, division } = document;
-  const details = [date && formatDate(date), level, ageGroup, division].filter(Boolean).join(", ");
+type DocumentRowProps = { document: DocumentItem; icon?: BarIcon; title?: string; eyebrow?: string; tag?: string };
+
+export function DocumentRow({ document, icon = "bow", title = document.title, eyebrow, tag }: DocumentRowProps) {
   return (
     <li>
-      <a
-        href={document.file}
-        target="_blank"
-        rel="noreferrer"
-        className="group flex min-h-12 items-center gap-4 rounded-card border border-l-4 border-line border-l-primary bg-card px-4 py-3 transition-shadow hover:shadow-soft"
-      >
-        <FileText aria-hidden className="size-[22px] shrink-0 text-brand-red" />
-        <span className="flex-1 font-heading text-sm/[22px] font-medium text-body group-hover:text-brand-red">
-          {document.title}
-          {details && <span className="block text-xs text-body">{details}</span>}
-        </span>
-        <Download aria-label="Open file" className="size-5 shrink-0 text-muted" />
+      <a href={document.file} target="_blank" rel="noreferrer" className={cn("bar-row group", barPadding)}>
+        <BarContent icon={icon} title={title} eyebrow={eyebrow} tag={tag}>
+          <Download aria-label="Open file" className="size-4 shrink-0 text-body" />
+        </BarContent>
       </a>
     </li>
   );
@@ -43,22 +38,12 @@ export function DocumentsPanel() {
       aria-label="Important documents"
       className="flex h-[501px] min-w-0 xl:h-0 xl:min-h-full flex-col rounded-[10px] border border-line bg-card shadow-soft"
     >
-      <div className="flex gap-2.5 overflow-x-auto border-b border-line p-2.5">
-        {documentTabs.map((name) => (
-          <button
-            key={name}
-            type="button"
-            aria-pressed={name === category}
-            onClick={() => setCategory(name)}
-            className={cn(
-              "shrink-0 rounded-[10px] px-3.5 py-2 font-heading text-sm/[24px] font-semibold transition-colors md:px-6 md:py-[13px] md:text-lg/[24px]",
-              name === category ? "bg-brand-red text-white" : "bg-card-gray text-ink hover:text-brand-red",
-            )}
-          >
-            {name}
-          </button>
-        ))}
-      </div>
+      <PillTabs
+        names={documentTabs}
+        chosen={category}
+        onChoose={setCategory}
+        className="border-b border-line"
+      />
       <div className="relative mx-4 mt-2.5">
         <Search
           aria-hidden

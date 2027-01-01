@@ -4,18 +4,25 @@ import { ChevronDown } from "lucide-react";
 import { useEffect, useState } from "react";
 import { DocumentRow } from "@/components/home/DocumentsPanel";
 import { PageBanner } from "@/components/layout/PageBanner";
-import { ComingSoon } from "@/components/shared/ComingSoon";
+import { BarContent, barPadding } from "@/components/shared/BarRow";
+import { EmptyPage } from "@/components/shared/EmptyPage";
+import { NoData } from "@/components/shared/NoData";
 import { useFilters } from "@/components/shared/use-filters";
 import type { Filter } from "@/components/shared/use-filters";
 import { Container } from "@/components/ui/Container";
+import { PillTabs } from "@/components/ui/PillTabs";
+import { usePages } from "@/components/ui/use-pages";
 import { getJson } from "@/lib/api";
 import { showSamples } from "@/lib/constants";
+import { documentLevels } from "@/lib/document-categories";
 import { groupByEvent } from "@/lib/results";
 import type { PublicResult, TournamentResults } from "@/lib/results";
 import { useContent } from "@/lib/site-content";
 import type { DocumentItem } from "@/lib/types";
-import { formatDate } from "@/lib/utils";
+import { cn, formatDays } from "@/lib/utils";
 
+const PAGE_SIZE = 9;
+const ALL = "All";
 const medals: Record<number, string> = { 1: "Gold", 2: "Silver", 3: "Bronze" };
 
 function ResultRow({ place, score, fullName, district }: PublicResult) {
@@ -55,33 +62,34 @@ function ResultTable({ title, results }: { title: string; results: PublicResult[
   );
 }
 
-type TournamentCardProps = { tournament: TournamentResults; isOpen: boolean };
+type TournamentRowProps = { tournament: TournamentResults; isOpen: boolean };
 
-function TournamentCard({ tournament, isOpen }: TournamentCardProps) {
+function TournamentRow({ tournament, isOpen }: TournamentRowProps) {
   const { name, level, venue, startDate, endDate, results } = tournament;
-  const days = startDate === endDate ? formatDate(startDate) : `${formatDate(startDate)} to ${formatDate(endDate)}`;
+  const days = formatDays(startDate, endDate);
   return (
     <li>
-      <details open={isOpen} className="group rounded-card border border-line bg-card p-5 shadow-soft">
-        <summary className="flex list-none items-center justify-between gap-4 [&::-webkit-details-marker]:hidden">
-          <span className="min-w-0">
-            <span className="block font-heading text-lg/[26px] font-semibold wrap-anywhere text-primary">{name}</span>
-            <span className="block text-sm/[22px] text-body">{[level, venue, days].join(", ")}</span>
-          </span>
-          <ChevronDown
-            aria-hidden
-            className="size-5 shrink-0 text-primary transition-transform group-open:rotate-180"
-          />
+      <details open={isOpen} className="bar-row group">
+        <summary className={cn("list-none [&::-webkit-details-marker]:hidden", barPadding)}>
+          <BarContent icon="target" title={`${name}, ${venue}, ${days}`} tag={level}>
+            <ChevronDown
+              aria-hidden
+              className="size-5 shrink-0 text-ink transition-transform group-open:rotate-180"
+            />
+          </BarContent>
         </summary>
-        {groupByEvent(results).map(([title, items]) => (
-          <ResultTable key={title} title={title} results={items} />
-        ))}
+        <div className="px-[15px] pb-5 md:pl-[52px]">
+          {groupByEvent(results).map(([title, items]) => (
+            <ResultTable key={title} title={title} results={items} />
+          ))}
+        </div>
       </details>
     </li>
   );
 }
 
 type Result = {
+  id: string;
   date?: string;
   level?: string;
   tournament?: TournamentResults;
@@ -90,23 +98,33 @@ type Result = {
 
 const filters: Filter<Result>[] = [
   { label: "Year", read: ({ date }) => date?.slice(0, 4), isNewestFirst: true },
-  { label: "Level", read: ({ level }) => level },
   { label: "Age group", read: ({ document }) => document?.ageGroup },
   { label: "Division", read: ({ document }) => document?.division },
 ];
+
+/** Tournaments and uploaded results can use levels of their own, such as "Selection trial". */
+function listLevels(results: Result[]) {
+  const used = results.flatMap(({ level }) => level ?? []);
+  return [ALL, ...new Set([...documentLevels, ...used])];
+}
 
 /** Results entered for tournaments, then result documents that were uploaded. */
 export function ResultsPage({ title }: { title: string }) {
   const [allTournaments, setTournaments] = useState<TournamentResults[]>([]);
   const [hasFailed, setHasFailed] = useState(false);
+  const [level, setLevel] = useState(ALL);
   const allDocuments = useContent().documents.filter(({ category }) => category === title);
   const results: Result[] = [
-    ...allTournaments.map((tournament) => ({ date: tournament.startDate, level: tournament.level, tournament })),
-    ...allDocuments.map((document) => ({ date: document.date, level: document.level, document })),
+    ...allTournaments.map((tournament) => {
+      return { id: tournament.id, date: tournament.startDate, level: tournament.level, tournament };
+    }),
+    ...allDocuments.map((document) => {
+      return { id: document.file, date: document.date, level: document.level, document };
+    }),
   ];
   const { visible, controls } = useFilters(results, filters);
-  const tournaments = visible.flatMap(({ tournament }) => tournament ?? []);
-  const documents = visible.flatMap(({ document }) => document ?? []);
+  const ofLevel = visible.filter((result) => level === ALL || result.level === level);
+  const { shown, pager } = usePages(ofLevel, PAGE_SIZE);
 
   useEffect(() => {
     if (showSamples) return;
@@ -116,29 +134,29 @@ export function ResultsPage({ title }: { title: string }) {
     });
   }, []);
 
-  if (results.length === 0) return <ComingSoon title={title} hasListFailed={hasFailed} />;
+  if (hasFailed && results.length === 0) return <EmptyPage title={title} hasListFailed />;
   return (
     <>
       <PageBanner title={title} />
-      <Container className="py-12">
-        <div className="mx-auto max-w-4xl space-y-8">
-          {controls}
-          {visible.length === 0 && <p className="py-8 text-center text-sm text-body">No results match.</p>}
-          {tournaments.length > 0 && (
-            <ul className="space-y-4">
-              {tournaments.map((tournament, index) => (
-                <TournamentCard key={tournament.id} tournament={tournament} isOpen={index === 0} />
-              ))}
-            </ul>
-          )}
-          {documents.length > 0 && (
-            <ul className="space-y-3">
-              {documents.map((document) => (
-                <DocumentRow key={document.file} document={document} />
-              ))}
-            </ul>
-          )}
-        </div>
+      <Container className="py-[30px]">
+        {controls && <div className="mb-4">{controls}</div>}
+        <PillTabs
+          names={listLevels(results)}
+          chosen={level}
+          onChoose={setLevel}
+          className="mb-2.5 rounded-t-[10px] border border-line shadow-article"
+        />
+        {ofLevel.length === 0 && <NoData />}
+        <ul className="space-y-3 pt-2.5">
+          {shown.map(({ id, tournament, document }) => {
+            if (tournament) {
+              const isNewest = tournament.id === allTournaments[0]?.id;
+              return <TournamentRow key={id} tournament={tournament} isOpen={isNewest} />;
+            }
+            return document && <DocumentRow key={id} document={document} icon="target" tag={document.level} />;
+          })}
+        </ul>
+        {pager}
       </Container>
     </>
   );

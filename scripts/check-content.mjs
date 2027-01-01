@@ -126,7 +126,7 @@ const galleryImage = visitor.getByAltText(nameOf("photo"));
 await galleryImage.waitFor();
 await galleryImage.scrollIntoViewIfNeeded();
 check("the gallery photo loads", await galleryImage.evaluate((image) => image.decode().then(() => image.naturalWidth > 0)));
-await visitor.getByRole("button", { name: "Videos", exact: true }).click();
+await visitor.getByRole("button", { name: "Video Gallery" }).click();
 check("the video gallery lists the video", await visitor.getByRole("link", { name: nameOf("video") }).isVisible());
 
 await visitor.goto(`${BASE}/achievements`);

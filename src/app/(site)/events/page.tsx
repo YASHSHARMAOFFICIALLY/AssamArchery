@@ -12,7 +12,7 @@ export default function Page() {
   return (
     <>
       <PageBanner title="Events" />
-      <UpcomingEvents showMore={false} fallback={<EmptyMessage>No events announced yet.</EmptyMessage>} />
+      <UpcomingEvents showMore={false} fallback={<EmptyMessage />} />
     </>
   );
 }

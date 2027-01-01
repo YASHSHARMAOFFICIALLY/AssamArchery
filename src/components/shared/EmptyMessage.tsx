@@ -1,20 +1,24 @@
 "use client";
 
+import { NoData } from "@/components/shared/NoData";
 import { Container } from "@/components/ui/Container";
 import { useContent } from "@/lib/site-content";
 import { cn } from "@/lib/utils";
 
-export function EmptyMessage({ children }: { children: string }) {
+type EmptyMessageProps = {
+  children?: string;
+  /** The page's own list could not be loaded. */
+  hasListFailed?: boolean;
+};
+
+export function EmptyMessage({ children, hasListFailed }: EmptyMessageProps) {
   const { isLoaded, hasFailed } = useContent();
-  const loadedText = hasFailed ? "Could not load this page. Please check your internet and refresh." : children;
+  const hasProblem = hasFailed || hasListFailed;
+  const loadedText = hasProblem ? "Could not load this page. Please check your internet and refresh." : children;
   return (
     // Tall while loading, so the footer does not jump when the content arrives.
-    <div className={cn("section-pattern py-24", !isLoaded && "min-h-svh")}>
-      <Container>
-        <p className="mx-auto w-fit rounded-card border border-line bg-card px-8 py-6 text-center text-body shadow-soft">
-          {isLoaded ? loadedText : "Loading..."}
-        </p>
-      </Container>
-    </div>
+    <Container className={cn("py-[30px]", !isLoaded && "min-h-svh")}>
+      <NoData>{isLoaded ? loadedText : "Loading..."}</NoData>
+    </Container>
   );
 }

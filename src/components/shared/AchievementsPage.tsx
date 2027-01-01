@@ -9,7 +9,7 @@ import { useContent } from "@/lib/site-content";
 export function AchievementsPage() {
   const { awards, medals, awardees } = useContent();
   if (awards.length + medals.length + awardees.length === 0) {
-    return <EmptyMessage>No achievements published yet.</EmptyMessage>;
+    return <EmptyMessage />;
   }
   return (
     <div className="pb-12">

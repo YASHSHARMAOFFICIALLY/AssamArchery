@@ -12,7 +12,7 @@ export default function NotFound() {
   return (
     <SiteLayout>
       <PageBanner title="Page not found" />
-      <Container className="py-12 text-center">
+      <Container className="py-[30px] text-center">
         <p className="text-body">This page does not exist, or it was moved.</p>
         <p className="mt-4 flex flex-wrap justify-center gap-x-8">
           <Link href="/" className={linkStyle}>

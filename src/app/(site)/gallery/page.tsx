@@ -10,7 +10,7 @@ export const metadata: Metadata = {
 export default function Page() {
   return (
     <>
-      <PageBanner title="Gallery" />
+      <PageBanner title="OUR GALLERY" />
       <GalleryPage />
     </>
   );

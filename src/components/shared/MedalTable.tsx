@@ -8,7 +8,8 @@ import type { Medals } from "@/lib/types";
 import { formatDate } from "@/lib/utils";
 
 const metals = ["gold", "silver", "bronze"] as const;
-const numberCell = "px-1 py-3 text-center tabular-nums";
+const numberCell = "border border-line px-1 py-2.5 text-center tabular-nums";
+const textCell = "border border-line px-2 py-2.5 md:px-4 text-left";
 
 const filters: Filter<Medals>[] = [
   { label: "Year", read: ({ date }) => date.slice(0, 4), isNewestFirst: true },
@@ -27,9 +28,9 @@ function sumMedals(medals: Medals[]) {
 function MedalRow({ medals }: { medals: Medals }) {
   const { event, date, location, winners } = medals;
   return (
-    <tr className="border-b border-line">
-      <th scope="row" className="p-3 text-left font-normal">
-        <span className="block font-medium wrap-anywhere text-ink">{event}</span>
+    <tr>
+      <th scope="row" className={`${textCell} font-normal`}>
+        <span className="block wrap-anywhere text-ink">{event}</span>
         {[location, formatDate(date)].filter(Boolean).join(", ")}
         {winners && (
           <details className="mt-1">
@@ -50,21 +51,21 @@ function MedalRow({ medals }: { medals: Medals }) {
 
 /** Medals won at each competition, with a total. */
 export function MedalTable() {
-  const { visible, controls } = useFilters(useContent().medals, filters);
+  const { visible, controls, chosen } = useFilters(useContent().medals, filters);
   if (visible.length === 0) return null;
   const sum = sumMedals(visible);
   return (
-    <Container className="pt-12">
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <h2 className="font-heading text-xl/[28px] font-bold text-primary">Medals won</h2>
-        {controls}
-      </div>
+    <Container className="pt-[30px]">
+      {controls && <div className="mb-5">{controls}</div>}
+      <h2 className="mb-5 rounded-lg bg-unit-head px-4 py-3 text-center font-heading text-[15px]/[23px] font-semibold text-white">
+        Medals won{chosen.Year && ` (${chosen.Year})`}
+      </h2>
       <table className="w-full table-fixed text-sm/[20px] text-body">
-        <thead className="bg-card-gray text-primary">
+        <thead className="bg-card-gray text-ink">
           <tr>
-            <th scope="col" className="p-3 text-left font-semibold">Competition</th>
+            <th scope="col" className={`${textCell} font-semibold`}>Event Name</th>
             {["Gold", "Silver", "Bronze", "Total"].map((name) => (
-              <th key={name} scope="col" className="w-14 px-1 py-3 font-semibold md:w-22">
+              <th key={name} scope="col" className="w-14 border border-line px-1 py-2.5 font-semibold md:w-[130px]">
                 {name}
               </th>
             ))}
@@ -77,7 +78,7 @@ export function MedalTable() {
         </tbody>
         <tfoot className="border-t-2 border-line font-semibold text-ink">
           <tr>
-            <th scope="row" className="p-3 text-left">Total</th>
+            <th scope="row" className={textCell}>Total</th>
             {metals.map((metal) => (
               <td key={metal} className={numberCell}>
                 {sum[metal]}

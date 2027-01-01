@@ -13,10 +13,10 @@ import { site } from "@/data/site";
 import type { NavItem } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
-const linkStyle = "font-heading text-base/[22px] font-semibold transition-colors hover:text-brand-red";
+const linkStyle = "font-heading text-sm/[20px] font-semibold transition-colors hover:text-brand-red min-[1600px]:text-base/[20px]";
 
 function linkColor(isActive: boolean) {
-  return isActive ? "text-brand-red" : "text-primary/80";
+  return isActive ? "text-brand-red" : "text-primary/76";
 }
 
 function isItemActive(item: NavItem, pathname: string) {
@@ -47,7 +47,7 @@ function DesktopDropdown({ item, pathname }: { item: NavItem; pathname: string }
         type="button"
         aria-expanded={isOpen}
         onClick={() => setIsOpen(true)}
-        className={cn("flex items-center gap-1 py-3", linkStyle, linkColor(isItemActive(item, pathname)))}
+        className={cn("flex items-center gap-[5px] py-[18px]", linkStyle, linkColor(isItemActive(item, pathname)))}
       >
         {item.label}
         <Caret
@@ -83,7 +83,7 @@ function DesktopDropdown({ item, pathname }: { item: NavItem; pathname: string }
 function DesktopNav({ pathname }: { pathname: string }) {
   return (
     <nav aria-label="Main" className="hidden justify-center nav:flex">
-      <ul className="flex items-center gap-3 min-[1500px]:gap-5">
+      <ul className="flex items-center gap-5">
         {mainNav.map((item) => {
           if (!item.href) {
             return <DesktopDropdown key={item.label} item={item} pathname={pathname} />;
@@ -93,7 +93,7 @@ function DesktopNav({ pathname }: { pathname: string }) {
               <Link
                 href={item.href}
                 aria-current={item.href === pathname ? "page" : undefined}
-                className={cn("block py-3", linkStyle, linkColor(item.href === pathname))}
+                className={cn("block py-[18px]", linkStyle, linkColor(item.href === pathname))}
               >
                 {item.label}
               </Link>
@@ -177,15 +177,15 @@ export function Navbar() {
       <Link
         href="/"
         aria-label={`${site.name} home`}
-        className="absolute top-1.5 left-(--container-inset) z-20 rounded-full border-white bg-card nav:-top-10 nav:border-[5px]"
+        className="absolute top-1.5 left-(--container-inset) z-20 rounded-full border-white bg-card nav:-top-[41px] nav:left-[5%] nav:border-[5px]"
       >
         <Image src={site.logo} alt="" width={80} height={80} className="size-12 nav:size-20" loading="eager" />
       </Link>
       <div
         className={cn(
-          "flex h-[60px] items-center justify-end px-(--container-inset) nav:h-[58px] nav:justify-center",
+          "flex h-[60px] items-center justify-end px-(--container-inset) nav:h-[56px] nav:justify-center",
           // On small laptops the middle of the page is too close to the logo.
-          "nav:max-[1360px]:pl-[calc(var(--container-inset)+100px)]",
+          "nav:max-[1279px]:pl-[225px]",
         )}
       >
         <DesktopNav pathname={pathname} />

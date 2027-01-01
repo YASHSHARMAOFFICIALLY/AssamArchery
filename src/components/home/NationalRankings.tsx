@@ -35,9 +35,9 @@ export function NationalRankings({ fallback = null }: { fallback?: ReactNode }) 
               Assam Rankings
             </h2>
             <div className="flex flex-wrap gap-2.5">
-              <Select label="Category" value={season} options={seasons} onChange={setSeason} />
-              <Select label="Division" value={division} options={divisions} onChange={setDivision} />
-              <Select label="Gender" value={gender} options={genders} onChange={setGender} />
+              <Select tone="gray" label="Category" value={season} options={seasons} onChange={setSeason} />
+              <Select tone="gray" label="Division" value={division} options={divisions} onChange={setDivision} />
+              <Select tone="gray" label="Gender" value={gender} options={genders} onChange={setGender} />
             </div>
           </div>
           {visible.length > 0 ? (

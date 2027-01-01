@@ -12,7 +12,7 @@ export default function Page() {
   return (
     <>
       <PageBanner title="Rankings" />
-      <NationalRankings fallback={<EmptyMessage>No rankings published yet.</EmptyMessage>} />
+      <NationalRankings fallback={<EmptyMessage />} />
     </>
   );
 }

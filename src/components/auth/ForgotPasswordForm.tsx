@@ -28,13 +28,14 @@ export function ForgotPasswordForm() {
         name="email"
         type="email"
         label="Email of your account"
+        placeholder="Enter Email"
         autoComplete="email"
         autoCapitalize="none"
         spellCheck={false}
         required
       />
       <Message {...message} />
-      <ActionButton type="submit" disabled={isSending} className="w-full">
+      <ActionButton look="red" type="submit" disabled={isSending} className="w-full">
         {isSending ? "Sending..." : "Send me a link"}
       </ActionButton>
     </form>

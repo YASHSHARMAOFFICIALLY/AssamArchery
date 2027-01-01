@@ -18,7 +18,7 @@ asks for the first photo of the slideshow (`page.tsx`). Both would otherwise wai
 | `/office-bearers`, `/executive-committee` | `committee.ts` |
 | `/news`, `/events`, `/calendar`, `/gallery`, `/achievements`, `/rankings`, `/documents` | published content |
 | `/article?id=...` | the full text of one published news item, event or achievement |
-| `/[slug]` | pages listed in `publishedPages`; "Coming soon" until something is published; other addresses return 404 |
+| `/[slug]` | pages listed in `publishedPages`; "No Data Found" until something is published; other addresses return 404 |
 | `/registered-archers`, `/coaches`, `/technical-officials` | `/api/public-members`, a file in R2 rewritten after each approval. People under 18 are left out |
 | `/login` | static page; the worker only moves `http` visitors to `https`. The form calls `/api/login` |
 | `/forgot-password` | static page; the form calls `/api/forgot-password`, which emails a link |
