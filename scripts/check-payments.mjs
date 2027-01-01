@@ -129,9 +129,16 @@ for (let attempt = 0; attempt < 120; attempt++) {
   await new Promise((resolve) => setTimeout(resolve, 500));
 }
 
+/** Also removes what an earlier run left behind when it stopped halfway. Its open refunds would disturb this run. */
+async function removeTestPayers() {
+  await sql`delete from payments where order_id ~ '^order_[0-9]{13}_' or member_id ~ '^P-.*-[0-9]{13}$'`;
+  await sql`delete from users where email ~ '^pay-.*-[0-9]{13}@example[.]test$'`;
+}
+
 await sql`delete from attempts`;
 await sql`delete from problems`;
 await sql`delete from nightly_runs`;
+await removeTestPayers();
 const passwordHash = await hashPassword(PASSWORD);
 const people = [];
 
@@ -861,8 +868,8 @@ check("and the office is told once", alerts.length === 1 && alerts[0].count === 
 const [kept] = await sql`select user_role_id, status from payments where member_id = ${cai.memberId}`;
 check("a payment stays after the member is deleted", kept?.status === "paid" && kept.user_role_id === null, kept);
 
-await sql`delete from payments where order_id like ${`order_${run}_%`} or member_id like ${`P-%-${run}`}`;
 await sql`delete from users where id = any(${people}::uuid[])`;
+await removeTestPayers();
 finish();
 stopServer();
 process.exit();
