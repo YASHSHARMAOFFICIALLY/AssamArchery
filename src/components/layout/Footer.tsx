@@ -24,7 +24,7 @@ type SocialName = keyof typeof socialIcons;
 function FooterLinks({ title, links }: { title: string; links: NavLink[] }) {
   return (
     <nav aria-label={`Footer: ${title}`}>
-      <h2 className="mb-3 text-base/[21px] font-semibold text-white">{title}</h2>
+      <h2 className="mb-[15px] text-base/[21px] font-semibold text-white">{title}</h2>
       <ul>
         {links.map((link) => (
           <li key={link.href}>
@@ -43,7 +43,7 @@ function SocialLinks() {
   const names = Object.keys(socialIcons) as SocialName[];
   const visible = names.filter((name) => contact[name]);
   return (
-    <ul className="flex">
+    <ul className="flex gap-[15px]">
       {visible.map((name) => (
         <li key={name}>
           <a
@@ -51,7 +51,7 @@ function SocialLinks() {
             target="_blank"
             rel="noreferrer"
             aria-label={name}
-            className="grid size-10 place-items-center text-white transition-colors hover:text-title"
+            className="grid size-[42px] place-items-center rounded-full border border-white/90 text-white transition-colors hover:text-title"
           >
             <svg aria-hidden viewBox="0 0 24 24" fill="currentColor" fillRule="evenodd" className="size-5">
               <path d={socialIcons[name]} />
@@ -65,18 +65,19 @@ function SocialLinks() {
 
 export function Footer() {
   const { address, email, phone } = useContent().contact;
+  const [mailbox, host] = email.split("@");
   return (
     <footer className="on-dark bg-navy pt-[35px] pb-[25px] text-sm/[22px] text-white/80">
       <Container>
-        <div className="grid gap-8 md:grid-cols-2 xl:grid-cols-[1.5fr_1fr_1fr_1fr] xl:gap-10">
-          <div className="grid content-start justify-items-start gap-5">
+        <div className="grid gap-8 md:grid-cols-2 xl:grid-cols-[401fr_254fr_254fr_254fr] xl:gap-4">
+          <div className="grid content-start justify-items-start gap-[15px] xl:pr-6">
             <Image src={site.logo} alt="" width={100} height={100} className="rounded-full bg-white" />
             <p>{site.about}</p>
           </div>
           <FooterLinks title="Quick Links" links={footerLinks} />
           <FooterLinks title="Media & Press" links={mediaLinks} />
           <address className="not-italic">
-            <h2 className="mb-3 text-base/[21px] font-semibold text-white">Contact Info</h2>
+            <h2 className="mb-[15px] text-base/[21px] font-semibold text-white">Contact Info</h2>
             <p className="flex gap-2.5 py-[5px]">
               <MapPin aria-hidden className="mt-0.5 size-4 shrink-0" />
               {address}
@@ -86,7 +87,12 @@ export function Footer() {
               className="flex w-fit gap-2.5 py-[5px] wrap-anywhere transition-colors hover:text-white"
             >
               <Mail aria-hidden className="mt-0.5 size-4 shrink-0" />
-              {email}
+              {/* A long address breaks before the "@", not inside a word. */}
+              <span>
+                {mailbox}
+                <wbr />
+                {host && `@${host}`}
+              </span>
             </a>
             {phone && (
               <a href={`tel:+91${phone}`} className="flex w-fit gap-2.5 py-[5px] transition-colors hover:text-white">
@@ -96,7 +102,7 @@ export function Footer() {
             )}
           </address>
         </div>
-        <div className="mt-6 flex flex-wrap items-center justify-between gap-2 border-t border-white/25 pt-3 text-white">
+        <div className="mt-6 flex flex-wrap items-center justify-between gap-2 border-t border-white/25 pt-[15px] text-white">
           <p>Copyright © {site.copyrightYear} - All Rights Reserved.</p>
           <ul className="flex flex-wrap gap-x-6">
             {legalLinks.map(({ label, href }) => (

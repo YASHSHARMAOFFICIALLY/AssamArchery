@@ -29,6 +29,14 @@
   --partner-strip: #f8fafc;
   --line: #dedede;
   --role-card: #f1f0f0;
+  --unit-head: #00004d; /* title bars of district cards and medal tables */
+  --lavender: #edf0ff; /* small labels on member cards */
+  --cloud: #f9fafe; /* behind news and articles */
+  --target-blue: #0093cf; /* glow at the end of a bar */
+  --calendar-ink: #041e42; /* calendar titles and icons */
+  --badge-yellow: #ffea00;
+  --strip: #e6ecf1; /* organiser line of a calendar card */
+  --upcoming: #0069d9; /* "Upcoming Event" label, darker than the India site for white text */
 
   /* Forms */
   --field-line: #cbd5e1;
@@ -55,7 +63,7 @@
   --card-escort: #c84800;
 
   /* Sizes */
-  --container-inset: 16px;
+  --container-inset: 15px;
   --section-y: 40px;
   --card-radius: 12px;
   --button-radius: 7px;
@@ -71,21 +79,34 @@
     0 0 60px color-mix(in srgb, var(--brand-red) 10%, transparent);
 }
 
+/* The side space at each width is the same as on indianarchery.org. */
 @media (min-width: 768px) {
   :root {
-    --container-inset: 40px;
+    --container-inset: 30px;
   }
 }
 
-@media (min-width: 1200px) {
+@media (min-width: 1280px) {
   :root {
-    --container-inset: 60px;
+    --container-inset: 35px;
+  }
+}
+
+@media (min-width: 1366px) {
+  :root {
+    --container-inset: 78px;
   }
 }
 
 @media (min-width: 1440px) {
   :root {
-    --container-inset: 100px;
+    --container-inset: 115px;
+  }
+}
+
+@media (min-width: 1600px) {
+  :root {
+    --container-inset: 95px;
   }
 }
 
@@ -95,7 +116,7 @@
   --breakpoint-md: 768px;
   --breakpoint-lg: 992px;
   --breakpoint-xl: 1200px;
-  --breakpoint-nav: 1240px; /* the full menu fits beside the logo from here */
+  --breakpoint-nav: 1200px; /* the full menu fits beside the logo from here */
 }
 
 @theme inline {
@@ -105,6 +126,13 @@
   --color-brand-red-dark: var(--brand-red-dark);
   --color-orange: var(--orange);
   --color-role-card: var(--role-card);
+  --color-unit-head: var(--unit-head);
+  --color-lavender: var(--lavender);
+  --color-cloud: var(--cloud);
+  --color-calendar-ink: var(--calendar-ink);
+  --color-badge-yellow: var(--badge-yellow);
+  --color-strip: var(--strip);
+  --color-upcoming: var(--upcoming);
   --color-field-line: var(--field-line);
   --color-field-label: var(--field-label);
   --color-upload: var(--upload);
@@ -137,6 +165,9 @@
   --shadow-role: var(--role-shadow);
   --shadow-role-hover: var(--role-shadow-hover);
   --shadow-form: var(--form-shadow);
+  --shadow-gallery: 0 4px 14px rgb(0 0 0 / 0.06);
+  --shadow-member: 0 10px 34px rgb(113 106 147 / 0.19);
+  --shadow-article: 0 10px 30px rgb(0 0 0 / 0.05);
   --shadow-soft: var(--shadow-pill);
   --shadow-menu: var(--shadow-dropdown);
   --shadow-glow: var(--shadow-red);
@@ -197,8 +228,84 @@ textarea {
 }
 
 @utility section-pattern {
-  background-image: url("/images/pattern.svg");
-  background-size: 480px;
+  background-image: url("/images/pages/section-pattern.webp");
+  background-position: center;
+  background-size: cover;
+}
+
+/* A white card with a target and an arrow at its right edge. */
+@utility target-card {
+  border: 1px solid #eaeaea;
+  border-radius: 12px;
+  background: var(--card) url("/images/pages/card-target.webp") right center / auto 100% no-repeat;
+  box-shadow: 0 4px 15px rgb(0 0 0 / 0.05);
+}
+
+/* The side panel of the technical officials, with an archer at the bottom. */
+@utility filter-archer {
+  background:
+    linear-gradient(#f0f7fd, #f0f7fd, rgb(240 247 253 / 0) 80%) center top / 100% 100% no-repeat,
+    url("/images/pages/filter-archer.webp") left bottom / 100% auto no-repeat;
+  box-shadow: 0 4px 15px rgb(0 0 0 / 0.05);
+}
+
+/* The next event in the calendar, beside a target. */
+@utility calendar-target {
+  background:
+    linear-gradient(90deg, var(--calendar-ink) 30%, transparent),
+    var(--calendar-ink) url("/images/pages/calendar-target.webp") center / 100% 100%;
+}
+
+/* One line of a list, with a thick blue left edge and a soft glow at the right end. */
+@utility bar-row {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid rgb(0 0 0 / 0.243);
+  border-left: 4px solid var(--primary);
+  border-radius: 12px;
+  background: var(--card);
+
+  &::after {
+    content: "";
+    position: absolute;
+    top: 50%;
+    right: 0;
+    width: 40px;
+    height: 40px;
+    border-radius: 50%;
+    background: linear-gradient(135deg, var(--target-blue), var(--brand-red));
+    filter: blur(20px);
+    opacity: 0.2;
+    pointer-events: none;
+    transform: translateY(-50%) scale(1.5);
+  }
+}
+
+/* Two thin lines at the top left and a short one at the bottom right. */
+@utility corner-lines {
+  position: relative;
+
+  &::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 50%;
+    height: 50%;
+    border-top: 2px solid var(--primary);
+    border-left: 2px solid var(--primary);
+    pointer-events: none;
+  }
+
+  &::after {
+    content: "";
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    width: 40px;
+    height: 3px;
+    background: var(--primary);
+  }
 }
 
 /* A strip whose content is rendered twice and loops forever. */

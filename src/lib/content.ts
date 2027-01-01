@@ -1,4 +1,4 @@
-import { documentPages, documentTabs } from "./document-categories.ts";
+import { documentLevels, documentPages, documentTabs } from "./document-categories.ts";
 import type { Field } from "./registration.ts";
 import { districts } from "./registration.ts";
 
@@ -15,10 +15,6 @@ const NO_MINORS = "Do not name anyone under 18: everyone can read this.";
 const title: Field = { name: "title", label: "Title", kind: "text" };
 const date: Field = { name: "date", label: "Date", kind: "anyDate" };
 
-const documentLevels = [
-  "International", "National Championship", "National Games", "Ranking tournament", "State", "District",
-  "Selection trial",
-] as const;
 const ageGroups = ["Senior", "Junior", "Sub-Junior", "Mini", "Kids", "Masters"] as const;
 const rankingDivisions = [
   "Recurve", "Compound", "Indian Round", "Para Recurve", "Para Compound", "Para Indian Round",

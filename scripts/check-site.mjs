@@ -101,6 +101,13 @@ async function checkRoute(browser, route, width) {
   });
   check(`${label}: images load`, brokenImages.length === 0, brokenImages.join());
 
+  // Content that fades in once stayed invisible on some pages, because its animation never ran.
+  const fadedOut = await page.$$eval("main h2, main table", (parts) => {
+    const isFadedOut = (part) => part.checkVisibility() && !part.checkVisibility({ opacityProperty: true });
+    return parts.filter(isFadedOut).map((part) => part.innerText.slice(0, 40));
+  });
+  check(`${label}: nothing stays faded out`, fadedOut.length === 0, fadedOut.join(" | "));
+
   const html = await page.content();
   const text = html.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/g, "");
   const phone = text.match(PHONE_NUMBER);

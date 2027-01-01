@@ -1,19 +1,41 @@
 "use client";
 
 import { Folder, Play } from "lucide-react";
+import type { LucideIcon } from "lucide-react";
 import Image from "next/image";
 import { useState } from "react";
 import { EmptyMessage } from "@/components/shared/EmptyMessage";
+import { NoData } from "@/components/shared/NoData";
 import { Container } from "@/components/ui/Container";
 import { useContent } from "@/lib/site-content";
 import type { GalleryImage, Video } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 const OTHER_PHOTOS = "Other photos";
-const grid = "grid grid-cols-2 gap-3 md:gap-5 lg:grid-cols-4";
-const tile = "group relative block aspect-4/3 w-full overflow-hidden rounded-2xl bg-navy text-left shadow-soft";
+const grid = "grid gap-2.5 sm:grid-cols-2 xl:grid-cols-4";
+const tile = [
+  "group flex h-full w-full flex-col overflow-hidden rounded-xl border border-line bg-card text-left shadow-gallery",
+  "transition duration-300 hover:-translate-y-1 hover:shadow-box",
+].join(" ");
 const picture = "object-cover transition-transform duration-500 group-hover:scale-105";
-const strip = "absolute inset-x-0 bottom-0 flex items-start gap-2 bg-navy/90 px-3 py-2.5 font-heading text-sm/[20px] font-semibold text-white";
+
+type TileContentProps = { image?: string; alt?: string; caption?: string; Icon?: LucideIcon };
+
+function TileContent({ image, alt = "", caption, Icon }: TileContentProps) {
+  return (
+    <>
+      <span className="relative block h-[201px] w-full overflow-hidden bg-navy">
+        {image && <Image src={image} alt={alt} fill className={picture} />}
+      </span>
+      {caption && Icon && (
+        <span className="flex w-full flex-1 items-start gap-2 bg-primary px-3 py-2.5 font-heading text-[13px]/[18px] font-semibold text-white uppercase">
+          <Icon aria-hidden className="mt-px size-4 shrink-0 fill-current" />
+          <span className="min-w-0 wrap-anywhere">{caption}</span>
+        </span>
+      )}
+    </>
+  );
+}
 
 /** Photos by album, in the order in which the newest photo of each was published. */
 function groupByAlbum(photos: GalleryImage[]) {
@@ -31,7 +53,7 @@ function PhotoGrid({ photos }: { photos: GalleryImage[] }) {
       {photos.map(({ image, alt }) => (
         <li key={image}>
           <a href={image} target="_blank" rel="noreferrer" className={tile}>
-            <Image src={image} alt={alt} fill className={picture} />
+            <TileContent image={image} alt={alt} />
           </a>
         </li>
       ))}
@@ -68,13 +90,7 @@ function Photos({ photos }: { photos: GalleryImage[] }) {
       {[...albums].map(([name, items]) => (
         <li key={name}>
           <button type="button" onClick={() => setOpenAlbum(name)} className={tile}>
-            <Image src={items[0].image} alt="" fill className={picture} />
-            <span className={strip}>
-              <Folder aria-hidden className="mt-0.5 size-4 shrink-0" />
-              <span className="min-w-0 wrap-anywhere">
-                {name} ({items.length})
-              </span>
-            </span>
+            <TileContent image={items[0].image} caption={`${name} (${items.length})`} Icon={Folder} />
           </button>
         </li>
       ))}
@@ -87,12 +103,8 @@ function Videos({ videos }: { videos: Video[] }) {
     <ul className={grid}>
       {videos.map(({ id, title, href, image }) => (
         <li key={id}>
-          <a href={href} target="_blank" rel="noreferrer" className={cn(tile, "on-dark")}>
-            {image && <Image src={image} alt="" fill className={picture} />}
-            <span className={strip}>
-              <Play aria-hidden className="mt-0.5 size-4 shrink-0" />
-              <span className="min-w-0 wrap-anywhere">{title}</span>
-            </span>
+          <a href={href} target="_blank" rel="noreferrer" className={tile}>
+            <TileContent image={image} caption={title} Icon={Play} />
           </a>
         </li>
       ))}
@@ -101,20 +113,19 @@ function Videos({ videos }: { videos: Video[] }) {
 }
 
 const tabs = ["Photos", "Videos"] as const;
+const tabLabels = { Photos: "Photo Gallery", Videos: "Video Gallery" };
 
 export function GalleryPage() {
-  const { photos, videos } = useContent();
-  const [chosenTab, setTab] = useState<(typeof tabs)[number]>("Photos");
-  if (photos.length + videos.length === 0) return <EmptyMessage>No photos published yet.</EmptyMessage>;
+  const { photos, videos, isLoaded, hasFailed } = useContent();
+  const [tab, setTab] = useState<(typeof tabs)[number]>("Photos");
+  const isEmpty = tab === "Photos" ? photos.length === 0 : videos.length === 0;
+  if (!isLoaded || hasFailed) return <EmptyMessage />;
 
-  const hasBoth = photos.length > 0 && videos.length > 0;
-  const onlyTab = photos.length > 0 ? "Photos" : "Videos";
-  const tab = hasBoth ? chosenTab : onlyTab;
   return (
-    <div className="section-pattern py-12">
-      <Container>
-        {hasBoth && (
-          <div className="mb-6 flex gap-3">
+    <div className="py-[30px]">
+      <div className="section-pattern">
+        <Container>
+          <div className="mb-[30px] flex flex-wrap gap-5">
             {tabs.map((name) => (
               <button
                 key={name}
@@ -122,17 +133,21 @@ export function GalleryPage() {
                 aria-pressed={name === tab}
                 onClick={() => setTab(name)}
                 className={cn(
-                  "min-h-11 rounded-button px-6 font-heading text-sm font-semibold transition-colors",
-                  name === tab ? "bg-brand-red text-white" : "border border-line bg-card text-primary",
+                  "min-h-[37px] rounded-lg border px-5 font-heading text-[13px]/[17px] font-semibold uppercase transition-colors",
+                  name === tab
+                    ? "border-brand-red bg-brand-red text-white shadow-glow"
+                    : "border-ink/10 bg-card text-primary",
                 )}
               >
-                {name}
+                {tabLabels[name]}
               </button>
             ))}
           </div>
-        )}
-        {tab === "Photos" ? <Photos photos={photos} /> : <Videos videos={videos} />}
-      </Container>
+          {isEmpty && <NoData />}
+          {!isEmpty && tab === "Photos" && <Photos photos={photos} />}
+          {!isEmpty && tab === "Videos" && <Videos videos={videos} />}
+        </Container>
+      </div>
     </div>
   );
 }

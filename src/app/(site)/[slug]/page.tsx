@@ -23,7 +23,7 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   return { title, description: `${title} of the ${site.name}.` };
 }
 
-// Each page says "Coming soon" until the association publishes something for it.
+// Each page says "No Data Found" until the association publishes something for it.
 export default async function Page({ params }: PageProps) {
   const { slug } = await params;
   const title = publishedPages[slug];
@@ -33,7 +33,9 @@ export default async function Page({ params }: PageProps) {
   if (slug === "coaches") return <PublicMembersPage title={title} role="coach" />;
   if (slug === "technical-officials") return <PublicMembersPage title={title} role="technical_official" />;
   if (slug === "results") return <ResultsPage title={title} />;
-  if (slug === "committees" || slug === "office-staff") return <TeamPage title={title} />;
+  if (slug === "committees") return <TeamPage title="Committees" />;
+  if (slug === "office-staff") return <TeamPage title="Office Staff" />;
   if (slug === "government-compliance") return <DocumentsPage title={title} links={complianceLinks} />;
+  if (slug === "rules") return <DocumentsPage title={title} heading="Rules & Guidelines" />;
   return <DocumentsPage title={title} />;
 }

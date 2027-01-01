@@ -12,7 +12,7 @@ export default function Page() {
   return (
     <>
       <PageBanner title="Documents" />
-      <Container className="py-12">
+      <Container className="py-[30px]">
         <DocumentsPanel />
       </Container>
     </>

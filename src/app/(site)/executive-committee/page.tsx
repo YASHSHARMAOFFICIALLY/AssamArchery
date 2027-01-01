@@ -12,7 +12,7 @@ export default function Page() {
   return (
     <>
       <PageBanner title="Executive Committee" />
-      <CommitteeList fallback={executiveMembers} isExecutive />
+      <CommitteeList title="Executive Committee" fallback={executiveMembers} isExecutive />
     </>
   );
 }

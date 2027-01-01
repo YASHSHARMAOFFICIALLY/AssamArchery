@@ -1,8 +1,7 @@
 import type { Metadata } from "next";
-import { PageBanner } from "@/components/layout/PageBanner";
-import { ButtonLink } from "@/components/ui/Button";
-import { Container } from "@/components/ui/Container";
+import Link from "next/link";
 import { OfficeAddress, OfficeEmail } from "@/components/shared/OfficeContact";
+import { TextPage, textHeading } from "@/components/shared/TextPage";
 import { site } from "@/data/site";
 
 export const metadata: Metadata = {
@@ -19,25 +18,17 @@ const details = [
 
 export default function Page() {
   return (
-    <>
-      <PageBanner title="About Us" />
-      <div className="section-pattern py-12">
-        <Container>
-          <div className="mx-auto max-w-4xl rounded-card border border-line bg-card p-6 shadow-soft md:p-10">
-            <h2 className="font-heading text-2xl/[34px] font-bold text-primary">{site.name}</h2>
-            <p className="mt-3 text-base/[28px] text-body">{site.about}</p>
-            <dl className="my-8 divide-y divide-line border-y border-line">
-              {details.map((detail) => (
-                <div key={detail.label} className="gap-6 py-3 md:flex">
-                  <dt className="w-40 shrink-0 font-semibold text-ink">{detail.label}</dt>
-                  <dd className="wrap-anywhere text-body">{detail.value}</dd>
-                </div>
-              ))}
-            </dl>
-            <ButtonLink href="/office-bearers">Office Bearers</ButtonLink>
-          </div>
-        </Container>
-      </div>
-    </>
+    <TextPage title="About Us">
+      <p className="mb-2.5 font-semibold">{site.about}</p>
+      {details.map(({ label, value }) => (
+        <section key={label} className="mb-2.5">
+          <h2 className={textHeading}>{label}</h2>
+          <p>{value}</p>
+        </section>
+      ))}
+      <Link href="/office-bearers" className="font-semibold text-primary underline underline-offset-4">
+        Office Bearers
+      </Link>
+    </TextPage>
   );
 }

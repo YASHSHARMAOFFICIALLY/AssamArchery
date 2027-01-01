@@ -8,3 +8,9 @@ export const documentPages = [
   "Results", "Records", "Rules", "Government Compliance", "Press Release",
   "Right to Information", "Annual Accounts", "Safeguarding", "Sanction Orders",
 ] as const;
+
+/** The levels of results and records. They are also the tabs of the Results page. */
+export const documentLevels = [
+  "International", "National Championship", "National Games", "Ranking tournament", "State", "District",
+  "Selection trial",
+] as const;

@@ -13,6 +13,12 @@ const headings: Record<string, string> = {
 };
 export const EXECUTIVE_HEADING = headings["Executive Member"];
 
+/** "Vice-Presidents" becomes "Vice-President", for the card of one person. */
+export function readPost(heading: string) {
+  const match = Object.entries(headings).find(([, text]) => text === heading);
+  return match ? match[0] : heading;
+}
+
 /** Puts published people under the heading of their post. Posts nobody holds are left out. */
 export function groupPeople(people: ContentItem[]): CommitteeGroup[] {
   const sorted = [...people].sort((a, b) => Number(a.position) - Number(b.position));

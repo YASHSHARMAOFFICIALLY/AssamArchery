@@ -465,7 +465,7 @@ await publicPage.goto(`${BASE}/registered-archers`);
 const publicSearch = publicPage.getByLabel("Search registered archers");
 await publicSearch.fill(approved.member_id);
 const cardText = await publicPage.getByRole("listitem").filter({ hasText: approved.member_id }).innerText();
-check("a public card shows all five facts", /Compound, Male[^]*Test archer[^]*AAA-[^]*Kamrup/.test(cardText), cardText);
+check("a public card shows all five facts", /Compound\s+Male\s+Test archer[^]*AAA-[^]*Kamrup/.test(cardText), cardText);
 const publicCardProblems = await findAxeProblems(publicPage);
 check("the cards pass the accessibility rules", publicCardProblems.length === 0, publicCardProblems);
 await publicPage.getByRole("button", { name: "Table" }).click();

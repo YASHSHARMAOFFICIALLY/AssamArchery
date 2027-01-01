@@ -80,7 +80,7 @@ if (location.protocol === "http:" && location.hostname !== "localhost") {
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
-    <html lang="en" className={`${fontVariables} antialiased`} data-scroll-behavior="smooth">
+    <html lang="en" className={fontVariables} data-scroll-behavior="smooth">
       <head>
         <script dangerouslySetInnerHTML={{ __html: useHttps }} />
       </head>
