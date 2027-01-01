@@ -80,6 +80,26 @@ async function findRoutes(browser) {
   return [...new Set(["/", "/forgot-password", "/reset-password", "/register/archer", "/register/fan", ...unlinked, ...hrefs])].filter((href) => !href.includes("."));
 }
 
+/** Gives the fade-ins time to finish, because a busy computer draws them late. Returns what is still not visible. */
+async function waitForFades(page) {
+  let fadedOut = [];
+  for (let attempt = 0; attempt < 20; attempt++) {
+    fadedOut = await page.$$eval("main h2, main table", (parts) => {
+      const isFading = (part) => {
+        for (let box = part; box; box = box.parentElement) {
+          if (box.style.opacity && Number(getComputedStyle(box).opacity) < 1) return true;
+        }
+        return !part.checkVisibility({ opacityProperty: true });
+      };
+      const shown = parts.filter((part) => part.checkVisibility());
+      return shown.filter(isFading).map((part) => part.innerText.slice(0, 40));
+    });
+    if (fadedOut.length === 0) break;
+    await page.waitForTimeout(250);
+  }
+  return fadedOut;
+}
+
 async function checkRoute(browser, route, width) {
   const label = `${route} at ${width}`;
   const page = await openPage(browser, { viewport: { width, height: 900 }, reducedMotion: "reduce" });
@@ -102,10 +122,7 @@ async function checkRoute(browser, route, width) {
   check(`${label}: images load`, brokenImages.length === 0, brokenImages.join());
 
   // Content that fades in once stayed invisible on some pages, because its animation never ran.
-  const fadedOut = await page.$$eval("main h2, main table", (parts) => {
-    const isFadedOut = (part) => part.checkVisibility() && !part.checkVisibility({ opacityProperty: true });
-    return parts.filter(isFadedOut).map((part) => part.innerText.slice(0, 40));
-  });
+  const fadedOut = await waitForFades(page);
   check(`${label}: nothing stays faded out`, fadedOut.length === 0, fadedOut.join(" | "));
 
   const html = await page.content();
