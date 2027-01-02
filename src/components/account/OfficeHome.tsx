@@ -1,6 +1,7 @@
 import dynamic from "next/dynamic";
 import { useState } from "react";
 import { ActivityPanel } from "@/components/account/ActivityPanel";
+import { AdminsPanel } from "@/components/account/AdminsPanel";
 import { ChangePassword } from "@/components/account/ChangePassword";
 import { ContentPanel } from "@/components/account/ContentPanel";
 import { DistrictsPanel } from "@/components/account/DistrictsPanel";
@@ -54,6 +55,7 @@ function listOfficeTabs(me: Me, { role, openRole, openTab }: OfficeActions) {
   if (isAdmin) {
     tabs.push({ name: "Website", content: <ContentPanel /> });
     tabs.push({ name: "Districts", content: <DistrictsPanel /> });
+    tabs.push({ name: "Admins", content: <AdminsPanel /> });
     tabs.push({ name: "Activity", content: <ActivityPanel /> });
     tabs.push({ name: HEALTH, content: <HealthPanel /> });
   }

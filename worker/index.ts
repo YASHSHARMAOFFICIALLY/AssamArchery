@@ -1,6 +1,7 @@
 // Runs only for /api/*, /account, /login and /register (see wrangler.jsonc).
 // All other pages are plain files.
 import { neon } from "@neondatabase/serverless";
+import { adminRoutes } from "./admin-routes.ts";
 import { authRoutes } from "./auth-routes.ts";
 import { contentRoutes, servePublic } from "./content-routes.ts";
 import { describeError, FAILED, isOverLimit, refuse, TOO_MANY } from "./http.ts";
@@ -19,7 +20,7 @@ import { readSession } from "./session.ts";
 import { tournamentRoutes } from "./tournament-routes.ts";
 
 const routes: Routes = {
-  ...authRoutes, ...memberRoutes, ...contentRoutes, ...tournamentRoutes, ...paymentRoutes, ...healthRoutes,
+  ...authRoutes, ...adminRoutes, ...memberRoutes, ...contentRoutes, ...tournamentRoutes, ...paymentRoutes, ...healthRoutes,
   ...passwordResetRoutes,
 };
 

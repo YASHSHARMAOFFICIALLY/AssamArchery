@@ -102,6 +102,7 @@ node --env-file=.prod.vars scripts/create-user.mjs --email admin@example.com --n
 ```
 
 The password is saved in `.accounts.prod`. Hand it over safely, and change it after the first login, in the tab My account.
+After that, admins add and remove each other in the Admins tab.
 
 ### 5. Put it online
 
@@ -195,7 +196,7 @@ stay private until an admin presses Show on website, and then appear on the Resu
 
 | Person | Can do |
 |---|---|
-| Admin | approve, send back for correction, reject for good and suspend anyone who registered, reset passwords, change or delete any registration and its documents, download member lists, publish content, create district logins and tournaments, enter and publish results, see all entries and the activity list |
+| Admin | approve, send back for correction, reject for good and suspend anyone who registered, reset passwords, change or delete any registration and its documents, download member lists, publish content, add and remove admins, create district logins and tournaments, enter and publish results, see all entries and the activity list |
 | District officer | approve, send back for correction, suspend, download and enter members of their own district, send travel details |
 | Member | see their details, registration form, tournaments, results, events and news, download their ID card and full profile, add another role or switch between roles, change their password. An approved archer can also change their own photo and playing category |
 
@@ -257,7 +258,8 @@ Git ignores the secret files: `.dev.vars` (test `DATABASE_URL` and `TEST_DATABAS
 Members and district officers get a link by email from `/forgot-password`. It works once, for one hour. If that fails,
 confirm who they are, open them in the Members tab and press Reset password. The same is needed after an admin corrects
 someone's email: the old password then stops working, because a stranger at the wrong address may know it. An admin gets no link by email, because
-one opened mailbox would give away every member's documents. For an admin, run:
+one opened mailbox would give away every member's documents. Another admin can reset it in the
+Admins tab. If no other admin can log in, run:
 
 ```bash
 node --env-file=.prod.vars scripts/create-user.mjs --email person@example.com --reset-password

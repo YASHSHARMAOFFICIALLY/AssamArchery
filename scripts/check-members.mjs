@@ -344,6 +344,78 @@ await adminPage.getByRole("button", { name: "Yes, suspend" }).click();
 await adminPage.getByRole("button", { name: `Activate again Officer ${run}` }).waitFor();
 check("a suspended officer is locked out at once", (await get(`${BASE}/api/members`, officerCookie)).status === 401);
 
+// Admins add, remove and help each other. Every change needs the admin's own password.
+const ownPassword = findAccount("admin").password;
+const sendAdmin = (path, body, cookie = adminCookie) => post(`/api/admins${path}`, body, { cookie });
+const newAdmin = { fullName: `Second admin ${run}`, email: emailOf("admin2") };
+check("members cannot add admins", (await sendAdmin("", { ...newAdmin, current: PASSWORD }, memberCookie)).status === 403);
+check("visitors cannot add admins", (await sendAdmin("", newAdmin, "")).status === 401);
+check("adding an admin needs the own password", (await sendAdmin("", { ...newAdmin, current: "wrong" })).status === 400);
+const taken = await sendAdmin("", { ...newAdmin, email: emailOf("child"), current: ownPassword });
+check("an existing account does not become an admin", taken.status === 409, taken.status);
+
+await adminPage.getByRole("button", { name: "Admins", exact: true }).click();
+await adminPage.getByLabel("Admin's name").fill(newAdmin.fullName);
+await adminPage.getByLabel("Admin's email").fill(newAdmin.email);
+await adminPage.getByLabel("Your own password").fill(ownPassword);
+await adminPage.getByRole("button", { name: "Add admin" }).click();
+const secondPassword = await adminPage.locator("code").innerText();
+const { cookie: secondCookie } = await logIn(newAdmin.email, secondPassword);
+const { admins } = await get(`${BASE}/api/admins`, secondCookie).then((r) => r.json());
+const firstAdmin = admins.find(({ email }) => email === "admin@example.test");
+const secondAdmin = admins.find(({ isYou }) => isYou);
+check("a new admin can log in and see the admins", secondAdmin?.email === newAdmin.email && Boolean(firstAdmin));
+const adminAxe = await findAxeProblems(adminPage);
+check("the admins tab is accessible", adminAxe.length === 0, adminAxe.join());
+if (process.env.SHOTS) {
+  await adminPage.getByRole("button", { name: `Remove access of ${newAdmin.fullName}` }).click();
+  await adminPage.screenshot({ path: `${process.env.SHOTS}/admins.png`, fullPage: true });
+  await adminPage.setViewportSize({ width: 375, height: 800 });
+  await adminPage.screenshot({ path: `${process.env.SHOTS}/admins-phone.png`, fullPage: true });
+  await adminPage.setViewportSize({ width: 1280, height: 900 });
+  await adminPage.getByRole("button", { name: "Cancel", exact: true }).click();
+}
+
+const ownLogin = { userId: firstAdmin.id, current: ownPassword };
+const ownRemoval = await sendAdmin("/access", { ...ownLogin, status: "suspended" });
+check("admins cannot remove themselves", ownRemoval.status === 409, ownRemoval.status);
+check("nor reset their own password here", (await sendAdmin("/password", ownLogin)).status === 409);
+const memberReset = await sendAdmin("/password", { userId: child.uid, current: ownPassword });
+check("the admin reset works only on admins", memberReset.status === 409, memberReset.status);
+
+// Both at the same moment. One of them has to stay.
+const removals = await Promise.all([
+  sendAdmin("/access", { userId: secondAdmin.id, status: "suspended", current: ownPassword }),
+  sendAdmin("/access", { userId: firstAdmin.id, status: "suspended", current: secondPassword }, secondCookie),
+]);
+const readActive = () => sql`
+  select user_id from user_roles
+  where role = 'admin' and status = 'active' and user_id in (${firstAdmin.id}, ${secondAdmin.id})`;
+const stillActive = await readActive();
+// Always set back, because the other checks need the test admin.
+await sql`update user_roles set status = 'active' where role = 'admin' and user_id in (${firstAdmin.id}, ${secondAdmin.id})`;
+const removalCodes = removals.map(({ status }) => status).join();
+check("two admins cannot remove each other", stillActive.length === 1, `${stillActive.length} left, ${removalCodes}`);
+
+const resetBox = adminPage.getByRole("form", { name: `Reset password of ${newAdmin.fullName}` });
+await adminPage.getByRole("button", { name: `Reset password of ${newAdmin.fullName}` }).click();
+await resetBox.getByLabel("Your own password").fill("wrong");
+await resetBox.getByRole("button", { name: "Yes, reset" }).click();
+await adminPage.getByText("Your current password is incorrect.").waitFor();
+await resetBox.getByLabel("Your own password").fill(ownPassword);
+await resetBox.getByRole("button", { name: "Yes, reset" }).click();
+const resetAdminPassword = await adminPage.locator("code").innerText();
+check("a reset signs the other admin out", (await get(`${BASE}/api/admins`, secondCookie)).status === 401);
+const { cookie: resetCookie } = await logIn(newAdmin.email, resetAdminPassword);
+check("the new admin password works", (await get(`${BASE}/api/admins`, resetCookie)).status === 200);
+
+const removeBox = adminPage.getByRole("form", { name: `Remove access of ${newAdmin.fullName}` });
+await adminPage.getByRole("button", { name: `Remove access of ${newAdmin.fullName}` }).click();
+await removeBox.getByLabel("Your own password").fill(ownPassword);
+await removeBox.getByRole("button", { name: "Yes, remove" }).click();
+await adminPage.getByRole("button", { name: `Give access back to ${newAdmin.fullName}` }).waitFor();
+check("a removed admin is locked out at once", (await get(`${BASE}/api/members`, resetCookie)).status === 401);
+
 // The escort's card names the archer, but only once the association approved the escort.
 const escort = await findRow("escort_attendant", "escort_attendant");
 await sql`

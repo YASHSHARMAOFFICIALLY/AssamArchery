@@ -2,6 +2,7 @@ import { clearAttempts, isOverAttempts, loginKey } from "./attempts.ts";
 import { anyone, forUsers, isOverLimit, LOCKED, refuse, reply, TOO_MANY } from "./http.ts";
 import type { Handler, Routes } from "./http.ts";
 import { changePassword, listOwnRoles } from "./members.ts";
+import { refuseWrongPassword } from "./own-password.ts";
 import { verifyPassword } from "./password.ts";
 import { hasPayments } from "./razorpay.ts";
 import { PASSWORD_RULE, readCredentials, readFields, readNetwork, readNewPassword } from "./request.ts";
@@ -95,13 +96,8 @@ const updatePassword = forUsers(anyone, async ({ request, sql }, user) => {
   const newPassword = readNewPassword(password);
   if (!newPassword) return refuse(400, PASSWORD_RULE);
 
-  const attemptKey = `password ${user.id}`;
-  if (await isOverAttempts(sql, attemptKey, MAX_LOGIN_TRIES)) return refuse(429, LOCKED);
-  const [row] = await sql`select password_hash from users where id = ${user.id}`;
-  const isCorrect = await verifyPassword(String(current ?? "").slice(0, 200), row?.password_hash);
-  if (!isCorrect) return refuse(400, "Your current password is incorrect.");
-
-  await clearAttempts(sql, attemptKey);
+  const refusal = await refuseWrongPassword(sql, user, current);
+  if (refusal) return refusal;
   await changePassword(sql, user.id, newPassword, user.tokenHash);
   return reply(200, { ok: true });
 });
